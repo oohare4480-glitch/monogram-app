@@ -1,0 +1,222 @@
+{
+  "langCode": {
+    "message": "ja",
+    "description": "Which locale file is in use"
+  },
+  "extName": {
+    "message": "アルゴリズムチェッカー"
+  },
+  "extDesc": {
+    "message": "SNSのネガティブな投稿（悪口・煽り・恨み・暗い話題・病気の話題など）を判定して、ぼかす・隠す・消します。"
+  },
+  "popupTitle": {
+    "message": "アルゴリズムチェッカー"
+  },
+  "enable": {
+    "message": "フィルターを有効にする"
+  },
+  "method": {
+    "message": "判定方法"
+  },
+  "methodKeyword": {
+    "message": "キーワード辞書（無料・すぐ動く）"
+  },
+  "methodBuiltin": {
+    "message": "Chrome内蔵AI（無料・端末内・Chromeのみ）"
+  },
+  "methodClaude": {
+    "message": "Claude API（高精度・APIキーが必要）"
+  },
+  "apiKey": {
+    "message": "Claude APIキー"
+  },
+  "model": {
+    "message": "モデル"
+  },
+  "apiKeyHint": {
+    "message": "キーはこの端末の中だけに保存されます。画像も画像のままAIが見て判定します。"
+  },
+  "ocr": {
+    "message": "画像の中の文字も読む（OCR）"
+  },
+  "ocrHint": {
+    "message": "画像やサムネのテロップを端末の中で読み取ります（外部には送りません）。"
+  },
+  "ocrHold": {
+    "message": "読み取るまでサムネイルをぼかす"
+  },
+  "ocrHoldHint": {
+    "message": "画像の文字を読み終わるまで、その画像だけぼかします。読む前に中身が見えるのを防げますが、スクロール中はぼけたままになります。"
+  },
+  "target": {
+    "message": "フィルターの対象"
+  },
+  "targetNormal": {
+    "message": "標準：悪口・煽り・恨み・怒り・嫌悪"
+  },
+  "targetStrict": {
+    "message": "厳しめ：悲しみ・不安・暗い話題まで"
+  },
+  "topicFilter": {
+    "message": "話題フィルター"
+  },
+  "illness": {
+    "message": "病気・健康の話題も隠す"
+  },
+  "illnessHint": {
+    "message": "口調が穏やかでも、病気・ケガ・病院・治療などの話題が出たら隠します。"
+  },
+  "level": {
+    "message": "フィルターの強さ"
+  },
+  "level10": {
+    "message": "最強：ネガティブな言葉が少しでもあれば反応"
+  },
+  "level9": {
+    "message": "とても厳しい"
+  },
+  "level8": {
+    "message": "厳しい：弱いネガティブ語1つでも反応"
+  },
+  "level7": {
+    "message": "やや厳しい"
+  },
+  "level6": {
+    "message": "ふつう：恨み・怒り・嫌悪・悪口に反応"
+  },
+  "level5": {
+    "message": "ふつう：恨み・怒り・嫌悪・悪口に反応"
+  },
+  "level4": {
+    "message": "ややゆるい：強い悪口や煽りに反応"
+  },
+  "level3": {
+    "message": "ゆるい"
+  },
+  "level2": {
+    "message": "とてもゆるい"
+  },
+  "level1": {
+    "message": "最弱：「死ね」級の暴言だけ"
+  },
+  "action": {
+    "message": "ネガティブな投稿の扱い"
+  },
+  "actionBlur": {
+    "message": "ぼかす"
+  },
+  "actionHide": {
+    "message": "隠す（バナーだけ表示）"
+  },
+  "actionRemove": {
+    "message": "完全に消す（バナーも出さない）"
+  },
+  "statsEmpty": {
+    "message": "対応しているSNSを開くと、ここに統計が出ます。"
+  },
+  "statsReload": {
+    "message": "ページを再読み込みすると動き始めます。"
+  },
+  "statsLine": {
+    "message": "このページ：判定 $1 件 / ぼかし $2 件"
+  },
+  "guide": {
+    "message": "使い方・設定ガイドを開く"
+  },
+  "builtinChecking": {
+    "message": "状態を確認中…"
+  },
+  "builtinUnsupported": {
+    "message": "このブラウザは内蔵AIに未対応です。Chromeを最新版にするか、別の判定方法を選んでください。"
+  },
+  "builtinAvailable": {
+    "message": "✅ 内蔵AIは使える状態です。"
+  },
+  "builtinDownloadable": {
+    "message": "モデルのダウンロードが必要です（数GB）。"
+  },
+  "builtinDownloading": {
+    "message": "モデルをダウンロード中です…"
+  },
+  "builtinUnavailable": {
+    "message": "このパソコンでは内蔵AIを使えません（スペック不足など）。"
+  },
+  "builtinPrepare": {
+    "message": "内蔵AIを準備（モデルをダウンロード）"
+  },
+  "builtinReady": {
+    "message": "✅ 準備できました。ページを再読み込みしてください。"
+  },
+  "builtinFailed": {
+    "message": "準備に失敗しました："
+  },
+  "downloadPct": {
+    "message": "ダウンロード中… $1%"
+  },
+  "fallbackNote": {
+    "message": "（今はキーワード判定で代用中）"
+  },
+  "bannerTitle": {
+    "message": "⚠️ ネガティブな内容（スコア $1）"
+  },
+  "bannerReason": {
+    "message": "理由："
+  },
+  "bannerShow": {
+    "message": "表示する"
+  },
+  "reasonNone": {
+    "message": "ネガティブな言葉なし"
+  },
+  "reasonImage": {
+    "message": "（画像）"
+  },
+  "errNoKey": {
+    "message": "Claude APIキーが未設定です（ポップアップで設定してください）"
+  },
+  "errNoBuiltin": {
+    "message": "このブラウザでは内蔵AIを使えません（Chrome専用）。判定方法をキーワードかClaude APIにしてください"
+  },
+  "gambling": {
+    "message": "ギャンブル・借金の話題も隠す"
+  },
+  "gamblingHint": {
+    "message": "パチンコ・競馬・カジノ・賭け・借金などの話題を、冗談やパロディでも隠します。"
+  },
+  "religion": {
+    "message": "宗教の話題も隠す"
+  },
+  "religionHint": {
+    "message": "宗教・教団・カルト・勧誘・献金などの話題を、口調に関係なく隠します。"
+  },
+  "ytHideShelves": {
+    "message": "YouTubeのショート棚を隠す"
+  },
+  "ytHideShelvesHint": {
+    "message": "「完全に消す」で動画を消した跡の空白が詰まります。"
+  },
+  "consentDenied": {
+    "message": "Claude APIを使うには、投稿の文字をAnthropicに送ることへの同意が必要です。"
+  },
+  "errNoConsent": {
+    "message": "Claude APIへの送信が許可されていません（ポップアップで判定方法を選び直してください）"
+  },
+  "diagLink": {
+    "message": "不具合の報告用の情報を表示"
+  },
+  "diagFail": {
+    "message": "このページの情報を取得できませんでした"
+  },
+  "diagCopied": {
+    "message": "（コピーしました。スクショでも大丈夫です）"
+  },
+  "blockAds": {
+    "message": "広告をブロックする"
+  },
+  "blockAdsHint": {
+    "message": "YouTube の動画広告を飛ばし、X・Instagram・YouTube・Quora の広告を消します。ほかのサイトでも、広告の配信元からの読み込みを止めます。"
+  },
+  "statsAds": {
+    "message": "／広告 $1 件"
+  }
+}

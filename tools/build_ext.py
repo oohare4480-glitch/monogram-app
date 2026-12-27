@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""upstream/(拡張機能の原本)から、アプリに入れる軽い版 App/ext を作る。原本は書き換えない。"""
+import json, re, shutil, sys
+from pathlib import Path
+R = Path(__file__).resolve().parent.parent; U, O = R / 'upstream', R / 'App' / 'ext'
+SITE = ['https://www.instagram.com/*', 'https://m.youtube.com/*', 'https://www.youtube.com/*', 'https://x.com/*']
+CDN = ['https://*.cdninstagram.com/*', 'https://*.fbcdn.net/*', 'https://i.ytimg.com/*', 'https://pbs.twimg.com/*']
+def sub(s, a, b):
+    assert s.count(a) == 1, f'原本が変わっています: {a[:60]}'; return s.replace(a, b)
+shutil.rmtree(O, ignore_errors=True); O.mkdir(parents=True)
+for f in ['i18n.js', 'lexicon_words.js', 'lexicon.js', 'prompt.js', 'content.css', 'content.js', 'popup.js', 'LICENSE']: shutil.copy(U / f, O / f)
+for d in ['_locales', 'icons', 'rules']: shutil.copytree(U / d, O / d)
+m = json.loads((U / 'manifest.json').read_text('utf8'))
+m['permissions'] = ['storage', 'declarativeNetRequest', 'nativeMessaging']; m['host_permissions'] = SITE + CDN
+m['content_scripts'][0]['matches'] = SITE; m.pop('browser_specific_settings', None)
+m['content_security_policy'] = {'extension_pages': "script-src 'self'; object-src 'self'"}
+# scripts だけを書くと、アプリの中では日本語が文字化けして辞書の読み込みに失敗する。文字コードを書いたページから読む
+m['background'] = {'page': 'background.html', 'persistent': False}
+(O / 'background.html').write_text('<!doctype html><meta charset="utf-8">' + ''.join(f'<script src="{x}.js"></script>' for x in ['i18n', 'prompt', 'lexicon_words', 'lexicon', 'ocr', 'background']), 'utf8')
+(O / 'manifest.json').write_text(json.dumps(m, ensure_ascii=False, indent=1), 'utf8')
+bg = (U / 'background.js').read_text('utf8')
+bg = sub(bg, 'if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("guide.html") });', '')
+(O / 'background.js').write_text(bg, 'utf8')
+src = (U / 'ocr.js').read_text('utf8'); keep = []
+for n in ['cleanLine', 'looksLikeText', 'strongNegative']:
+    g = re.search(rf'^(?:function {n}\(.*?^}}|const {n} = .*?;)$', src, re.M | re.S); assert g, n; keep.append(g.group(0))
+(O / 'ocr.js').write_text((R / 'tools' / 'ocr.js').read_text('utf8') + '\n'.join(keep) + '\n', 'utf8')
+# 設定画面: このアプリで使わない判定方式(外部AI)は隠し、iPhoneの幅に合わせる
+css = '#provider,#builtinBox,#claudeBox,label[for=provider],.guide,h1{display:none!important}body{width:auto!important;padding:24px 20px!important;font-size:16px!important}select{font-size:16px!important}input[type=checkbox]{width:22px;height:22px}</style>'
+p = sub((U / 'popup.html').read_text('utf8'), '</style>', css)
+(O / 'popup.html').write_text(sub(p, '<meta charset="utf-8" />', '<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1">'), 'utf8')
+# ---- 軽くする手直し ----
+c = (O / 'content.js').read_text('utf8')
+# 1. 変わっていない投稿は調べ直さない。中身・画像・動画が変わった投稿だけ印を消す。念のため古くなった分も少しずつ見直す
+c = sub(c, '  const InstagramAdapter = {', '''  const igSeen = new WeakMap(); // 投稿 → 最後に調べた時刻
+  function igTouch(n) { for (let a = n && (n.nodeType === 1 ? n : n.parentElement)?.closest("article"); a; a = a.parentElement?.closest("article")) igSeen.delete(a); }
+  for (const type of ["load", "loadeddata"]) document.addEventListener(type, (e) => { if (e.target.closest?.("article")) { igTouch(e.target); scheduleScan(); } }, true);
+  let igBudget = 0;
+  function igFresh(el) {
+    const t = igSeen.get(el), now = performance.now();
+    if (t && el.dataset.nfState && (now - t < 1500 || igBudget-- <= 0)) return true;
+    igSeen.set(el, now);
+    return false;
+  }
+  const InstagramAdapter = {''')
+c = sub(c, '''        if (el.parentElement && el.parentElement.closest("article")) continue;
+        if (igIsContainer(el)) {''', '''        if (el.parentElement && el.parentElement.closest("article")) continue;
+        if (igFresh(el)) continue;
+        if (igIsContainer(el)) {
+          igSeen.delete(el);''')
+c = sub(c, '      const out = [];\n      // フィードの投稿\n', '      const out = [], boxes = new Map(); // 同じ投稿を何度も数えない\n      igBudget = 3;\n      // フィードの投稿\n')
+c = sub(c, 'if (art && !igIsContainer(art)) continue; // 投稿の中のリンク（日時など）は除く', 'if (art && !boxes.has(art)) boxes.set(art, igIsContainer(art));\n        if (art && !boxes.get(art)) continue; // 投稿の中のリンク（日時など）は除く')
+c = sub(c, '          video._nfIdle = null;\n', '          video._nfIdle = null;\n          igTouch(video);\n')
+c = sub(c, '    let urgent = false;\n    if (scansThisFrame', '    for (const r of records) igTouch(r.target);\n    let urgent = false;\n    if (scansThisFrame')
+# 2. 辞書の準備は、投稿が出る前に済ませておく
+c = sub(c, '  function localKeywordResult(item) {', '  setTimeout(() => { if (typeof scoreByLexicon === "function") for (const t of ["準備のための文です", "you are"]) scoreByLexicon(t, "strict", { illness: true, gambling: true, religion: true }, {}); }, 0);\n  function localKeywordResult(item) {')
+c = sub(c, 'const OCR_PARALLEL = 1;', 'const OCR_PARALLEL = 3;')   # 本体の文字認識は速いので、3枚ずつ読む
+# 4. 先に読んで問題なしとわかった絵は、ぼかさず、読み直さない
+c = sub(c, 'item.images && item.images.length > 0;', '''item.images && item.images.length > 0 && !allClean(item.images);
+  const nfClean = new Set(), allClean = (urls) => urls.every((u) => nfClean.has(u.split("?")[0].split("/").pop()));
+  window.addEventListener("nf-clean", (e) => {
+    nfClean.add(String(e.detail)); if (nfClean.size > 1000) nfClean.delete(nfClean.values().next().value);
+    for (const el of [...heldEls]) {
+      if (!el._nfEntry?.images?.length || !allClean(el._nfEntry.images)) continue;
+      for (let i = ocrQueue.length - 1; i >= 0; i--) if (ocrQueue[i].els.includes(el)) ocrQueue.splice(i, 1);
+      releaseOcrMedia(el);
+    }
+  });''')
+# 5. 裏の画面では、読み取りは1枚ずつ。待っているあいだ、ぼかしは外さない(表に出たら数え直す)
+c = sub(c, 'if (ocrActive >= OCR_PARALLEL || !ocrQueue.length) return;', 'if (ocrActive >= (document.hidden ? 1 : OCR_PARALLEL) || !ocrQueue.length) return;')
+c = sub(c, 'while (ocrActive < OCR_PARALLEL && near.length) {', 'while (ocrActive < (document.hidden ? 1 : OCR_PARALLEL) && near.length) {')
+c = sub(c, '    el._nfHoldTimer = null;\n    const now = performance.now();\n', '    el._nfHoldTimer = null;\n    if (document.hidden && el.isConnected) { el._nfHoldTimer = setTimeout(() => holdTimeUp(el), 3000); return; }\n    const now = performance.now();\n')
+c = sub(c, '  async function ocrOneJob(job) {', '''  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    const now = performance.now(); for (const j of ocrRunning.keys()) ocrRunning.set(j, now); for (const el of heldEls) if (el._nfSeenAt > 0) el._nfSeenAt = now;
+    runOcrQueue();
+  });
+  async function ocrOneJob(job) {''')
+# 6. YouTube: 変わっていない動画は調べ直さない(一覧が長くなるほど重くなるため)。読み取り待ちのぼかしは、絵の番号で相手を探し、大きさを測らない
+c = sub(c, '  function igTouch(n) {', '  const ytUp = (n) => { for (let a = n && (n.nodeType === 1 ? n : n.parentElement)?.closest(YT_VIDEO_SEL); a; a = a.parentElement?.closest(YT_VIDEO_SEL)) igSeen.delete(a); };\n  function igTouch(n) { if (adapter === YouTubeAdapter) return ytUp(n);')
+c = sub(c, '        if (el.parentElement && el.parentElement.closest(YT_VIDEO_SEL)) continue; // 一番外側だけ\n', '        if (igSeen.has(el) && igFresh(el)) continue;\n        if (el.parentElement && el.parentElement.closest(YT_VIDEO_SEL)) continue; // 一番外側だけ\n        igFresh(el);\n')
+c = sub(c, '      const out = [];\n      for (const el of document.querySelectorAll(YT_VIDEO_SEL)) {', '      const out = []; igBudget = 3;\n      for (const el of document.querySelectorAll(YT_VIDEO_SEL)) {')
+c = sub(c, '    const big = [];\n    for (const m of el.querySelectorAll("img, video")) {', '    const big = [];\n    if (adapter === YouTubeAdapter) {\n      const ids = urls.map((u) => (u.match(/\\/vi\\/([\\w-]{11})\\//) || [])[1]).filter(Boolean), hit = [...el.querySelectorAll("img")].filter((m) => ids.some((i) => (m.currentSrc || m.src).includes(i)));\n      if (hit.length) return hit;\n    }\n    for (const m of el.querySelectorAll("img, video")) {')
+# 6b. YouTube: 新しい動画がまとめて届いたとき、1回の描画で判定するのは6ミリ秒まで。残りは透明のまま次の描画で続ける
+c = sub(c, '    sweepStale();\n    for (const entry of adapter.collect()) {\n      const { el } = entry;\n', '    sweepStale();\n    let began = 0, fresh = 0;\n    for (const entry of adapter.collect()) {\n      const { el } = entry;\n      began ||= performance.now(); // 集め終わってから数える。毎回、少なくとも2件は進める\n      if (adapter === YouTubeAdapter && !el.dataset.nfState && ++fresh > 2 && performance.now() - began > 6) { scanQueued = true; continue; }\n')
+# 7. 見た目の決まり(CSS)はサイトごとに分け、そのサイトで使うものだけにする。原本は全サイト分が1つで、YouTubeの全部品に毎回当てるため重い
+full = (U / 'content.css').read_text('utf8')
+def cut(a, b): i = full.index(a); return full[i:full.index(b, i)]
+base = cut('.nf-blurred {', '/* ===== YouTubeのショート棚')
+hide = '{opacity:0!important;pointer-events:none!important}'
+V = ['ytm-rich-item-renderer', 'ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'ytm-media-item', 'yt-lockup-view-model', 'ytm-shorts-lockup-view-model', 'ytm-shorts-lockup-view-model-v2']; K = f':is({",".join(V)})'
+for v in V: assert f'"{v}"' in c, v
+H = 'html[data-nf-active] '; ADS = 'html:not([data-nf-ads="show"]) '
+yt = base + H + K + ':is(:not([data-nf-state]),[data-nf-state="pending"])' + hide \
+   + '\n' + H + '[data-nf-state]:not([data-nf-state="pending"]) ' + K + '{opacity:1!important;pointer-events:auto!important}\n' \
+   + H + ':is(.YtmCommentRendererText,.ytCommentsEntryPointTeaserViewModelTeaser):is(:not([data-nf-state]),[data-nf-state="pending"])' + hide + '\n' \
+   + 'html[data-nf-yt-shelves="hide"] :is(ytm-reel-shelf-renderer,ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2),grid-shelf-view-model:has(ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2)){display:none!important}\n' \
+   + ADS + ':is(ad-slot-renderer,ytm-promoted-sparkles-web-renderer,ytm-promoted-video-renderer,ytm-companion-slot,ytm-companion-ad-renderer,ytm-rich-item-renderer:has(ad-slot-renderer)){display:none!important}\n' \
+   + cut('html:not([data-nf-ads="show"]) .html5-video-player.ad-showing::after', '/* Quora')
+P = ':is(:not([data-nf-state]),[data-nf-state="pending"])'
+ig = base + H + 'article:not(article *)' + P + ',' + H + ':is(a[href*="/p/"],a[href*="/reel/"]):not(article *)' + P + hide + '\n'
+xx = base + H + 'article:not(article *)' + P + ',' + H + 'article[data-testid="tweet"]' + P + hide + '\n'
+(O / 'content.css').unlink()
+for n, t in [('youtube', yt), ('instagram', ig), ('x', xx)]: (O / f'content-{n}.css').write_text(t, 'utf8')
+m['content_scripts'][0].pop('css'); m['content_scripts'] += [{'matches': [u for u in SITE if n in u.split('/')[2].split('.')], 'css': [f'content-{n}.css'], 'run_at': 'document_start'} for n in ['youtube', 'instagram', 'x']]
+(O / 'manifest.json').write_text(json.dumps(m, ensure_ascii=False, indent=1), 'utf8')
+# 3. 設定を、表示前フィルター(画面側で動く)にも伝える
+c = sub(c, '  function markAction() {\n', '  function markAction() {\n    try { const v = JSON.stringify(settings); if (localStorage.getItem("nf-settings") !== v) { localStorage.setItem("nf-settings", v); window.dispatchEvent(new Event("nf-settings")); } } catch {}\n')
+# 表示前フィルター: 辞書ごと1つの関数に閉じ込め、画面側に名前を漏らさない
+pre = ''.join((O / f).read_text('utf8') + '\n' for f in ['lexicon_words.js', 'lexicon.js'])
+(R / 'App' / 'pre.js').write_text('(() => {\n' + pre + (R / 'tools' / 'prefilter.js').read_text('utf8') + '})();\n', 'utf8')
+if '--probe' in sys.argv: # 試験のときだけ、かかった時間を画面側に渡す
+    c = sub(c, '  function scan() {', '''  const PB = {}, PT = (n, t) => { const d = performance.now() - t, o = PB[n] || (PB[n] = [0, 0, 0]); o[0]++; o[1] += d; o[2] = Math.max(o[2], d); document.documentElement.dataset.probe = Object.entries(PB).map(([k, v]) => `${k}:${v[0]}回 計${v[1].toFixed(0)} 最大${v[2].toFixed(1)}`).join("\\n"); };
+  function scan() { const t = performance.now(); scan0(); PT("scan", t); }
+  function scan0() {''')
+    c = sub(c, '  function localKeywordResult(item) {', '  function localKeywordResult(item) { const t = performance.now(), r = localKeyword0(item); PT("辞書", t); return r; }\n  function localKeyword0(item) {')
+    c = sub(c, '    for (const entry of adapter.collect()) {', '    const t1 = performance.now(), found = adapter.collect(); PT("一覧調べ", t1);\n    for (const entry of found) {')
+    c = sub(c, '    sweepStale();\n    for', '    { const t = performance.now(); sweepStale(); PT("片付け", t); }\n    for') if '    sweepStale();\n    for' in c else c
+    c = sub(c, 'res = await chrome.runtime.sendMessage({ type: "classify", items: [item] });', 'res = await chrome.runtime.sendMessage({ type: "classify", items: [item] }); document.documentElement.dataset.ocr = JSON.stringify(res).slice(0, 150);')
+(O / 'content.js').write_text(c, 'utf8')
+print('App/ext', sum(f.stat().st_size for f in O.rglob('*') if f.is_file()) // 1024, 'KB')

@@ -1,0 +1,187 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "version": "1.0.53",
+  "description": "__MSG_extDesc__",
+  "default_locale": "en",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "offscreen",
+    "declarativeNetRequest"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "ads",
+        "enabled": true,
+        "path": "rules/ads.json"
+      }
+    ]
+  },
+  "host_permissions": [
+    "https://*.quora.com/*",
+    "https://www.youtube.com/*",
+    "https://x.com/*",
+    "https://*.x.com/*",
+    "https://twitter.com/*",
+    "https://*.twitter.com/*",
+    "https://*.pinterest.com/*",
+    "https://pinterest.com/*",
+    "https://*.pinterest.jp/*",
+    "https://www.instagram.com/*",
+    "https://www.tiktok.com/*",
+    "https://note.com/*",
+    "https://*.note.com/*",
+    "https://www.threads.net/*",
+    "https://www.threads.com/*",
+    "https://www.facebook.com/*",
+    "https://m.facebook.com/*",
+    "https://www.reddit.com/*",
+    "https://old.reddit.com/*",
+    "https://bsky.app/*",
+    "https://chiebukuro.yahoo.co.jp/*",
+    "https://detail.chiebukuro.yahoo.co.jp/*",
+    "https://news.yahoo.co.jp/*",
+    "https://*.5ch.net/*",
+    "https://*.5ch.io/*",
+    "https://*.bbspink.com/*",
+    "https://www.linkedin.com/*",
+    "https://www.tumblr.com/*",
+    "https://*.tumblr.com/*",
+    "https://mastodon.social/*",
+    "https://mstdn.jp/*",
+    "https://pawoo.net/*",
+    "https://fedibird.com/*",
+    "https://mastodon.cloud/*",
+    "https://mas.to/*",
+    "https://misskey.io/*",
+    "https://misskey.art/*",
+    "https://nijimiss.moe/*",
+    "https://b.hatena.ne.jp/*",
+    "https://*.quoracdn.net/*",
+    "https://i.ytimg.com/*",
+    "https://pbs.twimg.com/*",
+    "https://i.pinimg.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*",
+    "https://*.tiktokcdn.com/*",
+    "https://*.tiktokcdn-us.com/*",
+    "https://*.tiktokcdn-eu.com/*",
+    "https://assets.st-note.com/*",
+    "https://i.redd.it/*",
+    "https://preview.redd.it/*",
+    "https://external-preview.redd.it/*",
+    "https://cdn.bsky.app/*",
+    "https://*.yimg.jp/*",
+    "https://media.licdn.com/*",
+    "https://*.media.tumblr.com/*",
+    "https://64.media.tumblr.com/*",
+    "https://files.mastodon.social/*",
+    "https://media.misskeyusercontent.jp/*",
+    "https://cdn.profile-image.st-hatena.com/*",
+    "https://m.youtube.com/*",
+    "https://api.anthropic.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "i18n.js",
+      "prompt.js",
+      "lexicon_words.js",
+      "lexicon.js",
+      "vendor/tesseract/tesseract.min.js",
+      "ocr.js",
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.quora.com/*",
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://twitter.com/*",
+        "https://*.twitter.com/*",
+        "https://*.pinterest.com/*",
+        "https://pinterest.com/*",
+        "https://*.pinterest.jp/*",
+        "https://www.instagram.com/*",
+        "https://www.tiktok.com/*",
+        "https://note.com/*",
+        "https://*.note.com/*",
+        "https://www.threads.net/*",
+        "https://www.threads.com/*",
+        "https://www.facebook.com/*",
+        "https://m.facebook.com/*",
+        "https://www.reddit.com/*",
+        "https://old.reddit.com/*",
+        "https://bsky.app/*",
+        "https://chiebukuro.yahoo.co.jp/*",
+        "https://detail.chiebukuro.yahoo.co.jp/*",
+        "https://news.yahoo.co.jp/*",
+        "https://*.5ch.net/*",
+        "https://*.5ch.io/*",
+        "https://*.bbspink.com/*",
+        "https://www.linkedin.com/*",
+        "https://www.tumblr.com/*",
+        "https://*.tumblr.com/*",
+        "https://mastodon.social/*",
+        "https://mstdn.jp/*",
+        "https://pawoo.net/*",
+        "https://fedibird.com/*",
+        "https://mastodon.cloud/*",
+        "https://mas.to/*",
+        "https://misskey.io/*",
+        "https://misskey.art/*",
+        "https://nijimiss.moe/*",
+        "https://b.hatena.ne.jp/*"
+      ],
+      "js": [
+        "i18n.js",
+        "lexicon_words.js",
+        "lexicon.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "__MSG_extName__",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "algorithm-checker@dogu.local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ],
+        "optional": [
+          "websiteContent"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  }
+}

@@ -1,0 +1,151 @@
+import UIKit
+import WebKit
+
+/// YouTubeの動画を見る画面。下からせり上がり、下に払うと右下の小窓になって、見ていた一覧へ戻れる
+@MainActor final class Cinema: UIView, UIGestureRecognizerDelegate {
+    enum Mode { case closed, full, mini }
+    private(set) var mode = Mode.closed
+    let web: WKWebView
+    var onMode: ((Mode) -> Void)?, foot: CGFloat = 0, safe: CGFloat = 0
+    private let stage = UIView(), lid = UIView(), fog = UIView(), poster = UIView(), sheet = UIView(), down = UIButton(type: .system), touch = UIView(), play = UIButton(type: .system), shut = UIButton(type: .system), wait = Medal(size: 44)
+    private var want = "", p: CGFloat = 0, slip: CGFloat = 0
+    /// サイトの上の段の高さ。この分だけ上へずらし、時計の後ろに隠す
+    private let head: CGFloat = 48
+    init(_ w: WKWebView) {
+        web = w; super.init(frame: .zero); backgroundColor = .black; clipsToBounds = true; isHidden = true; layer.cornerCurve = .continuous
+        stage.layer.anchorPoint = .zero; addSubview(stage)
+        lid.backgroundColor = .black; poster.backgroundColor = .black; poster.clipsToBounds = true; sheet.backgroundColor = Browser.paper; fog.backgroundColor = .black; fog.alpha = 0; fog.isUserInteractionEnabled = false
+        for v in [web, sheet, poster, wait, lid, fog, down] as [UIView] { stage.addSubview(v) }
+        for (b, n, l, s) in [(down, "chevron.down", "小さくする", 19.0), (play, "pause.fill", "一時停止", 20), (shut, "xmark", "閉じる", 17)] {
+            b.setImage(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: s, weight: .semibold)), for: .normal); b.tintColor = .white; b.accessibilityLabel = l
+            b.layer.shadowOpacity = 0.6; b.layer.shadowRadius = 3; b.layer.shadowOffset = .zero
+        }
+        down.addAction(UIAction { [weak self] _ in self?.shrink() }, for: .touchUpInside)
+        play.addAction(UIAction { [weak self] _ in self?.web.evaluateJavaScript("dispatchEvent(new Event('nf-play'));0") }, for: .touchUpInside)
+        shut.addAction(UIAction { [weak self] _ in self?.close() }, for: .touchUpInside)
+        touch.backgroundColor = .black.withAlphaComponent(0.18); touch.isHidden = true; touch.addSubview(play); touch.addSubview(shut); addSubview(touch)
+        touch.isAccessibilityElement = false; touch.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(grow)))
+        let g = UIPanGestureRecognizer(target: self, action: #selector(panned)); g.delegate = self; g.maximumNumberOfTouches = 1; addGestureRecognizer(g)
+        let d = Drag(); d.delegate = self; d.cancelsTouchesInView = false; d.delaysTouchesEnded = false; addGestureRecognizer(d)
+        d.may = { [weak self] q in guard let self else { return false }; return self.mode == .full && self.want.isEmpty && q.y > self.safe && q.y < self.safe + self.bounds.width * 9 / 16 - 16 }
+        d.on = { [weak self] in self?.pulled($0, $1, $2) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    /// 大きいときの、下への払い。指の位置をそのまま映す
+    private func pulled(_ s: Drag.Step, _ y: CGFloat, _ v: CGFloat) {
+        guard mode == .full, want.isEmpty || s != .began else { return }
+        switch s {
+        case .began: endEditing(true); layer.removeAllAnimations(); web.scrollView.panGestureRecognizer.isEnabled = false; touch.isHidden = false; touch.alpha = 0
+        case .moved: place(min(1, max(0, y / max(1, small.minY)))); touch.alpha = p
+        case .ended, .stopped:
+            web.scrollView.panGestureRecognizer.isEnabled = true
+            if s == .ended, p > 0.35 && v > -200 || v > 700 { shrink() } else { spring({ self.place(0); self.touch.alpha = 0 }) { if self.mode == .full { self.touch.isHidden = true } } }
+        }
+    }
+    private var room: CGRect { superview?.bounds ?? .zero }
+    private var small: CGRect { let w = min(260, room.width * 0.56), h = w * 9 / 16; return CGRect(x: room.width - w - 10, y: room.height - foot - h - 10, width: w, height: h) }
+    /// 0=全体 1=小窓。指で引いているあいだは途中の値になる
+    private func place(_ q: CGFloat) {
+        p = q; let a = room, b = small, k = { (x: CGFloat, y: CGFloat) in x + (y - x) * q }
+        frame = CGRect(x: k(a.minX, b.minX) + slip, y: k(a.minY, b.minY), width: k(a.width, b.width), height: k(a.height, b.height))
+        let s = a.width == 0 ? 1 : frame.width / a.width
+        stage.transform = .identity; stage.bounds = a; stage.transform = .init(scaleX: s, y: s); stage.layer.position = CGPoint(x: 0, y: -safe * s * q)
+        layer.cornerRadius = 12 * q; fog.alpha = min(1, q * 1.4); lid.alpha = 1; down.alpha = q > 0.02 ? 0 : downOn ? 1 : 0
+        touch.frame = bounds; play.frame = CGRect(x: 4, y: bounds.height - 44, width: 44, height: 44); shut.frame = CGRect(x: bounds.width - 44, y: 0, width: 44, height: 44)
+    }
+    func fit() {
+        let a = room; guard a.width > 0 else { return }; let h = a.width * 9 / 16
+        web.frame = CGRect(x: 0, y: safe - head, width: a.width, height: a.height - safe + head)
+        lid.frame = CGRect(x: 0, y: 0, width: a.width, height: safe); poster.frame = CGRect(x: 0, y: safe, width: a.width, height: h); sheet.frame = CGRect(x: 0, y: safe + h, width: a.width, height: max(0, a.height - safe - h)); fog.frame = sheet.frame
+        down.frame = CGRect(x: 4, y: safe + 2, width: 44, height: 44); wait.center = CGPoint(x: a.midX, y: safe + h / 2); if mode != .closed { place(p) }
+    }
+    /// 動画を開く。再生が始まるまでは、押した絵をそのまま出しておく
+    func open(_ id: String, thumb: UIView?) {
+        want = id; poster.subviews.forEach { $0.removeFromSuperview() }
+        for v in [poster, sheet] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; downOn = true
+        if let thumb { thumb.frame = poster.bounds; thumb.autoresizingMask = [.flexibleWidth, .flexibleHeight]; poster.addSubview(thumb) }
+        wait.alpha = 0; wait.startAnimating(); UIView.animate(withDuration: 0.2, delay: 0.7) { self.wait.alpha = 1 }
+        let was = mode; set(.full); slip = 0; touch.isHidden = true; isHidden = false
+        if was == .closed { layer.removeAllAnimations(); alpha = 1; place(0); transform = .init(translationX: 0, y: room.height); spring { self.transform = .identity } } else { spring { self.place(0) } }
+        Task { try? await Task.sleep(for: .seconds(9)); if self.want == id { self.reveal() } }
+    }
+    private func reveal() {
+        guard !want.isEmpty else { return }; want = ""; wait.stopAnimating()
+        UIView.animate(withDuration: 0.22, animations: { self.poster.alpha = 0; self.sheet.alpha = 0 }) { [weak self] _ in guard let self, self.want.isEmpty else { return }; self.poster.isHidden = true; self.sheet.isHidden = true }
+    }
+    private var downOn = true
+    /// 動画のページから届く様子: v=動画の番号 on=再生が始まった run=再生中 ctl=操作ボタンが出ている
+    func heard(_ d: [String: Any]) {
+        if !want.isEmpty, d["v"] as? String == want, d["on"] as? Bool == true { reveal() }
+        let run = d["run"] as? Bool == true; play.accessibilityLabel = run ? "一時停止" : "再生"
+        play.setImage(UIImage(systemName: run ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
+        let c = !want.isEmpty || d["ctl"] as? Bool == true || !run; if c != downOn { downOn = c; if mode == .full, p == 0 { UIView.animate(withDuration: 0.2) { self.down.alpha = c ? 1 : 0 } } }
+    }
+    private func set(_ m: Mode) { guard m != mode else { return }; mode = m; onMode?(m) }
+    private func spring(_ a: @escaping () -> Void, _ done: (() -> Void)? = nil) {
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.01 : 0.42, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: a) { _ in done?() }
+    }
+    func shrink() { endEditing(true); set(.mini); touch.isHidden = false; touch.alpha = 0; spring({ self.slip = 0; self.place(1); self.touch.alpha = 1 }) }
+    @objc func grow() { guard mode == .mini else { return }; set(.full); spring({ self.slip = 0; self.place(0); self.touch.alpha = 0 }) { if self.mode == .full { self.touch.isHidden = true } } }
+    func close() {
+        guard mode != .closed else { return }; let small = mode == .mini; want = ""; wait.stopAnimating(); set(.closed)
+        UIView.animate(withDuration: 0.2, animations: { if small { self.alpha = 0 } else { self.transform = .init(translationX: 0, y: self.room.height) } }) { _ in guard self.mode == .closed else { self.alpha = 1; return }; self.isHidden = true; self.alpha = 1; self.transform = .identity }
+    }
+    @objc private func panned(_ g: UIPanGestureRecognizer) {
+        let t = g.translation(in: superview), v = g.velocity(in: superview), far = max(1, small.minY)
+        switch g.state {
+        case .began: break
+        case .changed: slip = t.x; place(1 + min(0, t.y / far)); alpha = 1 - min(0.6, abs(t.x) / room.width)
+        default:
+            let ok = g.state == .ended
+            if ok, abs(t.x) > small.width * 0.45 || abs(v.x) > 900, abs(t.x) > abs(t.y) { let to = t.x < 0 ? -room.width : room.width; spring({ self.slip = to; self.place(1) }) { self.slip = 0 }; close() }
+            else if ok, t.y < -60 || v.y < -700 { alpha = 1; grow() }
+            else { spring({ self.alpha = 1; self.slip = 0; self.place(1) }) }
+        }
+    }
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { g is UIPanGestureRecognizer && g.view === self ? mode == .mini : true }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { g is Drag }
+}
+
+/// 指の位置を見るだけの係。ふつうの「引く」動きの判定は、Web画面がページの返事を待つあいだ止められるので、指に付いてこない
+final class Drag: UIGestureRecognizer {
+    enum Step { case began, moved, ended, stopped }
+    var may: ((CGPoint) -> Bool)?, on: ((Step, CGFloat, CGFloat) -> Void)?
+    private var from: CGPoint?, live = false, last: (CGFloat, TimeInterval) = (0, 0), speed: CGFloat = 0
+    private func at(_ t: UITouch) -> CGPoint { t.location(in: view?.superview) }
+    override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) {
+        guard let t = ts.first, numberOfTouches <= 1, from == nil, may?(at(t)) == true else { from = nil; if live { live = false; on?(.stopped, 0, 0) }; return }
+        from = at(t); speed = 0
+    }
+    override func touchesMoved(_ ts: Set<UITouch>, with e: UIEvent) {
+        guard let a = from, let t = ts.first else { return }; let q = at(t), y = q.y - a.y, x = abs(q.x - a.x)
+        if !live { if x > 10 || y < -10 { from = nil; return }; guard y > 10, y > x * 1.3 else { return }; live = true; last = (q.y, t.timestamp); from = q; on?(.began, 0, 0); return }
+        let d = t.timestamp - last.1; if d > 0 { speed = speed * 0.4 + (q.y - last.0) / d * 0.6 }; last = (q.y, t.timestamp); on?(.moved, y, 0)
+    }
+    override func touchesEnded(_ ts: Set<UITouch>, with e: UIEvent) { let l = live, v = (ts.first?.timestamp ?? 0) - last.1 > 0.1 ? 0 : speed; done(); if l { on?(.ended, 0, v) } }
+    override func touchesCancelled(_ ts: Set<UITouch>, with e: UIEvent) { let l = live; done(); if l { on?(.stopped, 0, 0) } }
+    private func done() { from = nil; live = false; state = .failed }
+    override func reset() { super.reset(); if live { live = false; on?(.stopped, 0, 0) }; from = nil }
+}
+
+/// YouTubeの下のメニュー。公式アプリと同じ並びで、ショートを見ているあいだも残る
+@MainActor final class Dock: UIView {
+    var onTap: ((Int) -> Void)?
+    private let line = UIView(), icons = [("house", "ホーム"), ("play.rectangle.on.rectangle", "ショート"), ("play.square.stack", "登録チャンネル"), ("person.crop.circle", "マイページ")]
+    private var items: [UIButton] = []
+    static let height: CGFloat = 50
+    var selected = 0 { didSet { if selected != oldValue { paint() } } }
+    override init(frame: CGRect) {
+        super.init(frame: frame); line.backgroundColor = .separator; addSubview(line)
+        for i in icons.indices { let b = UIButton(type: .custom); b.addAction(UIAction { [weak self] _ in self?.onTap?(i) }, for: .touchUpInside); addSubview(b); items.append(b) }; paint()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    private func paint() {
+        for (i, b) in items.enumerated() {
+            var c = UIButton.Configuration.plain(); c.image = UIImage(systemName: icons[i].0 + (i == selected ? ".fill" : ""), withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)); c.imagePlacement = .top; c.imagePadding = 4; c.contentInsets = .zero; c.baseForegroundColor = .label
+            c.attributedTitle = AttributedString(icons[i].1, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10, weight: i == selected ? .semibold : .regular)])); c.titleLineBreakMode = .byClipping
+            b.configuration = c; b.accessibilityLabel = icons[i].1; b.accessibilityTraits = i == selected ? [.button, .selected] : .button
+        }
+    }
+    override func layoutSubviews() { super.layoutSubviews(); line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5); let w = bounds.width / CGFloat(items.count); for (i, b) in items.enumerated() { b.frame = CGRect(x: w * CGFloat(i), y: 2, width: w, height: Self.height - 2) } }
+}

@@ -1,0 +1,3 @@
+# どのパソコンで作っても、改行を同じ(LF)にそろえる
+* text=auto eol=lf
+*.png binary

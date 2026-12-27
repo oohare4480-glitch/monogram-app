@@ -1,0 +1,62 @@
+# iPhoneアプリを GitHub の Mac で作る(手元に Mac がないため)。自動では動かない。
+# 動かすのは手元から: python tools/cloud/ios.py --run build(作れるか試すだけ) / --run upload(TestFlight へ)
+# 公開の置き場(monogram-app)で動かす。無料で使えるが、動かした記録もだれでも見られる。署名の記録には開発者の本名が出るので、
+#   ・画面に出る記録は、名前のところを *** にしてから出す
+#   ・残すファイル(Artifacts)は、名前の入らないものだけを1つずつ選ぶ
+name: iPhoneアプリ
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "build=作れるか試すだけ(Apple の鍵は使わない) / upload=署名して TestFlight に上げる"
+        type: choice
+        options: [build, upload]
+        default: build
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 作れるか試す(鍵は使わない)
+        if: inputs.mode == 'build'
+        run: bash tools/cloud/build_ios.sh build
+
+      - name: 署名して TestFlight に上げる
+        if: inputs.mode == 'upload'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -o pipefail
+          # 鍵は一時フォルダにだけ置き、終わったら消す
+          export ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$ASC_KEY_PATH"' EXIT
+          ( umask 077; printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH" )
+          bash tools/cloud/build_ios.sh upload 2>&1 | sed -l -E -f tools/cloud/redact.sed
+
+      - name: 記録を残す(名前の入らないものだけ)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-logs-${{ github.run_number }}
+          path: |
+            build/ios/logs/archive.log
+            build/ios/logs/info.txt
+            build/ios/logs/xcode-version.txt
+          retention-days: 14
+          if-no-files-found: ignore

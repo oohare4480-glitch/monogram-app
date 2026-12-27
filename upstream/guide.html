@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>アルゴリズムチェッカー — 使い方 / Guide</title>
+    <style>
+      :root {
+        --ink: #1f1d1a;
+        --muted: #5f5a52;
+        --line: #e6e0d4;
+        --paper: #fbf8f2;
+        --card: #ffffff;
+        --accent: #f0b429;
+        --accent-ink: #3d2c00;
+        --link: #1a5fb4;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font: 16px/1.75 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      }
+      header {
+        background: var(--accent-ink);
+        color: #fff8e1;
+        padding: 40px 24px 32px;
+      }
+      .wrap { max-width: 860px; margin: 0 auto; }
+      header h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: 0.02em; }
+      header p { margin: 0; color: #f3e3b5; }
+      .lang {
+        float: right;
+        display: flex;
+        gap: 4px;
+        background: rgba(255, 255, 255, 0.12);
+        border-radius: 999px;
+        padding: 4px;
+      }
+      .lang button {
+        border: 0;
+        border-radius: 999px;
+        padding: 6px 14px;
+        background: transparent;
+        color: #fff8e1;
+        font: 600 13px/1 inherit;
+        cursor: pointer;
+      }
+      .lang button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+      main { padding: 8px 24px 64px; }
+      section { margin-top: 36px; }
+      h2 {
+        font-size: 21px;
+        margin: 0 0 12px;
+        padding-left: 12px;
+        border-left: 5px solid var(--accent);
+      }
+      h3 { font-size: 16px; margin: 20px 0 6px; }
+      p, li { color: var(--ink); }
+      .muted { color: var(--muted); }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px 20px;
+      }
+      ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+      ol.steps > li {
+        counter-increment: s;
+        position: relative;
+        padding: 12px 0 12px 48px;
+        border-bottom: 1px dashed var(--line);
+      }
+      ol.steps > li:last-child { border-bottom: 0; }
+      ol.steps > li::before {
+        content: counter(s);
+        position: absolute;
+        left: 0;
+        top: 12px;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: var(--accent-ink);
+        color: #fff8e1;
+        font-weight: 700;
+        display: grid;
+        place-items: center;
+      }
+      code, kbd {
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        background: #f1ece2;
+        border-radius: 5px;
+        padding: 1px 6px;
+        font-size: 0.92em;
+      }
+      table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
+      th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+      th { background: #f5efe2; font-size: 14px; }
+      tr:last-child td { border-bottom: 0; }
+      .sites { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
+      .sites li { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; }
+      .banner-demo {
+        display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+        border: 1px solid var(--accent); border-left: 6px solid var(--accent); background: #fff8e1; color: var(--accent-ink);
+      }
+      .banner-demo .b { margin-left: auto; background: var(--accent-ink); color: #fff8e1; border-radius: 999px; padding: 4px 14px; font-weight: 600; font-size: 13px; }
+      .note { background: #fff8e1; border: 1px solid #f3dd9d; border-radius: 10px; padding: 12px 16px; }
+      a { color: var(--link); }
+      [data-lang] { display: none; }
+      html[lang="ja"] [data-lang="ja"], html[lang="en"] [data-lang="en"] { display: revert; }
+      /* Safari（iPhone・iPad・Mac）では、パソコンのブラウザ向けの説明を出さない（guide.js が html に nf-safari を付ける） */
+      html.nf-safari .nf-not-safari { display: none !important; }
+      footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="lang" role="group" aria-label="Language">
+          <button type="button" id="btn-ja">日本語</button>
+          <button type="button" id="btn-en">English</button>
+        </div>
+        <h1 data-lang="ja"><img src="icons/icon48.png" alt="" width="40" height="40" style="vertical-align:-8px;margin-right:10px" />アルゴリズムチェッカー</h1>
+        <h1 data-lang="en"><img src="icons/icon48.png" alt="" width="40" height="40" style="vertical-align:-8px;margin-right:10px" />Algorithm Checker</h1>
+        <p data-lang="ja">SNSのネガティブな投稿を、見る前にぼかす・隠すブラウザ拡張です。</p>
+        <p data-lang="en">A browser extension that blurs or hides negative social media posts before you see them.</p>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <!-- ===================== 日本語 ===================== -->
+      <div data-lang="ja">
+        <section>
+          <h2>できること</h2>
+          <p>悪口・煽り・恨み・怒り・暗い話題・病気の話題などをふくむ投稿を見つけて、表示される前にぼかします。ぼかした投稿には、理由つきのバナーが出ます。</p>
+          <div class="banner-demo"><span>⚠️ <b>ネガティブな内容（スコア 85）</b><br /><small>理由：悪口「無能」／怒り「ムカつ」</small></span><span class="b">表示する</span></div>
+          <p class="muted">「表示する」を押せば、いつでも中身を見られます。</p>
+        </section>
+
+        <section class="nf-not-safari">
+          <h2>はじめの設定（1分）</h2>
+          <div class="card">
+            <ol class="steps">
+              <li>ツールバーのパズルのアイコン（拡張機能）から<b>アルゴリズムチェッカー</b>を開きます。ピン留めしておくと、次から1クリックで開けます。</li>
+              <li><b>判定方法</b>を選びます。迷ったら最初の「キーワード辞書」のままで大丈夫です（無料・すぐ動きます）。</li>
+              <li><b>フィルターの対象</b>と<b>強さ</b>を選びます。最初は「厳しめ」「強さ10」（いちばん厳しい）、引っかかった投稿は「完全に消す」になっています。消しすぎると感じたら、強さを下げるか、扱いを「ぼかす」にしてください（ぼかすなら、何が隠されたかバナーで確認できます）。</li>
+              <li>対応しているSNSを開くか、開いているページを<b>再読み込み</b>すると動き始めます。</li>
+            </ol>
+          </div>
+        </section>
+
+        <section>
+          <h2>設定の説明</h2>
+          <table>
+            <tr><th>設定</th><th>説明</th></tr>
+            <tr><td>判定方法</td><td>
+              <b>キーワード辞書</b>：数百語のネガティブ表現辞書で判定します。無料で、端末の中だけで動きます。<br />
+              <span class="nf-not-safari"><b>Chrome内蔵AI</b>：Chromeに入っている小さなAIで文脈も見ます。無料ですが、Chrome専用で、最初に数GBのダウンロードが必要です。<br /></span>
+              <b>Claude API</b>：いちばん精度が高く、皮肉や画像も理解します。<a href="https://console.anthropic.com/" target="_blank" rel="noopener">Anthropic</a>のAPIキーが必要で、使った分だけ料金がかかります。</td></tr>
+            <tr><td>画像の中の文字も読む（OCR）</td><td>画像やサムネに書かれた文字（テロップなど）を端末の中で読み取って、判定に使います。画像は外部に送りません。</td></tr>
+            <tr><td>フィルターの対象</td><td><b>標準</b>：悪口・煽り・恨み・怒り・嫌悪など、はっきりしたネガティブ。<br /><b>厳しめ</b>：悲しみ・不安・暗い話題など、少しでもネガティブなものまで。</td></tr>
+            <tr><td>話題フィルター</td><td>口調に関係なく、その話題が出たら隠します（それぞれオン／オフできます）。<br /><b>病気・健康</b>：病気・ケガ・病院・治療など<br /><b>ギャンブル・借金</b>：パチンコ・競馬・カジノ・借金など<br /><b>宗教</b>：宗教・教団・カルト・勧誘・献金など</td></tr>
+            <tr><td>フィルターの強さ（1〜10）</td><td>10がいちばん厳しく、ネガティブな言葉が少しでもあれば反応します。1は「死ね」のような最悪の暴言だけ。5〜6くらいが「恨み・怒り・悪口は隠す」の目安です。</td></tr>
+            <tr><td>ネガティブな投稿の扱い</td><td><b>完全に消す</b>（最初の設定・バナーも出さない）／<b>ぼかす</b>／<b>隠す</b>（バナーだけ表示）から選べます。YouTubeで「完全に消す」を使うと、消した動画の跡に空白が残ることがあります。「YouTubeのショート棚を隠す」をオンにすると詰まります。</td></tr>
+            <tr><td>広告をブロックする</td><td>最初からオンです。YouTube の動画広告を自動で飛ばし、X・Instagram・YouTube・Quora の広告の投稿や広告の枠を消します（「ぼかす」の設定でも、広告は消します）。ほかのサイトでも、広告の配信元からの読み込みを止めます。止めるのはブラウザ自身で、拡張はページの中身を読みません。広告が無いと表示されないページがあれば、ここをオフにしてください。</td></tr>
+          </table>
+        </section>
+
+        <section>
+          <h2>対応しているSNS</h2>
+          <ul class="sites">
+            <li>X（Twitter）</li><li>YouTube</li><li>Instagram</li><li>TikTok</li><li>Quora</li><li>Pinterest</li><li>note</li><li>Threads</li><li>Facebook</li><li>Reddit</li><li>Bluesky</li><li>Yahoo!知恵袋</li><li>Yahoo!ニュース（コメント）</li><li>5ちゃんねる</li><li>LinkedIn</li><li>Tumblr</li><li>Mastodon（主要サーバー）</li><li>Misskey（主要サーバー）</li><li>はてなブックマーク</li>
+          </ul>
+          <p class="muted">SNSは見た目の作りをよく変えるため、ある日とつぜん効かなくなることがあります。その場合は新しいバージョンをお待ちください。</p>
+        </section>
+
+        <section class="nf-not-safari">
+          <h2>手動でインストールする方法（zipファイルから）</h2>
+          <h3>Chrome / Edge</h3>
+          <div class="card"><ol class="steps">
+            <li>zipファイルを解凍します。</li>
+            <li>アドレスバーに <code>chrome://extensions</code>（Edgeは <code>edge://extensions</code>）と入力します。</li>
+            <li>右上（Edgeは左下）の<b>デベロッパーモード</b>をオンにします。</li>
+            <li><b>パッケージ化されていない拡張機能を読み込む</b>を押して、解凍したフォルダ（<code>manifest.json</code> が入っているフォルダ）を選びます。</li>
+          </ol></div>
+          <h3>Firefox</h3>
+          <div class="card"><ol class="steps">
+            <li>アドレスバーに <code>about:debugging#/runtime/this-firefox</code> と入力します。</li>
+            <li><b>一時的なアドオンを読み込む</b>を押して、フォルダの中の <code>manifest.json</code> を選びます。</li>
+            <li><code>about:addons</code> → この拡張 → <b>権限とデータ</b>で、使うSNSへのアクセスを許可します。</li>
+          </ol></div>
+          <p class="muted">Firefoxの「一時的なアドオン」は、Firefoxを再起動すると消えます。ずっと使うには、配布者がFirefoxアドオンストアで署名した版を使ってください。</p>
+        </section>
+
+        <section class="nf-safari-first">
+          <h2>iPhone・iPad（Safari）で使う</h2>
+          <p>Safariでは、拡張機能を入れただけでは動きません。<b>拡張機能をオンにする</b>ことと、<b>サイトごとに読み取りを許可する</b>ことの2つが必要です。</p>
+          <h3>1. 拡張機能をオンにする</h3>
+          <div class="card"><ol class="steps">
+            <li>App Storeから「アルゴリズムチェッカー」を入れて、一度アプリを開きます。</li>
+            <li><b>設定</b>アプリ → <b>アプリ</b> → <b>Safari</b> → <b>機能拡張</b>を開きます（iOS 17以前は 設定 → Safari → 機能拡張）。</li>
+            <li><b>アルゴリズムチェッカー</b>を選び、<b>機能拡張を許可</b>（またはスイッチ）をオンにします。</li>
+          </ol></div>
+          <h3>2. サイトごとに許可する</h3>
+          <div class="card"><ol class="steps">
+            <li>SafariでXやYouTubeなど、使いたいSNSを開きます。</li>
+            <li>アドレスバーの左はしにある<b>ページメニュー</b>（<code>ぁあ</code> や、四角が並んだアイコン）をタップします。</li>
+            <li>一覧から<b>アルゴリズムチェッカー</b>をタップし、<b>常に許可…</b> → <b>このWebサイトで常に許可</b>を選びます。</li>
+            <li>ページを<b>再読み込み</b>すると動き始めます。ほかのSNSでも同じように許可してください。</li>
+          </ol></div>
+          <p class="muted">まとめて許可したいときは、手順3で<b>すべてのWebサイトで常に許可</b>を選びます。この拡張が読むのは対応しているSNSと、その画像のサーバーだけです。あとから変えるには、設定 → アプリ → Safari → 機能拡張 → アルゴリズムチェッカー で、サイトごとに「許可」「確認」「拒否」を選べます。</p>
+          <h3>3. iPhone版の違い</h3>
+          <ul>
+            <li>設定画面は、ページメニュー → <b>アルゴリズムチェッカー</b>で開きます。</li>
+            <li><b>画像の中の文字も読む（OCR）</b>は、iPhoneでは重くなりやすいので<b>最初は切ってあります</b>。使いたいときは設定画面でオンにしてください。重い・電池の減りが早いと感じたら、すぐ切れます。</li>
+            <li>OCRを使うときは、SNSのサイトだけでなく、画像のサーバー（例：<code>pbs.twimg.com</code>、<code>i.ytimg.com</code>）にも許可が要ります。「すべてのWebサイトで常に許可」にしておくと確実です。</li>
+            <li class="nf-not-safari">「Chrome内蔵AI」はSafariでは使えません（Safariの設定画面には出てきません）。</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>うまく動かないとき</h2>
+          <ul>
+            <li><b>何もぼかされない</b>：ページを再読み込みしてください。<span class="nf-not-safari">Firefoxでは <code>about:addons</code> の「権限とデータ」で、そのサイトへのアクセスが許可されているか確認してください。</span>Safari（iPhone・iPad）では、ページメニュー → アルゴリズムチェッカーで、そのサイトが「常に許可」になっているか確認してください。</li>
+            <li><b>ぼかしすぎる</b>：「フィルターの強さ」を下げるか、「フィルターの対象」を「標準」にしてください。</li>
+            <li><b>画像の投稿が少し遅れてぼける</b>：画像の文字を読むのに数秒かかるためです。文字だけの判定は一瞬で終わります。</li>
+            <li><b>ポップアップに「⚠️」のエラーが出る</b>：AIが使えないときは、自動でキーワード辞書に切り替わっています。</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>プライバシー</h2>
+          <div class="note">
+            <p>「キーワード辞書」<span class="nf-not-safari">と「Chrome内蔵AI」</span>では、投稿の文字も画像も<b>端末の外には一切送りません</b>。</p>
+            <p>「Claude API」を選んだときだけ、判定のために投稿の文字と画像のURLを Anthropic のサーバーへ送ります（あなたのAPIキーを使います）。拡張の作者が見られる場所には、何も送られません。</p>
+            <p>広告ブロックは、ブラウザに渡した「広告の配信元の一覧」でブラウザ自身が止めます。どのページを開いたか、何を止めたかは、拡張にも記録されません。</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- ===================== English ===================== -->
+      <div data-lang="en">
+        <section>
+          <h2>What it does</h2>
+          <p>It finds posts with insults, mockery, hatred, anger, dark topics, illness topics and more, and blurs them before they appear. Each blurred post gets a banner explaining why.</p>
+          <div class="banner-demo"><span>⚠️ <b>Negative content (score 85)</b><br /><small>Reason: Insult "idiot" / Anger "furious"</small></span><span class="b">Show</span></div>
+          <p class="muted">Press "Show" any time to see the post.</p>
+        </section>
+
+        <section class="nf-not-safari">
+          <h2>Quick setup (1 minute)</h2>
+          <div class="card">
+            <ol class="steps">
+              <li>Open <b>Algorithm Checker</b> from the puzzle-piece (extensions) icon in the toolbar. Pin it for one-click access.</li>
+              <li>Choose a <b>detection method</b>. If unsure, keep the first one, "Keyword dictionary" (free and instant).</li>
+              <li>Choose <b>what to filter</b> and the <b>strength</b>. It starts at "Strict", strength 10 (the strictest), and "Remove completely". If too much disappears, lower the strength or switch to "Blur" (then a banner shows what was hidden).</li>
+              <li>Open a supported site, or <b>reload</b> an open tab, to start filtering.</li>
+            </ol>
+          </div>
+        </section>
+
+        <section>
+          <h2>Settings</h2>
+          <table>
+            <tr><th>Setting</th><th>What it does</th></tr>
+            <tr><td>Detection method</td><td>
+              <b>Keyword dictionary</b>: a dictionary of hundreds of negative expressions (Japanese and English). Free; runs only on your device.<br />
+              <span class="nf-not-safari"><b>Chrome built-in AI</b>: a small AI inside Chrome that also reads context. Free, Chrome only, needs a one-time download of a few GB.<br /></span>
+              <b>Claude API</b>: the most accurate; understands sarcasm and images. Needs an <a href="https://console.anthropic.com/" target="_blank" rel="noopener">Anthropic</a> API key and is billed per use.</td></tr>
+            <tr><td>Read text inside images (OCR)</td><td>Reads captions and text in images and thumbnails on your device and uses it for judging. Images are never sent anywhere.</td></tr>
+            <tr><td>What to filter</td><td><b>Standard</b>: clear negativity such as insults, mockery, hatred, anger and disgust.<br /><b>Strict</b>: anything even slightly negative, including sadness, anxiety and dark topics.</td></tr>
+            <tr><td>Topic filters</td><td>Hide a topic whatever the tone (each can be turned on or off).<br /><b>Illness / health</b>: illness, injuries, hospitals, treatment<br /><b>Gambling / debt</b>: pachinko, betting, casinos, debt<br /><b>Religion</b>: religions, religious groups, cults, recruiting, donations</td></tr>
+            <tr><td>Filter strength (1–10)</td><td>10 is the strictest and reacts to any negative word. 1 only hides the worst abuse and threats. Around 5–6 means "hide hatred, anger and insults".</td></tr>
+            <tr><td>What to do with negative posts</td><td><b>Remove completely</b> (default, no banner) / <b>Blur</b> / <b>Hide</b> (banner only). On YouTube, removed videos can leave gaps; turn on "Hide YouTube Shorts shelves" to close them.</td></tr>
+            <tr><td>Block ads</td><td>On from the start. Skips YouTube video ads automatically and removes ads and promoted posts on X, Instagram, YouTube and Quora (ads are removed even in "Blur" mode). On other sites, it stops loading from ad servers. The browser itself does the blocking; the extension does not read those pages. If a page will not work without its ads, turn this off.</td></tr>
+          </table>
+        </section>
+
+        <section>
+          <h2>Supported sites</h2>
+          <ul class="sites">
+            <li>X (Twitter)</li><li>YouTube</li><li>Instagram</li><li>TikTok</li><li>Quora</li><li>Pinterest</li><li>note</li><li>Threads</li><li>Facebook</li><li>Reddit</li><li>Bluesky</li><li>Yahoo! Chiebukuro</li><li>Yahoo! News (comments)</li><li>5channel</li><li>LinkedIn</li><li>Tumblr</li><li>Mastodon (major servers)</li><li>Misskey (major servers)</li><li>Hatena Bookmark</li>
+          </ul>
+          <p class="muted">Social sites change their page structure often, so filtering on a site may stop working suddenly. A new version will fix it.</p>
+        </section>
+
+        <section class="nf-not-safari">
+          <h2>Installing manually (from the zip file)</h2>
+          <h3>Chrome / Edge</h3>
+          <div class="card"><ol class="steps">
+            <li>Unzip the file.</li>
+            <li>Go to <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>).</li>
+            <li>Turn on <b>Developer mode</b> (top right; bottom left in Edge).</li>
+            <li>Click <b>Load unpacked</b> and choose the unzipped folder (the one containing <code>manifest.json</code>).</li>
+          </ol></div>
+          <h3>Firefox</h3>
+          <div class="card"><ol class="steps">
+            <li>Go to <code>about:debugging#/runtime/this-firefox</code>.</li>
+            <li>Click <b>Load Temporary Add-on</b> and choose <code>manifest.json</code> inside the folder.</li>
+            <li>In <code>about:addons</code> → this extension → <b>Permissions and data</b>, allow access to the sites you use.</li>
+          </ol></div>
+          <p class="muted">Temporary add-ons are removed when Firefox restarts. For permanent use, install a version signed on Firefox Add-ons.</p>
+        </section>
+
+        <section class="nf-safari-first">
+          <h2>Using it on iPhone / iPad (Safari)</h2>
+          <p>In Safari, installing the extension is not enough. You need to <b>turn the extension on</b> and <b>allow it on each site</b>.</p>
+          <h3>1. Turn the extension on</h3>
+          <div class="card"><ol class="steps">
+            <li>Install "Algorithm Checker" from the App Store and open the app once.</li>
+            <li>Open <b>Settings</b> → <b>Apps</b> → <b>Safari</b> → <b>Extensions</b> (iOS 17 and earlier: Settings → Safari → Extensions).</li>
+            <li>Choose <b>Algorithm Checker</b> and turn on <b>Allow Extension</b> (or the switch).</li>
+          </ol></div>
+          <h3>2. Allow it on each site</h3>
+          <div class="card"><ol class="steps">
+            <li>Open a social site such as X or YouTube in Safari.</li>
+            <li>Tap the <b>page menu</b> at the left end of the address bar (the <code>AA</code> icon, or the icon with small squares).</li>
+            <li>Tap <b>Algorithm Checker</b>, then <b>Always Allow…</b> → <b>Always Allow on This Website</b>.</li>
+            <li><b>Reload</b> the page to start filtering. Do the same on the other sites you use.</li>
+          </ol></div>
+          <p class="muted">To allow everything at once, choose <b>Always Allow on Every Website</b> in step 3. The extension only reads the supported social sites and their image servers. To change this later, go to Settings → Apps → Safari → Extensions → Algorithm Checker and pick Allow, Ask or Deny for each site.</p>
+          <h3>3. What is different on iPhone</h3>
+          <ul>
+            <li>Open the settings from the page menu → <b>Algorithm Checker</b>.</li>
+            <li><b>Read text inside images (OCR)</b> is <b>off at first</b> because it can be heavy on iPhone. Turn it on in the settings if you want it, and turn it off again if things feel slow or the battery drains fast.</li>
+            <li>For OCR, the image servers (for example <code>pbs.twimg.com</code> and <code>i.ytimg.com</code>) also need permission, not only the social sites. "Always Allow on Every Website" is the simplest way.</li>
+            <li class="nf-not-safari">"Chrome built-in AI" is not available in Safari (it does not appear in Safari's settings).</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Troubleshooting</h2>
+          <ul>
+            <li><b>Nothing is blurred</b>: reload the page. <span class="nf-not-safari">In Firefox, check that the site is allowed under "Permissions and data" in <code>about:addons</code>. </span>In Safari (iPhone / iPad), check that the site is set to "Always Allow" via the page menu → Algorithm Checker.</li>
+            <li><b>Too much is blurred</b>: lower the strength, or set "What to filter" to "Standard".</li>
+            <li><b>Image posts are blurred a moment later</b>: reading text in images takes a few seconds. Text-only checks are instant.</li>
+            <li><b>A "⚠️" error appears in the popup</b>: when the AI is unavailable, the extension automatically falls back to the keyword dictionary.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Privacy</h2>
+          <div class="note">
+            <p>With "Keyword dictionary"<span class="nf-not-safari"> and "Chrome built-in AI"</span>, <b>no text or image ever leaves your device</b>.</p>
+            <p>Only when you choose "Claude API" are post text and image URLs sent to Anthropic's servers for judging, using your own API key. Nothing is ever sent to the extension's author.</p>
+            <p>Ad blocking is done by the browser itself, using a list of ad servers that comes with the extension. Neither the pages you open nor what was blocked is recorded by the extension.</p>
+          </div>
+        </section>
+      </div>
+
+      <footer>Algorithm Checker · MIT License · OCR: Tesseract.js (Apache License 2.0)</footer>
+    </main>
+    <script src="i18n.js"></script>
+    <script src="guide.js"></script>
+  </body>
+</html>

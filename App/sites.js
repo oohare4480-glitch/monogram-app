@@ -1,0 +1,158 @@
+// YouTube と X: 「アプリを開く」「アプリをダウンロード」のような案内だけを、描かれる前に消す
+if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
+  const APP = /^(アプリを(ダウンロード|開く|入手|使う|利用(する)?)|アプリで(開く|見る)|Open (the )?app|Open in app|Get (the )?app|Download (the )?app|Use (the )?app)$/i;
+  // 「Xを開く」の窓は、窓の×を押したのと同じに閉じる(中身は後ろで見られる)
+  const nag = (x) => {
+    const d = x.closest('[role="dialog"], dialog'); if (!d || d.dataset.nfGone !== undefined) return; d.setAttribute("data-nf-gone", "");
+    const shut = () => [...d.querySelectorAll("button")].find((b) => /^(閉じる|Close)$/i.test(b.getAttribute("aria-label") || b.textContent.trim()) || (b.querySelector("svg") && !b.textContent.trim()))?.click(); setTimeout(shut, 0);
+  };
+  const look = (root) => {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = root.nodeType === 3 ? null : w.nextNode()) {
+      const t = n.data.trim(); if (/^(Xを開く|Open X)$/.test(t)) { const x = n.parentElement; setTimeout(() => nag(x), 0); continue; } if (t.length > 24 || !APP.test(t)) continue;
+      const x = n.parentElement?.closest('a, button, [role="button"], [role="link"]'); if (x && x.textContent.trim() === t && !x.closest("footer, nav[role='navigation']")) x.setAttribute("data-nf-gone", "");
+    }
+  };
+  new MutationObserver((ms) => { for (const m of ms) if (m.type === "characterData") look(m.target); else for (const n of m.addedNodes) if (n.nodeType === 3 || (n.nodeType === 1 && !/^(script|style)$/.test(n.localName))) look(n); }).observe(document, { childList: true, subtree: true, characterData: true });
+  const css = () => document.documentElement?.append(Object.assign(document.createElement("style"), { textContent: "[data-nf-gone]{display:none!important}[data-nf-logo]{opacity:0!important}ytm-pivot-bar-renderer,[data-nf-tab] [data-mode='shorts'] .mobile-topbar-back-arrow{display:none!important}[data-nf-list] .logo-in-player-endpoint{visibility:hidden!important}html[data-nf-path='/results'] :is(.mobile-topbar-header-endpoint,.mobile-topbar-back-arrow){visibility:hidden}*{-webkit-tap-highlight-color:transparent}" }));
+  document.documentElement ? css() : document.addEventListener("readystatechange", css, { once: true });
+
+  // 上の段の様子をアプリへ伝える。送るのは高さと有無だけ
+  const D = document, YT = /youtube\.com$/.test(location.hostname), h = window.webkit?.messageHandlers?.nfsite;
+  let told = "", ready = false, wait = 0, shown = false;
+  // ---- 動画を見る画面(YouTube)。アプリが別に開き、最初の住所に #nfplayer を付ける
+  let film = false; try { if (location.hash === "#nfplayer") sessionStorage.nfplayer = "1"; film = YT && sessionStorage.nfplayer === "1"; } catch {}
+  let loud = film && location.pathname === "/watch";
+  // ---- ショートを見る画面。アプリが前・今・次の3枚を開き、最初の住所に #nfreel を付ける(App/Reels.swift)
+  let reel = false; try { if (location.hash.startsWith("#nfreel")) sessionStorage.nfreel = "1"; reel = YT && sessionStorage.nfreel === "1"; } catch {}
+  const say = (v) => h?.postMessage(v).catch(() => {});
+  const go = (p) => { const a = D.createElement("a"); a.href = p; a.hidden = true; a.dataset.nfGo = "1"; D.body.append(a); a.click(); a.remove(); };
+  addEventListener("nf-go", (e) => {
+    let p = String(e.detail); const bar = D.querySelector("ytm-pivot-bar-renderer"); if (p === "/feed/subscriptions" && bar && !bar.querySelector(".pivot-subs")) p = "/feed/you";   // ログイン前は、この画面がないのでログインの案内へ
+    loud = film || p === "/shorts/"; tapAt = film ? 0 : performance.now(); if (loud && !film) D.documentElement.dataset.nfTab = "1"; else delete D.documentElement.dataset.nfTab;
+    const tab = !film && { "/": ".pivot-w2w", "/shorts/": ".pivot-shorts", "/feed/subscriptions": ".pivot-subs", "/feed/you": ".pivot-you" }[p], b = tab && D.querySelector("ytm-pivot-bar-renderer " + tab);
+    if (b) b.click(); else go(p);
+  });
+  addEventListener("nf-play", () => { const v = D.querySelector("video"); if (v) v.paused ? v.play().catch(() => {}) : v.pause(); });
+  if (YT && !reel) addEventListener("click", (e) => {
+    const a = e.target.closest?.("a[href]"); { const s = a && !film && !a.dataset.nfGo && e.isTrusted && /^\/shorts\/([\w-]{11})/.exec(new URL(a.href, location.href).pathname); if (s) { e.preventDefault(); e.stopImmediatePropagation(); say({ short: s[1] }); return; } } if (!a || a.dataset.nfGo || !e.isTrusted) return; const u = new URL(a.href, location.href);
+    if (!/^https?:$/.test(u.protocol)) return;
+    if (film ? u.pathname === "/watch" && /youtube\.com$/.test(u.hostname) : u.pathname !== "/watch" || !/youtube\.com$/.test(u.hostname) || location.pathname === "/watch") return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (film) { say({ away: u.href }); return; }
+    // 押した動画の絵の場所。開く画面に、そのまま映しておく
+    let box = a, r = null; for (let i = 0; box && i < 7 && !r; i++, box = box.parentElement) for (const x of box.querySelectorAll("img, .video-thumbnail-container-large, ytm-thumbnail-cover")) { const q = x.getBoundingClientRect(); if (q.width > 120 && Math.abs(q.width / q.height - 16 / 9) < 0.12) { r = q; break; } }
+    say({ open: u.pathname + u.search, at: r && r.top > 40 ? [r.x, r.y, r.width, r.height] : null });
+  }, true);
+  const movie = () => {
+    const v = D.querySelector("video"), id = location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") || "" : "";
+    const on = !!v && !!id && v.currentTime > 0 && v.readyState > 2 && v.src !== "";
+    if (loud && on) { loud = false; try { const m = D.querySelector("#movie_player"); if (m?.isMuted?.()) m.unMute(); } catch {} }   // 自分で押して開いた動画なので、音を出す
+    return { v: id, on: on && !stay(id), run: !!v && !v.paused, ctl: !!D.querySelector("#player-control-overlay.fadein") };
+  };
+  // 前の動画がまだ映っているあいだは「始まった」と言わない
+  let lastId = "", lastSrc = ""; const stay = (id) => { const s = D.querySelector("video")?.src || ""; if (id !== lastId) { if (s === lastSrc && lastSrc) return true; lastId = id; } lastSrc = s; return false; };
+  // 動画を下へ払って小さくできるように、ページ側が指の動きを押さえ込むのを止める(シークバーは、そのまま)
+  if (film) for (const n of ["touchstart", "touchmove"]) addEventListener(n, (e) => { const t = e.target; if (t.closest?.("#player-container-id") && !t.closest('[role="slider"], input, .ytProgressBarLineHost, .ytPlayerProgressBarHost, [class*="rogressBar"], [class*="rogress-bar"]')) e.preventDefault = () => {}; }, { capture: true, passive: true });
+  if (YT) for (const n of ["playing", "pause", "timeupdate", "loadeddata"]) D.addEventListener(n, () => soon(), true);
+
+  // ---- 開く・戻るときに滑らせる
+  const base = (p) => YT ? /^\/($|shorts|watch|feed\/(subscriptions|you|library)$)/.test(p) : /^\/($|home$|explore$|notifications|messages$|login|logout|i\/(flow|jf))/.test(p);
+  const sign = () => { const m = YT ? D.querySelector("ytm-app, #app") : D.querySelector("#react-root, main"); return (m?.textContent.length || 0) + ":" + (D.querySelector("#layers")?.childElementCount || 0); };
+  let at = location.pathname, tapAt = 0, was = "";
+  const kind = (p) => !YT && /\/(photo|video)\/\d+/.test(p) ? "zoom" : !YT && /^\/(compose|intent)\//.test(p) ? "up" : "push";
+  const settle = (min, max) => { const s = was, t0 = performance.now(); const look = () => { const t = performance.now() - t0; if ((t > min && sign() !== s) || t > max) requestAnimationFrame(() => requestAnimationFrame(() => say({ done: true }))); else requestAnimationFrame(look); }; requestAnimationFrame(look); };
+  const slid = (p, back) => { if (film || reel || !h || (back ? base(at) : base(p))) return; if (p === "/results" && !back) D.activeElement?.blur(); was = sign(); say({ slide: kind(back ? at : p), back, from: at }); back ? settle(30, 420) : settle(120, 1500); };
+  for (const n of ["pointerup", "click"]) addEventListener(n, (e) => { if (e.isTrusted) tapAt = performance.now(); }, true);   // 検索の候補は、click より先に画面が替わる
+  D.addEventListener("keydown", (e) => { if (e.isTrusted && e.key === "Enter") tapAt = performance.now(); }, true);
+  const push = history.pushState;
+  history.pushState = function (a, b, u) { try { const p = u == null ? at : new URL(u, location.href).pathname; if (p !== at) { if (performance.now() - tapAt < 2000) slid(p, false); at = p; } } catch {} const r = push.apply(this, arguments); soon(); return r; };
+  const swap = history.replaceState; history.replaceState = function (a, b, u) { try { const p = u == null ? at : new URL(u, location.href).pathname; if (p !== at && p === "/results" && performance.now() - tapAt < 2000) slid(p, false); } catch {} const r = swap.apply(this, arguments); at = location.pathname; soon(); return r; };
+  addEventListener("pageshow", (e) => { if (e.persisted) { told = ""; soon(); say({ done: true }); } });
+  let turn = false;
+  addEventListener("popstate", () => { const p = location.pathname; if (p !== at) { if (!turn && performance.now() - tapAt < 2000) slid(p, true); at = p; } turn = false; }, true);
+  addEventListener("nf-turn", () => { tapAt = performance.now(); history.back(); });
+  addEventListener("nf-back", () => { turn = true; was = sign(); history.back(); settle(60, 900); });
+
+  let live = false, hush = false, begun = "";
+  if (reel) {
+    // ページが受け取った「次に出る動画」の番号だけを読む(広告は除く)
+    const list = (j) => { const q = (j.entries || []).map((e) => e.command?.reelWatchEndpoint).filter((c) => c?.videoId && !c.adClientParams?.isAd).map((c) => c.videoId); if (q.length) say({ seq: q }); };
+    // 番号つきの住所で開いたときは、一覧が最初からページに書いてある
+    D.addEventListener("DOMContentLoaded", () => { try { const s = window.ytInitialReelWatchSequenceResponse; if (s) list(typeof s === "string" ? JSON.parse(s) : s); } catch {} });
+    const get = window.fetch; window.fetch = async function (a) {
+      const res = await get.apply(this, arguments);
+      try { if (/\/reel\/reel_watch_sequence/.test(String(a?.url || a))) res.clone().json().then(list).catch(() => {}); } catch {}
+      return res;
+    };
+    // 払う動きはアプリ側で描く。ページには「指が離れて取り消された」と伝え、ページ自身の送りや長押しを動かさない
+    let from = null, gone = false;
+    const mine = (t) => t.closest?.("shorts-carousel") && !t.closest('[role="slider"], input, [class*="rogressBar"], [class*="rogress-bar"]');
+    addEventListener("touchstart", (e) => { from = e.touches.length === 1 && mine(e.target) ? e.touches[0] : null; gone = false; }, { capture: true, passive: true });
+    addEventListener("touchmove", (e) => {
+      if (!from) return; const t = e.touches[0]; if (!gone && Math.hypot(t.clientX - from.clientX, t.clientY - from.clientY) > 9) { gone = true; e.target.dispatchEvent(new TouchEvent("touchcancel", { bubbles: true, changedTouches: [t] })); }
+      e.stopImmediatePropagation();
+    }, { capture: true, passive: true });
+    addEventListener("touchend", (e) => { if (gone) e.stopImmediatePropagation(); from = null; }, { capture: true, passive: true });
+    addEventListener("click", (e) => {
+      if (!e.isTrusted) return; if (gone) { gone = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
+      const to = (v) => { e.preventDefault(); e.stopImmediatePropagation(); say(v); };
+      if (e.target.closest(".logo-in-player-endpoint, .mobile-topbar-back-arrow")) return to({ away: "/" });
+      const b = e.target.closest("button"); if (b && /^(検索|Search)/.test(b.getAttribute("aria-label") || "") && b.getBoundingClientRect().top < 60) return to({ find: 1 });
+      const a = e.target.closest("a[href]"); if (a && !a.dataset.nfGo && /^https?:$/.test(new URL(a.href, location.href).protocol)) return to({ away: a.href });
+      const m = D.querySelector("#movie_player"), was = m?.isMuted?.(); setTimeout(() => { const now = m?.isMuted?.(); if (live && now !== was) { hush = now; say({ mute: now }); } }, 250);
+    }, true);
+    // 動き出すまで、少しずつ間をあけて頼み直す。いちど動いたあとは、自分で止めた動画を勝手に動かさない
+    let again = 0;
+    const start = () => {
+      const m = D.querySelector("#movie_player"), v = m?.querySelector("video"); if (!live || !v || begun === location.pathname) return;
+      if (v.readyState < 2 || !/^\/shorts\/[\w-]{11}/.test(location.pathname)) { clearTimeout(again); again = setTimeout(start, 150); return; }   // 用意ができる前に頼むと、ページ自身の読み込みが止まってしまう
+      try { hush ? m.mute?.() : m.unMute?.(); } catch {}
+      if (v.paused) { try { m.playVideo?.(); } catch {} v.play().catch((e) => { D.documentElement.dataset.nfPlay = String(e).slice(0, 80); }); }
+      clearTimeout(again); again = setTimeout(start, 150);
+    };
+    addEventListener("nf-reel", (e) => {
+      const d = e.detail, was = live; live = d.on; hush = d.mute; if (live !== was) begun = ""; if (d.list) D.documentElement.dataset.nfList = "1"; else delete D.documentElement.dataset.nfList;
+      if (d.id && D.body && !location.pathname.includes(d.id)) { begun = ""; go("/shorts/" + d.id); }
+      if (live) start(); else D.querySelector("#movie_player video")?.pause(); soon();
+    });
+    // ページが自分で消音のまま始めたり、始め直したりすることがあるので、動き出すたびに音をそろえる
+    const tune = () => { const m = D.querySelector("#movie_player"); try { if (live && m && m.isMuted() !== hush) hush ? m.mute() : m.unMute(); } catch {} };
+    for (const n of ["canplay", "loadeddata", "playing", "timeupdate"]) D.addEventListener(n, (e) => {
+      if (n === "playing") tune(); else if (n !== "timeupdate") start(); else if (live && begun !== location.pathname && !e.target.paused && e.target.currentTime > 0) { begun = location.pathname; tune(); setTimeout(tune, 700); }
+      soon();
+    }, true);
+  }
+  const reelState = () => {
+    const p = location.pathname, id = /^\/shorts\/([\w-]{11})/.exec(p)?.[1] || "", v = D.querySelector("#movie_player video");
+    if (!id && shown && !/^\/shorts/.test(p)) { say({ away: p + location.search }); history.back(); }
+    if (id) shown = true;
+    const hit = D.elementFromPoint(innerWidth / 2, innerHeight * 0.35), face = !!D.querySelector("ytm-reel-player-overlay-renderer");
+    return { reel: 1, v: id, can: !!v && !!v.src && v.readyState > 2 && !stay(id), face, busy: !!hit && !!D.querySelector("shorts-carousel") && !D.body.classList.contains("loading") && !hit.closest("shorts-carousel, .player-container") && hit !== D.body && hit !== D.documentElement };
+  };
+
+  const seen = (e) => { const r = e?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? r : null; };
+  const state = () => {
+    if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
+    if (film) return movie(); if (reel) return reelState();
+    const p = location.pathname;
+    ready ||= !!D.body && (D.body.innerText || "").replace(/\s/g, "").length > 40 && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
+    if (YT) {
+      if (loud && /^\/shorts\//.test(p)) { const v = D.querySelector("#movie_player video"), m = D.querySelector("#movie_player"); if (v?.currentTime > 0 && !v.paused) { loud = false; try { if (m.isMuted?.()) m.unMute(); } catch {} } }   // 自分で開いたショートは、音を出す
+      if (/^\/shorts\//.test(p)) return { mode: "none", ready };   // ショートの最中は、位置を測らない(払っている途中の引っかかりになる)
+      const b = D.querySelector("ytm-mobile-topbar-renderer"), r = seen(b);
+      if (/^\/(watch|shorts|live|results)/.test(p) || seen(D.querySelector('yt-top-bar-view-model[data-mode="shorts"]')) || (b && [...b.querySelectorAll("input, .search-mode")].some(seen))) return { mode: "none", ready };
+      return { mode: "bar", n: r ? Math.round(r.height) : 0, find: !!b?.querySelector(".topbar-button-search-button"), ready };
+    }
+    if (p === "/home") {   // Xの上の段は、もともとロゴが真ん中。そこへ重ねる
+      const me = D.querySelector('[data-testid="DashButton_ProfileIcon_Link"]'), m = seen(me); if (!m) return { mode: ready ? "none" : "bar", n: 0, ready };
+      let row = me; while (row.parentElement && row.getBoundingClientRect().width < innerWidth - 2) row = row.parentElement;
+      const logo = [...row.querySelectorAll("svg")].find((s) => { const r = seen(s); return r && !me.contains(s) && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 24; }); if (!logo) return { mode: "none", ready };
+      logo.setAttribute("data-nf-logo", ""); return { mode: m.top >= -2 && m.top < 40 ? "over" : "none", n: Math.round(m.top + m.height / 2), ready };
+    }
+    return { mode: p === "/" || /^\/(login|i\/flow)/.test(p) ? "bar" : "none", n: 0, ready };
+  };
+  const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };
+  const soon = () => { wait ||= setTimeout(tell, YT && shown && !film && location.pathname === "/" ? 250 : 60); };   // YouTubeの一覧では上の段が変わらないので、たまに見るだけにする
+  let late = 0; const after = () => { soon(); clearTimeout(late); late = setTimeout(tell, 450); };   // 上の段が動き終わったあとにも、もう一度見る(途中の位置で「隠れた」と決めたままにしない)
+  if (h) { new MutationObserver(soon).observe(D, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); for (const n of ["scroll", "popstate", "resize", "load", "transitionend"]) addEventListener(n, after, { passive: true, capture: true }); }
+}

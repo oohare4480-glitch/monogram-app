@@ -1,0 +1,172 @@
+/* ===== 判定が終わるまで見えなくする（表示されてからぼかすと一瞬見えてしまうため） =====
+   まだ判定していない／判定中の要素だけを透明にする。判定が済むと data-nf-state が
+   ok / flagged / skip などに変わって表示される。6秒以上かかったものは slow になって表示される。 */
+html[data-nf-active] :is(ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item):not(:is(ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item) *):is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active] :is(ytd-comment-view-model, ytd-comment-renderer) #content-text:is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active] :is(ytm-comment-renderer .YtmCommentRendererText, .ytCommentsEntryPointTeaserViewModelTeaser):is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active] article[data-testid="tweet"]:is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active][data-nf-site="x"] article:not(article *):is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active][data-nf-site="instagram"] article:not(article *):is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active][data-nf-site="instagram"] :is(a[href*="/p/"], a[href*="/reel/"]):not(article *):is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active] :is([data-grid-item="true"], [data-test-id="pin"], [data-test-id="pinWrapper"]):not(:is([data-grid-item="true"], [data-test-id="pin"], [data-test-id="pinWrapper"]) *):is(:not([data-nf-state]), [data-nf-state="pending"]),
+html[data-nf-active] :is(.spacing_log_answer_content, .q-box.qu-userSelect--text, .q-text.qu-wordBreak--break-word):not([data-nf-state] *):is(:not([data-nf-state]), [data-nf-state="pending"]) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.nf-blurred {
+  filter: blur(14px) !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  transition: filter 0.2s;
+}
+
+/* 画像の文字を読み終わるまで、その画像だけをぼかす（読む前に中身が見えてしまうのを防ぐ）。
+   タイトルも大きさもそのままなので、ページの形は変わらない。
+   ぼかしは一瞬で付けたいので、変化の animation / transition は付けない。 */
+.nf-ocr-wait {
+  filter: blur(18px) !important;
+  transition: none !important;
+}
+
+.nf-hidden,
+.nf-removed,
+.nf-group-hidden {
+  display: none !important;
+}
+
+/* インスタでは、ブラウザ自身の位置合わせ（scroll anchoring）を止める。
+   投稿を縮めたときの位置合わせは content.js で行う（ブラウザごとの違いをなくすため）。 */
+html[data-nf-site="instagram"],
+html[data-nf-site="instagram"] body {
+  overflow-anchor: none !important;
+}
+
+/* 1pxの見えない線にする（インスタ用：高さ0だと次の投稿の読み込みが止まるため） */
+.nf-thin {
+  display: block !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  max-height: 1px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* 警告バナー：サイトのテーマ（ライト／ダーク）に関係なく読めるよう、色をすべて固定する */
+.nf-banner {
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 10px !important;
+  margin: 6px 0 !important;
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid #f0b429 !important;
+  border-left: 6px solid #f0b429 !important;
+  background: #fff8e1 !important;
+  color: #3d2c00 !important;
+  font: 14px/1.45 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif !important;
+  text-align: left !important;
+  opacity: 1 !important;
+  filter: none !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25) !important;
+  position: relative !important;
+  z-index: 2 !important;
+}
+
+.nf-banner .nf-label {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  flex: 1 1 200px !important;
+  min-width: 0 !important;
+}
+
+.nf-banner strong {
+  color: #3d2c00 !important;
+  font-weight: 700 !important;
+  font-size: 14px !important;
+}
+
+.nf-banner .nf-reason {
+  color: #5c4a1a !important;
+  font-size: 12.5px !important;
+  word-break: break-word !important;
+}
+
+.nf-banner button {
+  flex: 0 0 auto !important;
+  padding: 5px 14px !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background: #3d2c00 !important;
+  color: #fff8e1 !important;
+  font: 600 13px/1.2 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif !important;
+  cursor: pointer !important;
+}
+
+.nf-banner button:hover {
+  background: #6b4f00 !important;
+}
+
+/* ===== YouTubeのショート棚を隠す（ポップアップでオンにしたときだけ） =====
+   YouTubeは動画を数本並べるごとにショートなどの棚をはさむため、「完全に消す」で棚の手前の動画を消すと
+   その段に穴が空く。棚ごと隠せば、並び順はそのままで動画が自然に詰まる（スクロールの挙動も変わらない）。 */
+html[data-nf-yt-shelves="hide"] ytd-rich-grid-renderer ytd-rich-section-renderer,
+html[data-nf-yt-shelves="hide"] ytd-reel-shelf-renderer,
+html[data-nf-yt-shelves="hide"] ytm-reel-shelf-renderer {
+  display: none !important;
+}
+/* スマホ版（m.youtube.com）：ショートの棚は grid-shelf-view-model（ホームでは ytm-rich-section-renderer の中）。
+   スマホ版は1列なので穴は空かない。ニュースなどほかの棚は残し、ショートが入っている棚だけを隠す。
+   :has() が使えない古いブラウザではこの決まりごと無視されるので、上の決まりとは分けて書いてある */
+html[data-nf-yt-shelves="hide"] ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2),
+html[data-nf-yt-shelves="hide"] grid-shelf-view-model:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2) {
+  display: none !important;
+}
+
+/* ===== 広告を隠す（ポップアップの「広告をブロック」が入りのとき） =====
+   広告は最初から隠しておき、「広告をブロック」が切り（または拡張ごと切り）のときだけ、content.js が
+   html に data-nf-ads="show" を付けて見せる（設定の読み込みを待つ間に、広告が一瞬見えてしまわないように）。
+   X・インスタの広告の投稿は、content.js が見分けて消す。
+   YouTube（パソコン版）：一覧・検索・動画の横の広告の枠、ホームの上の大きな広告、動画の上に重なる広告 */
+html:not([data-nf-ads="show"]) :is(ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-display-ad-renderer, ytd-promoted-sparkles-web-renderer, ytd-promoted-sparkles-text-search-renderer, ytd-promoted-video-renderer, ytd-compact-promoted-video-renderer, ytd-search-pyv-renderer, ytd-video-masthead-ad-v3-renderer, ytd-primetime-promo-renderer, ytd-companion-slot-renderer, ytd-action-companion-ad-renderer, ytd-player-legacy-desktop-watch-ads-renderer, ytd-merch-shelf-renderer, #masthead-ad, #player-ads, .ytp-ad-overlay-container, .ytp-ad-overlay-slot),
+html:not([data-nf-ads="show"]) ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"] {
+  display: none !important;
+}
+/* YouTube（スマホ版 m.youtube.com）：一覧や動画の下に出る広告の枠 */
+html:not([data-nf-ads="show"]) :is(ad-slot-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer, ytm-companion-slot, ytm-companion-ad-renderer) {
+  display: none !important;
+}
+/* YouTube（パソコン版・スマホ版）：動画広告を飛ばし終えるまでの一瞬も、広告の絵が見えないように黒でおおう。
+   ad-showing は、広告を流している間に YouTube がプレーヤーに付ける印。プレーヤーは位置の決まった箱なので
+   （パソコン版は relative、スマホ版は absolute。はみ出しは切られる。2026-12-17 に本物で確かめた）、
+   おおいはプレーヤーの中だけに収まる。指で触ったときは、おおいを通り抜ける。音は触らない */
+html:not([data-nf-ads="show"]) .html5-video-player.ad-showing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2147483647;
+  background: #000;
+  pointer-events: none;
+}
+/* Quora：「Sponsored」「Promoted answer」の広告と、右の列の Google の広告（2026-12-16 に本物で確かめた作り） */
+html:not([data-nf-ads="show"]) :is([class*="dom_annotate_ad_"], .dom_annotate_google_ad, .spacing_log_question_page_ad) {
+  display: none !important;
+}
+/* Reddit：広告の投稿 */
+html:not([data-nf-ads="show"]) :is(shreddit-ad-post, shreddit-comments-page-ad, shreddit-sidebar-ad) {
+  display: none !important;
+}
+/* 広告だけが入っている入れ物も隠す（中だけ隠すと、枠や空のマスが残る）。
+   :has() が使えない古いブラウザではこの決まりごと無視されるので、上の決まりとは分けて書いてある */
+html:not([data-nf-ads="show"]) :is(ytd-rich-item-renderer, ytm-rich-item-renderer):has(ytd-ad-slot-renderer, ad-slot-renderer),
+html:not([data-nf-ads="show"])[data-nf-site="quora"] div:has(> span:only-child > [class*="dom_annotate_ad_"]),
+html:not([data-nf-ads="show"])[data-nf-site="quora"] div:has(> div:only-child > span:only-child > [class*="dom_annotate_ad_"]),
+html:not([data-nf-ads="show"])[data-nf-site="quora"] .qu-borderAll:has(.dom_annotate_google_ad) {
+  display: none !important;
+}

@@ -1,0 +1,222 @@
+{
+  "langCode": {
+    "message": "en",
+    "description": "Which locale file is in use"
+  },
+  "extName": {
+    "message": "Algorithm Checker"
+  },
+  "extDesc": {
+    "message": "Blurs, hides or removes negative social media posts: insults, mockery, hatred, dark topics, illness and more."
+  },
+  "popupTitle": {
+    "message": "Algorithm Checker"
+  },
+  "enable": {
+    "message": "Enable filter"
+  },
+  "method": {
+    "message": "Detection method"
+  },
+  "methodKeyword": {
+    "message": "Keyword dictionary (free, instant)"
+  },
+  "methodBuiltin": {
+    "message": "Chrome built-in AI (free, on-device, Chrome only)"
+  },
+  "methodClaude": {
+    "message": "Claude API (most accurate, needs API key)"
+  },
+  "apiKey": {
+    "message": "Claude API key"
+  },
+  "model": {
+    "message": "Model"
+  },
+  "apiKeyHint": {
+    "message": "The key is stored only on this device. Images are sent to the AI and judged as images."
+  },
+  "ocr": {
+    "message": "Read text inside images (OCR)"
+  },
+  "ocrHint": {
+    "message": "Reads captions in images and thumbnails on your device (nothing is sent out)."
+  },
+  "ocrHold": {
+    "message": "Blur thumbnails until read"
+  },
+  "ocrHoldHint": {
+    "message": "Blurs each image until its text has been read, so nothing is shown before it is checked. Images stay blurred while you keep scrolling."
+  },
+  "target": {
+    "message": "What to filter"
+  },
+  "targetNormal": {
+    "message": "Standard: insults, mockery, hatred, anger, disgust"
+  },
+  "targetStrict": {
+    "message": "Strict: any sadness or dark topics"
+  },
+  "topicFilter": {
+    "message": "Topic filters"
+  },
+  "illness": {
+    "message": "Also hide illness / health topics"
+  },
+  "illnessHint": {
+    "message": "Hides posts about illness, injuries, hospitals or treatment, even if the tone is calm."
+  },
+  "level": {
+    "message": "Filter strength"
+  },
+  "level10": {
+    "message": "Strongest: reacts to any negative word"
+  },
+  "level9": {
+    "message": "Very strict"
+  },
+  "level8": {
+    "message": "Strict: one mild negative word is enough"
+  },
+  "level7": {
+    "message": "Fairly strict"
+  },
+  "level6": {
+    "message": "Normal: hatred, anger, disgust, insults"
+  },
+  "level5": {
+    "message": "Normal: hatred, anger, disgust, insults"
+  },
+  "level4": {
+    "message": "Fairly loose: strong insults and mockery"
+  },
+  "level3": {
+    "message": "Loose"
+  },
+  "level2": {
+    "message": "Very loose"
+  },
+  "level1": {
+    "message": "Weakest: only the worst abuse and threats"
+  },
+  "action": {
+    "message": "What to do with negative posts"
+  },
+  "actionBlur": {
+    "message": "Blur"
+  },
+  "actionHide": {
+    "message": "Hide (show only a banner)"
+  },
+  "actionRemove": {
+    "message": "Remove completely (no banner)"
+  },
+  "statsEmpty": {
+    "message": "Open a supported site to see stats here."
+  },
+  "statsReload": {
+    "message": "Reload the page to start filtering."
+  },
+  "statsLine": {
+    "message": "This page: $1 checked / $2 filtered"
+  },
+  "guide": {
+    "message": "Open the setup guide"
+  },
+  "builtinChecking": {
+    "message": "Checking…"
+  },
+  "builtinUnsupported": {
+    "message": "This browser does not support the built-in AI. Update Chrome or choose another method."
+  },
+  "builtinAvailable": {
+    "message": "✅ The built-in AI is ready."
+  },
+  "builtinDownloadable": {
+    "message": "The model needs to be downloaded (a few GB)."
+  },
+  "builtinDownloading": {
+    "message": "Downloading the model…"
+  },
+  "builtinUnavailable": {
+    "message": "The built-in AI can't run on this computer."
+  },
+  "builtinPrepare": {
+    "message": "Prepare built-in AI (download model)"
+  },
+  "builtinReady": {
+    "message": "✅ Ready. Please reload the page."
+  },
+  "builtinFailed": {
+    "message": "Setup failed: "
+  },
+  "downloadPct": {
+    "message": "Downloading… $1%"
+  },
+  "fallbackNote": {
+    "message": "(using the keyword dictionary for now)"
+  },
+  "bannerTitle": {
+    "message": "⚠️ Negative content (score $1)"
+  },
+  "bannerReason": {
+    "message": "Reason: "
+  },
+  "bannerShow": {
+    "message": "Show"
+  },
+  "reasonNone": {
+    "message": "No negative words"
+  },
+  "reasonImage": {
+    "message": " (image)"
+  },
+  "errNoKey": {
+    "message": "Claude API key is not set (set it in the popup)"
+  },
+  "errNoBuiltin": {
+    "message": "The built-in AI is not available in this browser (Chrome only). Use the keyword dictionary or Claude API."
+  },
+  "gambling": {
+    "message": "Also hide gambling / debt topics"
+  },
+  "gamblingHint": {
+    "message": "Hides posts about pachinko, betting, casinos, lotteries or debt, even as jokes or parody."
+  },
+  "religion": {
+    "message": "Also hide religion topics"
+  },
+  "religionHint": {
+    "message": "Hides posts about religions, religious groups, cults, recruiting or donations, whatever the tone."
+  },
+  "ytHideShelves": {
+    "message": "Hide YouTube Shorts shelves"
+  },
+  "ytHideShelvesHint": {
+    "message": "Closes the gaps left by removed videos in \"Remove completely\" mode."
+  },
+  "consentDenied": {
+    "message": "Claude API needs your permission to send post text to Anthropic."
+  },
+  "errNoConsent": {
+    "message": "Sending to Claude API is not allowed (choose the method again in the popup)"
+  },
+  "diagLink": {
+    "message": "Show info for bug reports"
+  },
+  "diagFail": {
+    "message": "Could not get info from this page"
+  },
+  "diagCopied": {
+    "message": "(Copied. A screenshot is fine too.)"
+  },
+  "blockAds": {
+    "message": "Block ads"
+  },
+  "blockAdsHint": {
+    "message": "Skips YouTube video ads and removes ads on X, Instagram, YouTube and Quora. On other sites, stops loading from ad servers."
+  },
+  "statsAds": {
+    "message": " / $1 ads"
+  }
+}

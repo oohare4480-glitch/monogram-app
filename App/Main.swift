@@ -1,0 +1,553 @@
+import UIKit
+import WebKit
+
+@main final class AppDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        window = UIWindow(frame: UIScreen.main.bounds)
+        window?.rootViewController = Deck(); window?.makeKeyAndVisible()
+        return true
+    }
+}
+
+/// 下のメニュー1つ分の画面。切り替えても閉じずに取っておく
+final class Tab: NSObject, WKWebExtensionTab {
+    let web: WKWebView, root: String, spin = Plate()
+    unowned let owner: Browser
+    var watch: NSKeyValueObservation?, ready = false, stale: UIView?, top: NSLayoutConstraint?, full = false, dead = false
+    var past: [(path: String, shot: UIView)] = [] { didSet { swipe() } }   // 開いてきた道の写し(引いて戻るとき、後ろに見せる)
+    var free = true { didSet { swipe() } }   // iPhone標準の「引いて戻る」を使ってよいか
+    private func swipe() { let on = free && past.isEmpty; if web.allowsBackForwardNavigationGestures != on { web.allowsBackForwardNavigationGestures = on } }
+    var menu: Bool?   // 下のメニューを出す画面か(最後に届いた知らせ)
+    init(_ web: WKWebView, _ root: String, _ owner: Browser) { self.web = web; self.root = root; self.owner = owner }
+    func webView(for c: WKWebExtensionContext) -> WKWebView? { web }
+    func window(for c: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { owner }
+    func isSelected(for c: WKWebExtensionContext) -> Bool { (owner.front ?? owner.current) === self }
+}
+
+/// 本物のWeb版をメニューごとの画面で開き、フィルターを組み込む。ログイン情報はWebKitの保存領域だけに残り、このアプリは読まない。
+final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigationDelegate, WKUIDelegate, WKWebExtensionControllerDelegate, WKWebExtensionWindow, WKScriptMessageHandlerWithReply {
+    static let paper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 12/255, green: 16/255, blue: 20/255, alpha: 1) : .white }   // 画面の地の色
+    static let home = URL(string: "https://www.instagram.com/")!
+    // ログインに必要な範囲だけアプリ内で開く。ほかのリンクはSafariへ
+    static let inside = ["instagram.com", "facebook.com"]
+    private var context: WKWebExtensionContext!
+    private(set) var conf: WKWebViewConfiguration!
+    // 隣の画面(YouTube・X)。フィルターからは、同じ窓の中のタブに見える
+    private var beside: [Tab] = [], hears: [ObjectIdentifier: ([String: Any]) -> Void] = [:]
+    let strip = Strip()   // 上の段のロゴ。ホームのWeb画面に載せ、Web側のロゴは見えなくする
+    var front: Tab? { didSet { if front !== oldValue, let t = front ?? current { controller.didActivateTab(t, previousActiveTab: oldValue ?? current) } } }
+    var onReady: (() -> Void)?
+    var canHost: Bool { tabs[0] != nil }
+    /// 横に払って切り替えてよいか(ホームの上の段にいるときだけ)
+    var canSwitch: Bool { index == 0 && host == nil && canHost && presentedViewController == nil && !["/stories", "/create", "/direct"].contains { tabs[0]?.web.url?.path.hasPrefix($0) == true } }
+    func adopt(_ t: Tab, _ f: @escaping ([String: Any]) -> Void) { beside.append(t); hears[ObjectIdentifier(t)] = f; controller.didOpenTab(t) }
+    func release(_ t: Tab) { hears[ObjectIdentifier(t)] = nil; beside.removeAll { $0 === t }; controller.didCloseTab(t) }
+    func pause(_ yes: Bool) { away = yes; if let t = current { quiet(t, yes) }; if !yes, tabs[0]?.ready == true { prepare() } }
+    private var away = false   // YouTubeかXを見ているあいだは、裏で新しい画面を開かない
+    private var tabs: [Tab?] = [nil, nil, nil, nil, nil], roots = ["/", "/reels/", "/direct/inbox/", "/explore/", ""], index = 0, avatarURL = "", known = false
+    // 重ねて開く画面。アカウントや投稿はここで開き、元の画面(host 番目)はそのまま残す
+    private var guest: Tab?, host: Int?, preparing = false, lean = false
+    // 重ねた画面の奥(1枚目より先)では、iPhone標準の「引いて戻る」に任せる。1枚目では、引くと画面ごと抜ける
+    private var depth = 0 { didSet { if depth != oldValue || depth == 0 { guest?.free = depth > 0; pull?.isEnabled = depth == 0 } } }
+    private weak var pull: UIScreenEdgePanGestureRecognizer?
+    private var all: [Tab] { (tabs + [guest]).compactMap { $0 } }
+    var current: Tab? { host == index ? guest : tabs[index] }
+    private var web: WKWebView { current!.web }
+    private let bar = TabBar(frame: CGRect(x: 0, y: 0, width: 346, height: 57))
+    private let controller = WKWebExtensionController(configuration: .default())
+    private let cover = UILabel(), wait = Medal(), photos = PhotoPicker(), slide = Slide()
+    private let reelHead = UIView()   // ショート動画の上の段(「+」と見出し)
+
+    override func viewDidLoad() {
+        super.viewDidLoad(); view.backgroundColor = Self.paper
+        #if DEBUG
+        mark("画面")
+        #endif
+        controller.delegate = self
+        cover.textColor = .secondaryLabel; cover.textAlignment = .center; cover.frame = view.bounds
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(cover)
+        wait.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY); wait.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]; view.addSubview(wait); wait.startAnimating()
+        bar.translatesAutoresizingMaskIntoConstraints = false; bar.isHidden = true; view.addSubview(bar)
+        NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
+            bar.heightAnchor.constraint(equalToConstant: 57), bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -23)])
+        TextReader.shared.warmUp(); Task { await start() }
+    }
+
+    private func start() async {
+        // 先にフィルターを読み込む。失敗したら、フィルターなしの画面は見せずに理由を出す
+        do {
+            let ext = try await WKWebExtension(resourceBaseURL: Bundle.main.url(forResource: "ext", withExtension: nil)!)
+            let c = WKWebExtensionContext(for: ext); c.uniqueIdentifier = "checker"
+            for p in ext.requestedPermissions { c.setPermissionStatus(.grantedExplicitly, for: p) }
+            for p in ext.allRequestedMatchPatterns { c.setPermissionStatus(.grantedExplicitly, for: p) }
+            #if DEBUG
+            c.isInspectable = true
+            #endif
+            context = c
+            #if DEBUG
+            if !ProcessInfo.processInfo.arguments.contains("-nofilter") { try controller.load(c) }
+            #else
+            try controller.load(c)
+            #endif
+        } catch { wait.stopAnimating(); first?.removeFromSuperview(); bar.isHidden = true; cover.isHidden = false; cover.numberOfLines = 0; cover.text = "フィルターを読み込めませんでした\n\(error.localizedDescription)"; return }
+
+        #if DEBUG
+        mark("フィルター準備")
+        #endif
+        conf = WKWebViewConfiguration()
+        #if DEBUG
+        if args.contains("-lockdown") { conf.defaultWebpagePreferences.isLockdownModeEnabled = true }   // シミュレータでロックダウンモードの動きを試す
+        #endif
+        conf.preferences.inactiveSchedulingPolicy = .none   // 裏の画面も、いつでも出せるようにしておく
+        conf.webExtensionController = controller; conf.allowsInlineMediaPlayback = true
+        conf.mediaTypesRequiringUserActionForPlayback = []   // 動画は公式アプリのように自動で再生する
+        conf.applicationNameForUserAgent = "Version/18.4 Mobile/15E148 Safari/604.1"   // 変えない。ログイン中に名乗りが変わると、インスタに不正アクセスを疑われるおそれがある
+        // 投稿が画面に組み立てられる前に見るフィルター
+        #if DEBUG
+        let pre = !ProcessInfo.processInfo.arguments.contains("-nofilter")
+        #else
+        let pre = true
+        #endif
+        if pre, let u = Bundle.main.url(forResource: "pre", withExtension: "js"), let s = try? String(contentsOf: u, encoding: .utf8) {
+            conf.userContentController.addUserScript(WKUserScript(source: s, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
+        if let u = Bundle.main.url(forResource: "sites", withExtension: "js"), let s = try? String(contentsOf: u, encoding: .utf8) { conf.userContentController.addUserScript(WKUserScript(source: "(() => {" + s + "})()", injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)) }
+        #if DEBUG
+        // -early JSファイル : ページの読み込み開始と同時に動かす見張り(シミュレータ用)
+        if let i = args.firstIndex(of: "-early"), let js = try? String(contentsOfFile: args[i + 1].hasPrefix("/") ? args[i + 1] : URL.documentsDirectory.appending(path: args[i + 1]).path, encoding: .utf8) { conf.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)) }
+        // -nopost : 公開(configure・media)の通信を、アプリの外へ出る前に止める(投稿の手順を試すとき用)
+        if args.contains("-nopost") {
+            let rule = #"[{"trigger":{"url-filter":"configure"},"action":{"type":"block"}},{"trigger":{"url-filter":"/media/"},"action":{"type":"block"}}]"#
+            guard let l = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "nopost", encodedContentRuleList: rule) else { cover.text = "投稿を止められないので中止"; return }
+            conf.userContentController.add(l)
+        }
+        // -noig : インスタへの通信を全部止める(本物のアカウントに触れずに試すとき用)
+        if args.contains("-noig") {
+            let rule = #"[{"trigger":{"url-filter":"^https?://[^/]*instagram"},"action":{"type":"block"}},{"trigger":{"url-filter":"^https?://[^/]*facebook"},"action":{"type":"block"}},{"trigger":{"url-filter":"^https?://[^/]*fbcdn"},"action":{"type":"block"}}]"#
+            guard let l = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "noig", encodedContentRuleList: rule) else { cover.text = "通信を止められないので中止"; return }
+            conf.userContentController.add(l)
+        }
+        // -safe / -probe : 試験中に、いいね・フォロー・送信などを誤って押しても効かないようにする
+        if args.contains("-safe") || args.contains("-probe") {
+            let js = #"(()=>{const L=/^(いいね！?|「いいね！」を取り消す|Like|Unlike|再投稿|Repost|シェアする?|Share|保存する?|Save|送信|Send)$/,T=/^(フォロー(する|中|バック(する)?)?|Follow( back)?|投稿する?|送信|シェア|Post|Send|Share|ストーリーズ(に追加|をシェア)|Add to story)$/;const stop=(e)=>{const b=e.target.closest?.('button,[role="button"],a');const s=e.target.closest?.('svg')||b?.querySelector('svg');if(e.type==='dblclick'||(s&&L.test(s.getAttribute('aria-label')||''))||(b&&T.test(b.textContent.trim()))){e.preventDefault();e.stopImmediatePropagation();document.documentElement.dataset.nfBlocked=(+document.documentElement.dataset.nfBlocked||0)+1}};for(const n of ['click','dblclick','submit'])window.addEventListener(n,stop,true)})()"#
+            conf.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        }
+        #endif
+        for n in ["nfocr", "nfhome", "nfnav", "nfpop", "nflike", "nffail", "nfpick", "nfslide", "nfopen", "nfdepth", "nfplus", "nfsite"] { conf.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: n) }
+        NotificationCenter.default.addObserver(self, selector: #selector(leave), name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
+        makeHead(); bar.onTap = { [weak self] i in self?.tapped(i) }; bar.onHold = { [weak self] in self?.settings() }
+        controller.didOpenWindow(self); controller.didFocusWindow(self); make(0, load: false); show(0); wait.stopAnimating(); wait.isHidden = true
+        #if DEBUG
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-mock") {
+            web.loadHTMLString(try! String(contentsOfFile: ProcessInfo.processInfo.arguments[i + 1], encoding: .utf8), baseURL: Self.home)
+            if args.contains("-mockreels"), args.contains("-noig") { make(1, load: false); tabs[1]?.web.loadHTMLString("<meta name=viewport content='width=device-width'><body style='background:#234'><div style='position:fixed;bottom:0'><a href='/direct/inbox/'></a><a href='/explore/'></a></div><video></video>", baseURL: URL(string: "/reels/", relativeTo: Self.home)) }   // リールの上の段だけを試す
+            return
+        }
+        #endif
+        #if DEBUG
+        if let i = args.firstIndex(of: "-probe") {   // -probe URL 秒 JSファイル : 本物の画面で測る(test/probe.sh)
+            let u = URL(string: args[i + 1])!; let t = roots.firstIndex(of: u.path().hasSuffix("/") ? u.path() : u.path() + "/") ?? 0
+            if tabs[t] == nil { make(t, load: false) }; show(t); web.load(URLRequest(url: u)); Task { await probe(Double(args[i + 2])!, args[i + 3]) }; return
+        }
+        #endif
+        web.load(URLRequest(url: Self.home)); remember()
+    }
+    /// 前回のホームの画面を先に出しておく。新しい投稿が届いたら入れ替わる
+    private var first: UIView?
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        #if DEBUG
+        if args.contains("-mock") || args.contains("-probe") { return }
+        #endif
+        let k = view.window?.screen.scale ?? 3
+        guard first == nil, tabs[0] == nil, let i = LastScreen.load(dark: traitCollection.userInterfaceStyle == .dark, scale: k) else { return }
+        let v = UIImageView(image: i), y = view.safeAreaInsets.top; v.contentMode = .top; v.clipsToBounds = true; v.backgroundColor = Self.paper; v.isUserInteractionEnabled = true
+        v.frame = CGRect(x: 0, y: y, width: view.bounds.width, height: view.bounds.height - y)
+        place(Strip(), v); view.insertSubview(v, belowSubview: bar); first = v; bar.isHidden = false; bar.avatar = LastScreen.me(scale: k); cover.isHidden = true; wait.stopAnimating()
+    }
+    private func remember() {
+        guard let t = tabs[0], let v = first else { return }
+        view.insertSubview(v, belowSubview: bar); t.stale = v; known = true; first = UIView()
+        #if DEBUG
+        mark("前回の画面")
+        #endif
+        Task { try? await Task.sleep(for: .seconds(12)); if t.stale === v { uncover(t) } }
+    }
+    /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
+    @objc private func leave() {
+        guard index == 0, host == nil, let t = tabs[0], t.ready, t.stale == nil, !bar.isHidden, t.web.url?.path == "/", t.web.scrollView.contentOffset.y < 60 else { return }
+        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, id = UIApplication.shared.beginBackgroundTask()
+        t.web.takeSnapshot(with: nil) { i, _ in if let i { LastScreen.save(i, dark: dark, me: me) }; UIApplication.shared.endBackgroundTask(id) }
+    }
+    @objc private func back() { if tabs[0]?.ready == true { prepare() } }
+    #if DEBUG
+    private var args: [String] { ProcessInfo.processInfo.arguments }
+    /// 起動からの経過(ms)。どこで待たせているかを見る
+    private var marks: [String] = []
+    private static let born: Double = { var i = kinfo_proc(), n = MemoryLayout<kinfo_proc>.stride, q = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]; sysctl(&q, 4, &i, &n, nil, 0); let t = i.kp_proc.p_starttime; return Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }()
+    private func mark(_ s: String) { marks.append("\(s)=\(Int((Date().timeIntervalSince1970 - Self.born) * 1000))") }
+    private func probe(_ wait: Double, _ file: String) async {
+        try? await Task.sleep(for: .seconds(wait))
+        var r: String
+        do { r = try await web.callAsyncJavaScript(String(contentsOf: file.hasPrefix("/") ? URL(filePath: file) : URL.documentsDirectory.appending(path: file), encoding: .utf8), contentWorld: .page) as? String ?? "空" } catch { r = "失敗 \(error)" }
+        r += "\n経過 " + marks.joined(separator: " ") + "\nロックダウンモード=\(web.configuration.defaultWebpagePreferences.isLockdownModeEnabled)"
+        try? r.write(to: URL.documentsDirectory.appending(path: "probe.txt"), atomically: true, encoding: .utf8)
+    }
+    #endif
+
+    // MARK: メニューごとの画面
+    private func make(_ i: Int, load: Bool = true) {   // i が 5 なら、重ねて開くための画面
+        let w = WKWebView(frame: view.bounds, configuration: conf), t = Tab(w, i == 5 ? roots[4] : roots[i], self); if i == 5 { guest = t } else { tabs[i] = t }
+        #if DEBUG
+        w.isInspectable = true
+        if args.contains("-desktop") { w.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15" }
+        #endif
+        w.navigationDelegate = self; w.uiDelegate = self; w.allowsBackForwardNavigationGestures = true; w.allowsLinkPreview = false
+        w.isOpaque = false; w.backgroundColor = i == 1 ? .black : Self.paper; w.isHidden = true
+        w.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(w, belowSubview: bar)
+        if i == 1 { w.scrollView.contentInsetAdjustmentBehavior = .never; w.scrollView.bounces = false; w.overrideUserInterfaceStyle = .dark }   // ショート動画は時計の後ろまで広げる
+        else { let pull = UIRefreshControl(); pull.addAction(UIAction { [weak self, weak t] _ in if let t { self?.refresh(t) } }, for: .valueChanged); w.scrollView.refreshControl = pull }
+        t.spin.translatesAutoresizingMaskIntoConstraints = false; t.spin.backgroundColor = w.backgroundColor; w.addSubview(t.spin); t.spin.startAnimating()
+        if i == 0 { place(strip, w); w.bringSubviewToFront(t.spin); strip.isHidden = true; pullWatch = w.scrollView.observe(\.contentOffset) { [weak self] s, _ in MainActor.assumeIsolated { self?.strip.transform = .init(translationX: 0, y: max(0, -s.contentOffset.y)) } } }
+        t.full = i == 1; t.top = w.topAnchor.constraint(equalTo: i == 1 ? view.topAnchor : view.safeAreaLayoutGuide.topAnchor)
+        NSLayoutConstraint.activate([t.top!, w.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            w.leadingAnchor.constraint(equalTo: view.leadingAnchor), w.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            t.spin.topAnchor.constraint(equalTo: w.topAnchor), t.spin.bottomAnchor.constraint(equalTo: w.bottomAnchor), t.spin.leadingAnchor.constraint(equalTo: w.leadingAnchor), t.spin.trailingAnchor.constraint(equalTo: w.trailingAnchor)])
+        if i == 0 { t.watch = w.observe(\.url) { [weak self] w, _ in MainActor.assumeIsolated { self?.moved(w.url?.path ?? "") } } }
+        if i > 0 {   // ほかの画面でホームへ進んだら、ホームの画面を出す
+            t.watch = w.observe(\.url) { [weak self, weak t] w, _ in MainActor.assumeIsolated {
+                guard let self, let t, t.ready, w.url?.path == "/" else { return }
+                if t === self.guest { self.drop(); if self.host == nil { self.show(0) }; return }
+                if self.current === t { self.show(0) }
+                if w.canGoBack { w.goBack() } else { self.go(t) }
+            } }
+        }
+        if i == 5 {   // 左端から指で引いて戻る
+            t.free = false; let p = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pulled)); p.edges = .left; pull = p; w.addGestureRecognizer(p); w.scrollView.panGestureRecognizer.require(toFail: p)
+        }
+        // 左端から引いて戻る。前の画面の写しを後ろに見せる(写しがないときは、iPhone標準の動きに任せる)
+        let e = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(turned)); e.edges = .left; e.delegate = self; e.name = "turn"; w.addGestureRecognizer(e); w.scrollView.panGestureRecognizer.require(toFail: e)
+        for g in w.gestureRecognizers ?? [] where g !== e && g !== pull && g is UIScreenEdgePanGestureRecognizer { g.require(toFail: e) }
+        controller.didOpenTab(t)
+        if load { go(t) }
+    }
+    private var pullWatch: NSKeyValueObservation?
+    private func place(_ s: Strip, _ v: UIView) { s.frame = CGRect(x: 0, y: 0, width: v.bounds.width, height: Strip.height); s.autoresizingMask = .flexibleWidth; v.addSubview(s) }
+    private func go(_ t: Tab) { if let u = URL(string: t.root, relativeTo: Self.home) { t.web.load(URLRequest(url: u)) } }
+    private func show(_ i: Int) {
+        let old = current; if tabs[i] == nil { make(i) }
+        index = i
+        if let t = current, t.dead { t.dead = false; t.spin.startAnimating(); t.web.reload() }
+        for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
+        view.backgroundColor = current?.full == true ? .black : Self.paper; bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
+        if known, let m = current?.menu { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
+        bar.select(i); heads(); setNeedsStatusBarAppearanceUpdate(); web.becomeFirstResponder()
+        if let t = current, old !== t { controller.didActivateTab(t, previousActiveTab: old) }
+    }
+    override var preferredStatusBarStyle: UIStatusBarStyle { index == 1 && current?.full != false ? .lightContent : .default }
+    private func tapped(_ i: Int) {
+        origin = nil
+        if i == index, host == i { close(); return }
+        guard i == index, let t = current else { if !roots[i].isEmpty { show(i) }; return }
+        // 今いるメニューをもう一度押したとき: 奥にいれば最初の画面へ、最初の画面なら上へ戻って読み直す
+        if let p = t.web.url?.path, p != t.root, p + "/" != t.root, !(i == 1 && p.hasPrefix("/reels")) {
+            t.web.evaluateJavaScript("(()=>{const a=[...document.querySelectorAll('.nf-nav a')].find(a=>a.getAttribute('href')===\(quoted(t.root)));if(a)a.click();return !!a})()") { [weak self] r, _ in if r as? Bool != true { self?.go(t) } }
+        } else { refresh(t) }
+    }
+    /// ショート動画の画面でアカウントなどを開いたら、時計に重ならない位置へ下げる(戻ったら画面いっぱいへ)
+    private func fit(_ t: Tab, full: Bool) {
+        guard t === tabs[1], t.full != full else { return }
+        t.full = full; t.top?.constant = full ? 0 : view.safeAreaInsets.top
+        t.web.overrideUserInterfaceStyle = full ? .dark : .unspecified; t.web.backgroundColor = full ? .black : Self.paper
+        if t === current { view.backgroundColor = full ? .black : Self.paper; bar.overrideUserInterfaceStyle = full ? .dark : .unspecified; heads(); setNeedsStatusBarAppearanceUpdate() }
+    }
+    private func heads() {
+        let hide = !(index == 1 && current?.full == true && current?.ready == true && !bar.isHidden)
+        if reelHead.isHidden != hide { reelHead.isHidden = hide }
+    }
+    private func makeHead() {
+        let l = UILabel(); l.text = "リール"; l.font = .systemFont(ofSize: 20, weight: .bold); l.textColor = .white
+        let b = UIButton(type: .system); b.setImage(UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)), for: .normal); b.tintColor = .white; b.accessibilityLabel = "作成"
+        b.addAction(UIAction { [weak self, weak b] _ in guard let self, let b else { return }; self.ask(at: b.convert(CGPoint(x: b.bounds.midX, y: b.bounds.maxY - 8), to: self.view)) }, for: .touchUpInside)
+        for v in [reelHead, l, b] { v.translatesAutoresizingMaskIntoConstraints = false }
+        for v in [l, b] as [UIView] { v.layer.shadowOpacity = 0.35; v.layer.shadowRadius = 3; v.layer.shadowOffset = .zero; reelHead.addSubview(v) }
+        reelHead.isHidden = true; view.addSubview(reelHead)
+        NSLayoutConstraint.activate([reelHead.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), reelHead.heightAnchor.constraint(equalToConstant: 52), reelHead.leadingAnchor.constraint(equalTo: view.leadingAnchor), reelHead.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            l.centerXAnchor.constraint(equalTo: reelHead.centerXAnchor), l.centerYAnchor.constraint(equalTo: reelHead.centerYAnchor),
+            b.centerXAnchor.constraint(equalTo: reelHead.leadingAnchor, constant: 28), b.centerYAnchor.constraint(equalTo: reelHead.centerYAnchor), b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44)])
+    }
+    // MARK: 作る(ホーム・リール・プロフィールの「+」。どこで押しても同じメニュー)
+    /// その場でメニューを出す。写真を選び終わるまで今の画面のままで、編集に入ったらホーム側の画面へ、終わったら元の画面へ戻る
+    private var origin: Int?
+    private let spot = Spot()   // メニューを出す場所だけを決める、見えないボタン
+    private func makeMenu() -> UIMenu {
+        let d = UIDeferredMenuElement.uncached { [weak self] f in f([("投稿", "square.grid.3x3"), ("ストーリーズ", "plus.circle.dashed")].map { n, i in UIAction(title: n, image: UIImage(systemName: i) ?? UIImage(systemName: "plus.circle")) { _ in self?.create(n) } }) }
+        return UIMenu(children: [d])
+    }
+    private func ask(at q: CGPoint) {
+        spot.menu = makeMenu(); spot.showsMenuAsPrimaryAction = true; spot.frame = CGRect(x: q.x - 12, y: q.y + 14, width: 24, height: 12)   // 「+」やロゴに重ならないよう、上の段のすぐ下に出す
+        if spot.superview == nil { view.addSubview(spot) }; view.bringSubviewToFront(spot); spot.performPrimaryAction()
+    }
+    private func create(_ name: String) {
+        guard let h = tabs[0] else { return }; guard h.ready, h.web.url?.path == "/", host != 0 else { show(0); return }
+        origin = index
+        let js = "const W=(t)=>new Promise((r)=>setTimeout(r,t)),R={'投稿':/^(投稿|Post)$/,'ストーリーズ':/^(ストーリーズ|Story)$/}[n];const H=document.documentElement;H.dataset.nfMake=1;setTimeout(()=>delete H.dataset.nfMake,3000);document.querySelector('.nf-head a.nf-shift')?.click();for(let i=0;i<40;i++){await W(50);const m=document.querySelector('.nf-menu'),x=m&&[...m.querySelectorAll('span,div')].find((e)=>!e.childElementCount&&R.test(e.textContent.trim()));if(x){x.click();return true}}return false"
+        Task { if (try? await h.web.callAsyncJavaScript(js, arguments: ["n": name], contentWorld: .page)) as? Bool != true { origin = nil; show(0) } }
+    }
+    /// ホーム側の画面が、作る画面に入った・抜けた
+    private func moved(_ path: String) {
+        guard let o = origin else { return }
+        if path.hasPrefix("/create") { if index != 0 { show(0) } } else if path == "/", index == 0 { origin = nil; show(o) }
+    }
+    private func quoted(_ s: String) -> String { String(data: try! JSONEncoder().encode(s), encoding: .utf8)! }
+    // MARK: 重ねて開く画面
+    /// アカウントや投稿を重ねて開く。用意ができていなければ false(元の画面の中で開く)
+    private func open(_ path: String, from t: Tab) async -> Bool {
+        guard t === current, t !== guest, let g = guest, g.ready, t.stale == nil, path.hasPrefix("/"), path.count < 200 else { return false }
+        let js = "return !dispatchEvent(new CustomEvent('nf-go',{detail:p,cancelable:true}))"
+        guard (try? await g.web.callAsyncJavaScript(js, arguments: ["p": path], contentWorld: .page)) as? Bool == true, t === current else { return false }
+        host = index; depth = 0; bar.isHidden = false
+        quiet(g, false); quiet(t, true)
+        slide.open(g.web, over: t.web, in: view, paper: Self.paper) { [weak self] in guard let self, self.current === g else { return }; t.web.isHidden = true; self.view.backgroundColor = Self.paper }
+        bar.overrideUserInterfaceStyle = .unspecified; heads(); setNeedsStatusBarAppearanceUpdate(); g.web.becomeFirstResponder(); controller.didActivateTab(g, previousActiveTab: t)
+        return true
+    }
+    private func quiet(_ t: Tab, _ yes: Bool) { t.web.still(yes) }
+    private func close() {
+        guard let g = guest, let h = host, let r = tabs[h], g === current else { return }
+        slide.lift(g.web, over: r.web, in: view, paper: Self.paper); closed(g, r, true)
+    }
+    private func closed(_ g: Tab, _ r: Tab, _ yes: Bool) {
+        if yes { host = nil; depth = 0 }
+        slide.settle(g.web, over: r.web, in: view, close: yes) { [weak self] in guard let self else { return }; if yes { g.web.scrollView.setContentOffset(.zero, animated: false) }; self.show(self.index) }
+        if yes { view.backgroundColor = r.full ? .black : Self.paper; r.web.still(false) }
+    }
+    @objc private func pulled(_ p: UIScreenEdgePanGestureRecognizer) {
+        guard let g = guest, let h = host, let r = tabs[h], g === current else { return }
+        let x = max(0, p.translation(in: view).x), w = view.bounds.width
+        switch p.state {
+        case .began: slide.lift(g.web, over: r.web, in: view, paper: Self.paper)
+        case .changed: slide.drag(g.web, r.web, x, w)
+        case .ended, .cancelled, .failed: closed(g, r, p.state == .ended && (x > w * 0.4 || p.velocity(in: view).x > 500))
+        default: break
+        }
+    }
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard g.name == "turn" else { return true }
+        guard let t = current, t.web === g.view, t.stale == nil, !(t === guest && depth == 0), let b = t.web.backForwardList.backItem?.url.path else { return false }
+        func same(_ a: String) -> Bool { a.trimmingCharacters(in: ["/"]) == b.trimmingCharacters(in: ["/"]) }
+        while let l = t.past.last, !same(l.path) { t.past.removeLast() }
+        return !t.past.isEmpty
+    }
+    @objc private func turned(_ p: UIScreenEdgePanGestureRecognizer) {
+        guard let t = all.first(where: { $0.web === p.view }), let l = t.past.last else { return }
+        let x = max(0, p.translation(in: view).x), w = view.bounds.width
+        switch p.state {
+        case .began: l.shot.frame = t.web.frame; slide.lift(t.web, over: l.shot, in: view, paper: t.web.backgroundColor ?? Self.paper)
+        case .changed: slide.drag(t.web, l.shot, x, w)
+        case .ended, .cancelled, .failed:
+            let yes = p.state == .ended && (x > w * 0.4 || p.velocity(in: view).x > 500)
+            slide.settle(t.web, over: l.shot, in: view, close: yes) { [weak self] in
+                guard let self else { return }; guard yes else { l.shot.removeFromSuperview(); return }
+                if !t.past.isEmpty { t.past.removeLast() }; self.slide.hold(l.shot, above: t.web, in: self.view); t.web.evaluateJavaScript("dispatchEvent(new Event('nf-back'));0")
+            }
+        default: break
+        }
+    }
+    private func drop() {
+        guard let g = guest else { return }
+        if host == index { host = nil; show(index) }; host = nil; g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil
+        Task { try? await Task.sleep(for: .seconds(2)); if guest == nil { make(5) } }
+    }
+    /// 今の投稿を見せたまま、裏で読み直す
+    private func refresh(_ t: Tab) {
+        guard t.stale == nil else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let s = t.web.scrollView, far = s.contentOffset.y > 1; s.setContentOffset(.zero, animated: far)
+        Task {
+            if far { try? await Task.sleep(for: .milliseconds(350)) }
+            s.refreshControl?.endRefreshing()
+            let box = UIView(frame: t.web.frame); box.backgroundColor = t.web.backgroundColor; box.clipsToBounds = true; t.stale = box
+            if let img = try? await t.web.takeSnapshot(configuration: nil) {
+                let v = UIImageView(image: img), head: CGFloat = index == 0 ? 44 : 0
+                v.frame = box.bounds; v.contentMode = .top; box.addSubview(v)
+                if t.root != "/reels/" {
+                    let top = UIView(frame: CGRect(x: 0, y: 0, width: box.bounds.width, height: head)); top.clipsToBounds = true; let h = UIImageView(image: img); h.frame = box.bounds; h.contentMode = .top; top.addSubview(h)
+                    let gap = UIActivityIndicatorView(style: .medium); gap.center = CGPoint(x: box.bounds.midX, y: head + 26); gap.startAnimating(); gap.alpha = 0
+                    let fill = UIView(frame: CGRect(x: 0, y: head, width: box.bounds.width, height: 52)); fill.backgroundColor = box.backgroundColor; box.addSubview(fill); box.addSubview(gap); box.addSubview(top); if t === tabs[0] { place(Strip(), box) }; fill.transform = .init(translationX: 0, y: -52)
+                    UIView.animate(withDuration: 0.25) { v.transform = .init(translationX: 0, y: 52); fill.transform = .identity; gap.alpha = 1 }
+                }
+            }
+            view.insertSubview(box, belowSubview: bar); box.isHidden = current !== t
+            t.ready = false; if t.root == "/reels/" { go(t) } else { t.web.reload() }
+            try? await Task.sleep(for: .seconds(10)); if t.stale === box { uncover(t) }
+        }
+    }
+    private func uncover(_ t: Tab) {
+        t.spin.stopAnimating()
+        guard let b = t.stale else { return }; t.stale = nil
+        UIView.animate(withDuration: 0.2, animations: { b.alpha = 0 }) { _ in b.removeFromSuperview() }
+    }
+    func settings(_ t: Tab? = nil) { if let t = t ?? current { context.performAction(for: t) } }
+    /// 画面から届く、メニューの有無・プロフィールの場所・未読の印
+    private func heard(_ d: [String: Any], _ t: Tab) {
+        let nav = d["nav"] as? Bool == true
+        if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me }
+        t.menu = d["bar"] as? Bool == true
+        if t === current { if nav { known = true }; let hide = !(known && d["bar"] as? Bool == true && (t !== tabs[0] || t.ready || t.stale != nil || d["ready"] as? Bool == true)); if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
+        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(); uncover(t); known = false; bar.isHidden = true }
+        if t === tabs[0] { let show = d["head"] as? Bool == true; if strip.isHidden == show { strip.isHidden = !show } }
+        if let f = d["reels"] as? Bool { fit(t, full: f) }; defer { heads() }
+        if nav { bar.unread = d["unread"] as? Bool == true }
+        if let s = d["img"] as? String, s != avatarURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) {
+            avatarURL = s
+            Task {
+                guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data) else { return }
+                bar.avatar = UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in let r = CGRect(x: 0, y: 0, width: 26, height: 26); UIBezierPath(ovalIn: r).addClip(); img.draw(in: r) }.withRenderingMode(.alwaysOriginal)
+            }
+        }
+        guard d["ready"] as? Bool == true, !t.ready else { return }
+        t.ready = true; uncover(t)
+        #if DEBUG
+        mark(t === guest ? "重ねる画面" : "表示\(tabs.firstIndex { $0 === t } ?? -1)")
+        #endif
+        // ホームが出たら、ショート動画・検索・プロフィールを裏で先に開いておく
+        if t === tabs[0], nav { prepare(); onReady?() }
+    }
+    /// 足りない画面を、1つずつ間を空けて裏で開く。メモリが足りないと言われたあとは、よく使う2つだけにする
+    private func prepare() {
+        guard !preparing else { return }; preparing = true
+        Task {
+            defer { preparing = false }
+            for (i, wait) in lean ? [(1, 1.0), (5, 3)] : [(1, 1.0), (5, 2), (2, 2), (3, 3), (4, 4)] {
+                if i == 5 ? guest != nil : tabs[i] != nil { continue }
+                try? await Task.sleep(for: .seconds(wait))
+                guard UIApplication.shared.applicationState == .active, !away else { return }
+                if i == 5 { if guest == nil, !roots[4].isEmpty { make(5) } } else if tabs[i] == nil, !roots[i].isEmpty { make(i) }
+            }
+        }
+    }
+    private func shut(_ i: Int) {
+        guard let t = tabs[i] else { return }
+        t.watch = nil; controller.didCloseTab(t); t.stale?.removeFromSuperview(); t.web.removeFromSuperview(); tabs[i] = nil
+    }
+    // メモリが足りないときは、見ていない画面から閉じる
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning(); lean = true; for t in all { t.past = [] }
+        if host == nil, let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }
+        for i in 1..<5 where i != index { shut(i) }
+    }
+
+    // MARK: 画面の移動
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let u = a.request.url else { return .cancel }
+        guard let frame = a.targetFrame else { return .allow }   // 新しい画面は createWebViewWith で受ける
+        if !frame.isMainFrame || ["about", "blob", "data"].contains(u.scheme) { return .allow }
+        return open(u) ? .allow : .cancel
+    }
+    /// アプリ内で開くなら true。それ以外のWebページはSafariで開き、ほかのアプリを起動するリンクは無視する
+    private func open(_ u: URL) -> Bool {
+        guard u.scheme == "https" || u.scheme == "http", let h = u.host else { return false }
+        if u.scheme == "https", Self.inside.contains(where: { h == $0 || h.hasSuffix("." + $0) }) { return true }
+        UIApplication.shared.open(u); return false
+    }
+    func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = a.request.url, open(u) { w.load(a.request) }
+        return nil
+    }
+    // 操作中の画面だと伝える。これがないと、触るまで動画が再生されない
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { if w === current?.web { w.becomeFirstResponder() } }
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { 
+        if w === current?.web { w.becomeFirstResponder() } else { w.still(true) }
+        guard let t = tabs.compactMap({ $0 }).first(where: { $0.web === w }) else { return }
+        Task { for _ in 0..<20 where !t.ready { try? await Task.sleep(for: .milliseconds(500)) }; t.spin.stopAnimating() }   // ふだんは中身が出たときに止める
+        controller.didChangeTabProperties([.URL, .title, .loading], for: t)
+    }
+    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { w.scrollView.refreshControl?.endRefreshing() }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        w.scrollView.refreshControl?.endRefreshing()
+        let e = e as NSError; if e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" { return }
+        if let t = all.first(where: { $0.web === w }) { uncover(t); if t !== current { return } }
+        let a = UIAlertController(title: "開けませんでした", message: e.localizedDescription, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "もう一度", style: .default) { _ in w.load(URLRequest(url: w.url ?? Self.home)) }); present(a, animated: true)
+    }
+    // メモリ不足で画面が止められたとき、真っ白のままにしない
+    // 見ている画面だけ読み直し、ほかは次に見るときまで待つ(一斉に読み直すと、見ている画面まで遅くなる)
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+        guard let t = all.first(where: { $0.web === w }) else { return }
+        t.ready = false
+        if t === guest { drop() } else if t === current { t.spin.startAnimating(); w.reload() } else if t === tabs[0] || host.map({ tabs[$0] === t }) == true { t.dead = true } else if let i = tabs.firstIndex(where: { $0 === t }) { shut(i) }
+    }
+    func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async { _ = await ask(m, cancel: false) }
+    func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async -> Bool { await ask(m, cancel: true) }
+    private func ask(_ m: String, cancel: Bool) async -> Bool {
+        await withCheckedContinuation { r in
+            let a = UIAlertController(title: nil, message: m, preferredStyle: .alert)
+            if cancel { a.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { _ in r.resume(returning: false) }) }
+            a.addAction(UIAlertAction(title: "OK", style: .default) { _ in r.resume(returning: true) }); present(a, animated: true)
+        }
+    }
+
+    // MARK: 画面とのつなぎ。受けるのはインスタの画面からだけ
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) async -> (Any?, String?) {
+        if m.name == "nfsite" {   // YouTube・Xからは、上の段の様子だけを受ける
+            if m.frameInfo.isMainFrame, ["m.youtube.com", "www.youtube.com", "x.com"].contains(m.frameInfo.securityOrigin.host), let d = m.body as? [String: Any], let t = beside.first(where: { $0.web === m.webView }) { hears[ObjectIdentifier(t)]?(d) }
+            return (nil, nil)
+        }
+        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == "www.instagram.com" else { return (nil, "対象外です") }
+        guard let t = all.first(where: { $0.web === m.webView }) else { return (nil, nil) }
+        switch m.name {
+        case "nfhome": refresh(t); return (nil, nil)
+        case "nfplus": if t === current, let q = m.body as? [Double], q.count == 2 { ask(at: t.web.convert(CGPoint(x: q[0], y: q[1]), to: view)) }; return (nil, nil)
+        case "nfpop": settings(); return (nil, nil)
+        case "nfopen": return (await open(m.body as? String ?? "", from: t), nil)
+        case "nfdepth":
+            guard t === guest, let n = m.body as? Int else { return (nil, nil) }
+            if n < 0 { if host == index { close() } } else { depth = n }
+            return (nil, nil)
+        case "nfslide":
+            guard let d = m.body as? [String: Any] else { return (nil, nil) }
+            if d["done"] as? Bool == true { slide.show(); return (nil, nil) }
+            let full = d["reels"] as? Bool == true
+            if t === current, t.stale == nil { slide.run(t.web, in: view, below: bar, paper: Self.paper, back: d["back"] as? Bool == true, kind: d["kind"] as? String ?? "push") { fit(t, full: full) }
+                if d["back"] as? Bool == true { if !t.past.isEmpty { t.past.removeLast() } } else if let s = slide.shot, let f = d["from"] as? String { t.past.append((f, s)); if t.past.count > 6 { t.past.removeFirst() } }
+            } else { fit(t, full: full) }
+            return (nil, nil)
+        case "nfpick":
+            do { return (try await photos.pick(on: self)?.base64EncodedString(), nil) }
+            catch { _ = await ask("写真を開けませんでした\n\(error.localizedDescription)", cancel: false); return (nil, nil) }
+        case "nffail":
+            guard let d = m.body as? [String: Any], let step = d["step"] as? String else { return (nil, nil) }
+            let code = d["status"] as? Int ?? 0, why = d["message"] as? String ?? ""
+            Task { for _ in 0..<20 where presentedViewController != nil { try? await Task.sleep(for: .milliseconds(200)) } // 写真を選ぶ画面が閉じるのを待つ
+                _ = await ask("投稿できませんでした(\(step))\n" + (why.isEmpty ? "" : (code < 0 ? why : "インスタの返事: \(why)\n")) + (code < 0 ? "" : code == 0 ? "通信がつながりませんでした" : "番号: \(code)"), cancel: false) }
+            return (nil, nil)
+        case "nflike": UIImpactFeedbackGenerator(style: .light).impactOccurred(); return (nil, nil)
+        case "nfnav": if let d = m.body as? [String: Any] { heard(d, t) }; return (nil, nil)
+        default: break
+        }
+        guard let s = m.body as? String, s.count < 8_000_000, let u = URL(string: s) else { return (nil, "頼みの形が違います") }
+        do { return (try await TextReader.shared.read(u).filter { ($0["confidence"] as? Double ?? 0) >= 0.3 }.compactMap { $0["text"] as? String }.joined(separator: " "), nil) }
+        catch { return (nil, error.localizedDescription) }
+    }
+
+    // MARK: 拡張機能とのつなぎ
+    func tabs(for c: WKWebExtensionContext) -> [any WKWebExtensionTab] { all + beside }
+    func activeTab(for c: WKWebExtensionContext) -> (any WKWebExtensionTab)? { front ?? current }
+    func webExtensionController(_ c: WKWebExtensionController, openWindowsFor x: WKWebExtensionContext) -> [any WKWebExtensionWindow] { [self] }
+    func webExtensionController(_ c: WKWebExtensionController, focusedWindowFor x: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { self }
+    func webExtensionController(_ c: WKWebExtensionController, presentActionPopup a: WKWebExtension.Action, for x: WKWebExtensionContext) async throws {
+        guard let p = a.popupViewController else { return }
+        p.modalPresentationStyle = .pageSheet; p.sheetPresentationController?.detents = [.medium(), .large()]; p.sheetPresentationController?.prefersGrabberVisible = true
+        present(p, animated: true)
+    }
+    func webExtensionController(_ c: WKWebExtensionController, sendMessage m: Any, toApplicationWithIdentifier id: String?, for x: WKWebExtensionContext) async throws -> Any? {
+        guard let m = m as? [String: Any], m["type"] as? String == "ocr", let s = m["url"] as? String, let u = URL(string: s) else { return ["error": "頼みの形が違います"] }
+        do { return ["lines": try await TextReader.shared.read(u)] } catch { return ["error": error.localizedDescription] }
+    }
+}
+
+/// 指には反応しないボタン(下の画面の操作を邪魔しない)
+final class Spot: UIButton { override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { false } }
