@@ -4,12 +4,14 @@ import WebKit
 /// 引っ張って読み直す動き。引いた分だけ灰色の輪の線がのび、離すと、その位置から一覧が止まる所まで1つの動きで戻る。新しい中身がそろうと、その場で入れ替えてから、一覧が上へ戻る。
 /// 動きはぜんぶiPhone側で描くので、ページが読み込みで忙しくても引っかからない。インスタ・YouTube・Xで同じものを使う
 @MainActor final class Pull: NSObject {
-    static let hold: CGFloat = 56, need: CGFloat = 76
+    static let hold: CGFloat = 56, need: CGFloat = 70
     private let web: WKWebView   // 片付ける順番で先に消えていることがないよう、しっかり持っておく(Web画面からこちらへは弱くつながるだけなので、輪にはならない)
-    private let den = UIView(), ring = Ring(), tap = UIImpactFeedbackGenerator(style: .light)   // den: 一覧の上に空いたすき間。輪はこの中だけに見え、一覧が戻ると一緒に隠れる
-    private var look: NSKeyValueObservation?, armed = false, since = 0.0, leaf: UIView?, leafY: CGFloat = 0, sole: UIView?
+    // den: 一覧の上に空くすき間を見せる窓。輪はこの中だけに見える。大きさは途中で変えない。
+    // Web画面のすぐ下にある部品の大きさを変えると、iPhoneがWeb画面を並べ直し、引いている一覧の位置を毎コマ詰めてしまう(指に半分も付いてこず、離すと一番上へ飛んだ。試験 #61・#63)
+    private let den = UIView(), ring = Ring(), tap = UIImpactFeedbackGenerator(style: .light)
+    private var look: NSKeyValueObservation?, armed = false, primed = false, ending = false, since = 0.0, leaf: UIView?, leafY: CGFloat = 0, sole: UIView?
     private(set) var busy = false
-    var top: CGFloat = 0   // Web画面の上のうち、アプリの帯で隠れている高さ。輪はこの下に出す
+    var top: CGFloat = 0 { didSet { if top != oldValue, !den.isHidden { den.frame.origin.y = top } } }   // Web画面の上のうち、アプリの帯で隠れている高さ。輪はこの下に出す
     var foot: CGFloat = 0   // Web画面の下のうち、いつも同じ場所に出ている段(Xのメニュー)の高さ。一覧を下げても、ここは動かさない
     var frozen = true   // 読み直すあいだ、今の一覧の写しを出しておくか。中身だけが入れ替わるXでは出さない(そのまま触れるように)
     var onPull: (() -> Void)?, may: (() -> Bool)?
@@ -21,25 +23,47 @@ import WebKit
     }
     private var rest: CGFloat { -web.scrollView.adjustedContentInset.top }
     private var calm: Bool { UIAccessibility.isReduceMotionEnabled }
-    /// すき間の高さに合わせて、輪の場所を決める。輪は一覧のすぐ上に付いて下りてきて、開ききったら真ん中に残る
-    private func gap(_ y: CGFloat) {
-        den.frame = CGRect(x: 0, y: top, width: web.bounds.width, height: max(0, y)); ring.center = CGPoint(x: web.bounds.midX, y: y < Self.hold ? y - Self.hold / 2 : y / 2)
+    // MARK: ずらす
+    /// 一覧の中身を、今どれだけ下へずらしているか。Web画面の部品そのものは動かさず、中身の絵だけをずらす(部品を動かしても、iPhoneがWeb画面を並べ直すたびに元の場所へ戻され、待つあいだ輪が投稿に重なっていた。試験 #63)
+    private var shift: CGFloat = 0, runs = 0
+    private var bed: CALayer { web.scrollView.layer }
+    private func slip(_ y: CGFloat) { shift = y; CATransaction.begin(); CATransaction.setDisableActions(true); bed.sublayerTransform = y == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, y, 0); CATransaction.commit() }
+    /// いま画面に出ている、一覧の下がり具合。写しは画面に出ている絵から作るので、切り取る場所もこれに合わせる(合わせないと、貼った瞬間に少しずれて見える)
+    private var shown: CGFloat { let p = bed.presentation() ?? bed; return max(0, rest - p.bounds.origin.y) + p.sublayerTransform.m42 }
+    /// 一覧・写し・輪を、同じばねで一緒に、一覧の下がりが to になる所まで動かす。動きはiPhoneの描く係が受け持つので、アプリやページが忙しくても引っかからない。
+    /// speed は、離した瞬間に一覧が動いていた速さ。そのまま引き継ぐので、勢いよく引いて離すと、少し行き過ぎてから戻る。前の動きの途中で呼んでも、前の動きに足すだけなので、速さが急に変わらない
+    private func glide(_ to: CGFloat, speed: CGFloat = 0, delay: Double = 0, _ done: @escaping () -> Void = {}) {
+        let far = to - shift, was = ring.center.y; runs += 1; let key = "glide\(runs)"
+        func run(_ l: CALayer, _ path: String, _ d: CGFloat) {
+            guard !calm, abs(d) > 0.1 else { return }; let a = CASpringAnimation(keyPath: path); a.mass = 1; a.stiffness = 330; a.damping = 2 * sqrt(330); a.isAdditive = true
+            a.fromValue = -d; a.toValue = 0; a.initialVelocity = abs(far) > 1 ? speed / far : 0; a.duration = a.settlingDuration; if delay > 0 { a.beginTime = l.convertTime(CACurrentMediaTime(), from: nil) + delay; a.fillMode = .backwards }; l.add(a, forKey: key)
+        }
+        CATransaction.begin(); CATransaction.setDisableActions(true); CATransaction.setCompletionBlock(done)
+        run(bed, "sublayerTransform.translation.y", far); if let v = leaf { run(v.layer, "transform.translation.y", far); v.transform = v.transform.translatedBy(x: 0, y: far) }
+        gap(to); run(ring.layer, "position.y", ring.center.y - was); slip(to); CATransaction.commit()
     }
+    /// 一覧の下がりに合わせて、輪の場所を決める。輪は一覧のすぐ上に付いて下りてきて、開ききったら真ん中に残る
+    private func gap(_ y: CGFloat) { ring.center = CGPoint(x: web.bounds.midX, y: y < Self.hold ? y - Self.hold / 2 : y / 2) }
+    private func open() { let r = CGRect(x: 0, y: top, width: web.bounds.width, height: Self.hold * 5); if den.frame != r { den.frame = r }; den.isHidden = false }
     private func moved() {
         let s = web.scrollView, y = rest - s.contentOffset.y
-        if busy || rising { if busy, y > 0.5, !s.isTracking, CACurrentMediaTime() - since < 0.2 { s.contentOffset.y = rest }; return }   // 離した直後のはね返りは、こちらの動きに任せる
-        guard y > 0.5, may?() != false else { if !den.isHidden { den.isHidden = true; bare() }; armed = false; return }
+        if busy || rising {
+            if busy, y > 0.5, !s.isTracking, CACurrentMediaTime() - since < 0.2 { s.contentOffset.y = rest }   // 離した直後のはね返りは、こちらの動きに任せる
+            else if busy, !ending { ring.center.y = Self.hold / 2 + (y > 0 ? y / 2 : y) }   // 待っているあいだに送られたら、輪も一覧と一緒に上へ行く
+            return
+        }
+        guard y > 0.5, may?() != false else { if !den.isHidden { den.isHidden = true; bare() }; armed = false; primed = false; return }
         #if DEBUG
         spy()
         #endif
-        if den.isHidden { den.isHidden = false; ring.reset() }; if sole == nil, s.isTracking { shoe(y) }
+        if den.isHidden { open(); ring.reset() }; if sole == nil, s.isTracking { shoe(y) }
         gap(y); ring.fill = (y - 16) / (Self.need - 16); guard s.isTracking else { return }
-        if y > Self.need * 0.5, !armed { tap.prepare() }
+        if y > Self.need * 0.5, !primed { primed = true; tap.prepare() }
         if y >= Self.need, !armed { armed = true; tap.impactOccurred() } else if y < Self.need * 0.85 { armed = false }
     }
     @objc private func panned(_ g: UIPanGestureRecognizer) {
         guard g.state == .ended, armed, !busy else { return }
-        settle(max(0, rest - web.scrollView.contentOffset.y), g.velocity(in: web).y); onPull?()
+        settle(max(0, rest - web.scrollView.contentOffset.y), max(-700, min(700, g.velocity(in: web).y * 0.46))); onPull?()   // 引いているあいだの一覧は、指の半分くらいの速さで動く
     }
     // MARK: 一番上へ流れて戻る
     private(set) var rising = false
@@ -50,15 +74,16 @@ import WebKit
     private static let spying = ProcessInfo.processInfo.arguments.contains("-finger"); private var eye: CADisplayLink?, lines: [String] = []
     private func spy() { guard Self.spying, eye == nil else { return }; let l = CADisplayLink(target: self, selector: #selector(seen)); l.add(to: .main, forMode: .common); eye = l }
     @objc private func seen(_ l: CADisplayLink) {
-        let s = web.scrollView, y = max(0, rest - s.contentOffset.y) + (s.layer.presentation()?.transform.m42 ?? s.transform.ty), v = leaf.map { leafY + ($0.layer.presentation()?.transform.m42 ?? 0) } ?? y
-        lines.append(String(format: "%.4f %@ %.1f %.1f %@", Date().timeIntervalSince1970, web.url?.host ?? "-", y, v, (s.isTracking ? "指" : "") + (busy ? "待" : "") + (rising ? "流" : "") + (leaf != nil ? "写" : "")))
+        let s = web.scrollView, y = max(0, rest - s.contentOffset.y) + (bed.presentation()?.sublayerTransform.m42 ?? shift), v = leaf.map { leafY + ($0.layer.presentation()?.transform.m42 ?? 0) } ?? y
+        // 最後の数字は、指そのものが動いた分。一覧が指に付いてきているかを見る
+        lines.append(String(format: "%.4f %@ %.1f %.1f %@ %.0f", Date().timeIntervalSince1970, web.url?.host ?? "-", y, v, "・" + (s.isTracking ? "指" : "") + (busy ? "待" : "") + (rising ? "流" : "") + (leaf != nil ? "写" : ""), s.isTracking ? s.panGestureRecognizer.translation(in: web).y : 0))
         guard !busy, !rising, !s.isTracking, y < 0.5 else { return }; eye?.invalidate(); eye = nil
         let u = URL.documentsDirectory.appending(path: "pull.txt"), old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""; try? (old + lines.joined(separator: "\n") + "\n").write(to: u, atomically: true, encoding: .utf8); lines = []
     }
     /// 指で引いたまま止めたところ・離したところを、写真に撮る(試験で見る)
-    func debugPull(_ y: CGFloat) { den.isHidden = false; ring.reset(); shoe(0); web.scrollView.contentOffset.y = rest - y; gap(y); ring.fill = (y - 16) / (Self.need - 16) }
+    func debugPull(_ y: CGFloat) { open(); ring.reset(); shoe(0); web.scrollView.contentOffset.y = rest - y; gap(y); ring.fill = (y - 16) / (Self.need - 16) }
     func debugLet() { settle(max(0, rest - web.scrollView.contentOffset.y), 0); onPull?() }
-    var debugClean: Bool { den.isHidden && leaf == nil && sole == nil && sheet == nil && web.scrollView.transform == .identity }
+    var debugClean: Bool { den.isHidden && leaf == nil && sole == nil && sheet == nil && shift == 0 && CATransform3DIsIdentity(bed.sublayerTransform) && !busy }
     #endif
     /// 一番上まで、速く流れるように戻る。着いたら true(途中で指が触れたら、そこで止めて false)。
     /// ずっと下にいるときは、今の画面の写しを流しながら、本物を上から数画面の所へ移して続きを流す(長い距離をそのまま流すと、描くのが追いつかず真っ白になる)。
@@ -85,7 +110,7 @@ import WebKit
         let s = web.scrollView, k = min(1, max(0, (l.targetTimestamp - path.start) / path.time)), u = pow(k, 0.8), e = u * u * (3 - 2 * u); if s.isTracking { land(false); return }
         let p = path.from + (path.to - path.from) * e, y = max(0, floor - p)
         s.contentOffset.y = max(floor, p); shot?.transform = .init(translationX: 0, y: path.from - p)
-        if y > 0 { if den.isHidden { den.isHidden = false; ring.startAnimating(); shoe(0) }; s.transform = .init(translationX: 0, y: y); gap(y) }
+        if y > 0 { if den.isHidden { open(); ring.startAnimating(); shoe(0) }; slip(y); gap(y) }
         #if DEBUG
         trace.append(s.contentOffset.y)
         #endif
@@ -94,7 +119,7 @@ import WebKit
     private func land(_ ok: Bool) {
         link?.invalidate(); link = nil; sheet?.removeFromSuperview(); sheet = nil; shot = nil; rising = false
         if ok, path.to < floor { busy = true; since = CACurrentMediaTime(); if frozen { picture(Self.hold) } }
-        else if web.scrollView.transform != .identity { UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) { self.web.scrollView.transform = .identity; self.gap(0) } completion: { _ in if !self.busy { self.den.isHidden = true; self.ring.reset(); self.bare() } } }
+        else if shift > 0 { glide(0) { [weak self] in guard let self, !self.busy, !self.rising else { return }; self.den.isHidden = true; self.ring.reset(); self.bare() } }
         landed?.resume(returning: ok); landed = nil
     }
 
@@ -108,23 +133,20 @@ import WebKit
     }
     /// 今 y だけ下がっている一覧を、待つ位置へ動かす。はね返りと別々に動かすと2つの動きが重なって見えるので、ここから先はこの動き1つだけにする
     private func settle(_ y: CGFloat, _ speed: CGFloat) {
-        let s = web.scrollView, d = Self.hold - y; busy = true; armed = false; since = CACurrentMediaTime(); if sole == nil { shoe(y) }; if frozen { picture(y) }
+        let s = web.scrollView; busy = true; ending = false; armed = false; primed = false; since = CACurrentMediaTime(); if sole == nil { shoe(y) }; if frozen { picture(y) }
         if y > 0 { s.stopScrollingAndZooming(); s.contentOffset.y = rest; Task { [weak self] in guard let self, self.busy, !s.isTracking else { return }; s.stopScrollingAndZooming(); if s.contentOffset.y < self.rest { s.contentOffset.y = self.rest } } }
-        UIView.performWithoutAnimation { s.transform = .init(translationX: 0, y: y); den.isHidden = false; gap(y) }; ring.startAnimating()
-        UIView.animate(withDuration: calm ? 0.01 : 0.42, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: abs(d) > 4 ? max(-3, min(6, speed * 0.3 / d)) : 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            s.transform = .init(translationX: 0, y: Self.hold); self.gap(Self.hold); self.leaf?.transform = .init(translationX: 0, y: d)
-        }
+        open(); slip(y); gap(y); ring.startAnimating(); glide(Self.hold, speed: speed)
     }
     /// 今の一覧の写しを、本物の上に重ねる。y は、今下がっている分
     private func picture(_ y: CGFloat) {
-        leaf?.superview?.removeFromSuperview(); leaf = nil
-        let b = CGRect(x: 0, y: top, width: web.bounds.width, height: web.bounds.height - top - foot), r = CGRect(x: 0, y: top + y, width: b.width, height: b.height - y)
+        leaf?.superview?.removeFromSuperview(); leaf = nil; let on = shown
+        let b = CGRect(x: 0, y: top, width: web.bounds.width, height: web.bounds.height - top - foot), r = CGRect(x: 0, y: top + on, width: b.width, height: b.height - on)
         guard r.height > 1, let v = web.resizableSnapshotView(from: r, afterScreenUpdates: false, withCapInsets: .zero) else { return }
         let box = UIView(frame: b); box.clipsToBounds = true; v.frame = CGRect(x: 0, y: y, width: r.width, height: r.height); box.addSubview(v); web.insertSubview(box, belowSubview: den); leaf = v; leafY = y
     }
     /// いつも同じ場所に出ている下の段は、写しを置いて動かないように見せる(一覧を下げると、ページごと一緒に下がってしまうため)
     private func shoe(_ y: CGFloat) {
-        guard foot > 20, foot < 160, sole == nil else { return }; let h = web.bounds.height, r = CGRect(x: 0, y: h - foot + y, width: web.bounds.width, height: foot - y)
+        guard foot > 20, foot < 160, sole == nil else { return }; let h = web.bounds.height, on = shown, r = CGRect(x: 0, y: h - foot + on, width: web.bounds.width, height: foot - on)
         guard r.height > 20, let v = web.resizableSnapshotView(from: r, afterScreenUpdates: false, withCapInsets: .zero) else { return }
         v.isUserInteractionEnabled = false; v.frame = CGRect(x: 0, y: h - foot, width: r.width, height: r.height); web.insertSubview(v, belowSubview: den); sole = v
     }
@@ -133,16 +155,14 @@ import WebKit
     func freeze() -> UIView? { if leaf == nil { picture(busy ? Self.hold : 0) }; return leaf?.superview }
     /// 新しい中身がそろった。その場で写しから入れ替えて、一覧を元の位置へ戻す。早く済んでも、輪が一瞬で消えてちらつかないように少しだけ待つ
     func finish(_ shot: UIView? = nil, _ done: (() -> Void)? = nil) {
-        let l = leaf, up = -leafY; leaf = nil
-        guard busy else { UIView.animate(withDuration: 0.2, animations: { shot?.alpha = 0 }) { _ in shot?.removeFromSuperview(); done?() }; return }
-        let s = web.scrollView, left = max(0, 0.6 - (CACurrentMediaTime() - since))
+        let l = leaf; guard busy else { leaf = nil; UIView.animate(withDuration: 0.2, animations: { shot?.alpha = 0 }) { _ in shot?.removeFromSuperview(); done?() }; return }
+        guard !ending else { return }; ending = true; let s = web.scrollView, left = max(0, 0.6 - (CACurrentMediaTime() - since))
+        // 待っているあいだに送られていたら、その分は戻さない(読んでいる所を動かさない)
+        if shot == nil, !s.isTracking, !s.isDecelerating { let k = min(shift, max(0, s.contentOffset.y - rest)); if k > 0 { s.contentOffset.y -= k; slip(shift - k) } }
         UIView.animate(withDuration: 0.16, delay: left, options: [.curveLinear, .allowUserInteraction]) { shot?.alpha = 0 }
-        UIView.animate(withDuration: calm ? 0.01 : 0.4, delay: left + (shot == nil ? 0 : 0.07), usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            s.transform = .identity; l?.transform = .init(translationX: 0, y: up); self.gap(0)
-        } completion: { [weak self] _ in
-            shot?.removeFromSuperview(); l?.superview?.removeFromSuperview(); guard let self else { return }
-            s.transform = .identity; if s.frame != self.web.bounds { s.frame = self.web.bounds }
-            self.bare(); self.den.isHidden = true; self.ring.reset(); self.busy = false; done?()
+        glide(0, delay: left + (shot == nil ? 0 : 0.07)) { [weak self] in
+            shot?.removeFromSuperview(); l?.superview?.removeFromSuperview(); guard let self else { done?(); return }
+            self.leaf = nil; self.bare(); self.den.isHidden = true; self.ring.reset(); self.ending = false; self.busy = false; done?()
         }
     }
 }

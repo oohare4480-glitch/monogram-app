@@ -1,7 +1,8 @@
 """指で引いたときの一覧の動き(アプリの pull.txt)を、数字で確かめる。
   python3 judge.py pull.txt           … ○×を出す
   python3 judge.py pull.txt --frames  … コマ送りで見たい所(離したところ・戻るところ)を、frames.swift に渡す形で出す
-1行 = 時刻 サイト 一覧の下がり 見えている一覧の下がり 印(指=触っている 流=流れて戻る 待=読み直し中 写=写しを出している)"""
+1行 = 時刻 サイト 一覧の下がり 見えている一覧の下がり 印(指=触っている 流=流れて戻る 待=読み直し中 写=写しを出している) 指が動いた分
+数字は、アプリが「こう描いてと頼んだ値」。iPhoneが頼んだとおりに描いたかは、コマ送りの写真を目で見て確かめる(#63では、数字は合格なのに、一覧が元の位置へ戻されていた)"""
 import re, sys
 sys.stdout.reconfigure(encoding='utf-8'); runs, bad = [], 0
 for l in open(sys.argv[1], encoding='utf8'):
@@ -9,7 +10,7 @@ for l in open(sys.argv[1], encoding='utf8'):
     if len(p) >= 4 and re.match(r'\d+\.\d+$', p[0]):
         t, y, v, f = float(p[0]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else ''
         if not runs or runs[-1]['host'] != p[1] or t - runs[-1]['a'][-1][0] > 0.4: runs.append({'host': p[1], 'a': []})
-        runs[-1]['a'].append((t, v, f))
+        runs[-1]['a'].append((t, v, f, float(p[5]) if len(p) > 5 else 0))
 # 離したところ(指→待)と、読み直しが済んで戻るところ
 cut = []
 for i, r in enumerate(runs):
@@ -19,18 +20,22 @@ if '--frames' in sys.argv:
     for r in runs:
         a = r['a']
         if r['go'] is None: print('%s-引いただけ|%.3f|1.2|0.033' % (r['n'], a[0][0])); continue
-        t = a[r['go']][0]; print('%s-離す|%.3f|0.9|0.016' % (r['n'], t - .2)); print('%s-戻る|%.3f|0.9|0.016' % (r['n'], a[r['done']][0] - .35))
+        t = a[r['go']][0]; print('%s-離す|%.3f|1.2|0.024' % (r['n'], t - .5)); print('%s-戻る|%.3f|0.9|0.016' % (r['n'], a[r['done']][0] - .3))
     sys.exit()
 def ok(n, c, more=''):
     global bad; bad += not c; print(('OK ' if c else 'NG ') + n, more)
 for r in runs:
-    a, n, go = r['a'], r['n'], r['go']; top = max(v for _, v, _ in a)
+    a, n, go = r['a'], r['n'], r['go']; top = max(x[1] for x in a); hand = [x for x in a if '指' in x[2] and '待' not in x[2]]
+    if hand and max(x[3] for x in hand) > 40:
+        # iPhoneの一覧は、端より先へ引くと、指の動きをこの式で縮めて付いてくる
+        far = max(hand, key=lambda x: x[3]); want = (1 - 1 / (far[3] * .55 / 800 + 1)) * 800; ok(n + ' 引いているあいだ、指に付いてくる', want * .8 < far[1] < want * 1.25, '指%.0f 一覧%.0f ふつうは%.0f' % (far[3], far[1], want))
+        slip = max((p[1] - q[1] for p, q in zip(hand, hand[1:]) if q[3] >= p[3]), default=0); ok(n + ' 引いているあいだ、勝手に戻らない', slip < 1.5, '戻った最大%.1f' % slip)
     if go is None:
         up = max((b[1] - c[1] for c, b in zip(a, a[1:]) if '指' not in b[2]), default=0); ok(n + ' 少しだけ引いたら、そのまま戻る', a[-1][1] < 3 and up < 2, '一番下げた所%.0f 離したあとの逆もどり%.1f' % (top, up)); continue
-    kind = '流れて戻る' if any('流' in f for _, _, f in a) else '引いて離す'; after = a[go:]; t0 = after[0][0]
+    kind = '流れて戻る' if any('流' in x[2] for x in a) else '引いて離す'; after = a[go:]; t0 = after[0][0]
     hit = next((k for k, x in enumerate(after) if abs(x[1] - 56) < 1.5), None); ok(f'{n} {kind}: 待つ位置に止まる', hit is not None, '離した所%.0f 止まるまで%dms' % (a[go - 1][1], (after[hit][0] - t0) * 1000 if hit is not None else -1))
     if hit is None: continue
-    way = [x[1] for x in after[:hit + 1]]; d = [q - p for p, q in zip(way, way[1:])]; sign = 1 if way[-1] > way[0] else -1; back = max([-x * sign for x in d], default=0); ok(f'{n} {kind}: 待つ位置まで1つの動きで行く', back < 2.5, '逆もどり最大%.1f 1コマの最大%.0f' % (back, max(map(abs, d), default=0)))
+    way = [x[1] for x in after[:hit + 1]]; d = [q - p for p, q in zip(way, way[1:])]; turns = sum(1 for p, q in zip([x for x in d if abs(x) > .4], [x for x in d if abs(x) > .4][1:]) if p * q < 0); ok(f'{n} {kind}: 待つ位置まで1つの動きで行く', turns <= 1 and max(map(abs, d), default=0) < 30, '向きが変わった%d回(勢いで行き過ぎて戻る1回まで) 1コマの最大%.0f' % (turns, max(map(abs, d), default=0)))
     leave = next((k for k in range(len(after) - 1, hit, -1) if after[k][1] > 54.5), hit); stay = [x[1] for x in after[hit:leave + 1]]; ok(f'{n} {kind}: 待つあいだ動かない', all(abs(v - 56) < 3 for v in stay), '%.1f〜%.1f %.1f秒' % (min(stay), max(stay), after[leave][0] - after[hit][0]))
     end = [x[1] for x in after[leave:]]; up = max((q - p for p, q in zip(end, end[1:])), default=0); ok(f'{n} {kind}: 済んだら1つの動きで戻る', end[-1] < 2 and up < 2, '戻りきるまで%dms 逆もどり%.1f 1コマの最大%.0f' % ((after[-1][0] - after[leave][0]) * 1000, up, max((p - q for p, q in zip(end, end[1:])), default=0)))
     gaps = [q[0] - p[0] for p, q in zip(a, a[1:])]; ok(f'{n} {kind}: コマが落ちない', sum(g > .05 for g in gaps) <= 2, '50ms超え%d回 最大%dms' % (sum(g > .05 for g in gaps), max(gaps) * 1000))

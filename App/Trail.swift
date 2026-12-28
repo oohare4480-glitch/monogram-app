@@ -24,10 +24,10 @@ import os
         }
     }
     /// 開いているページの数
-    var pages: (() -> Int)?
+    var pages: (() -> String)?
     /// iPhone全体の様子を、はじめの2分は15秒ごと、そのあとは2分ごとに残す(重さの原因を、推測ではなく数字で見るため)
     private func pulse() {
-        _ = Room.busy(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(); if UIApplication.shared.applicationState == .active { note("様子 忙しさ\(b)% 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB ページ\(pages?() ?? 0)") } } }
+        _ = Room.busy(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(); if UIApplication.shared.applicationState == .active { note("様子 忙しさ\(b)% 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB ページ\(pages?() ?? "-")") } } }
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note("発熱\(ProcessInfo.processInfo.thermalState.rawValue)に変わった") } }
     }
     func note(_ s: String) {

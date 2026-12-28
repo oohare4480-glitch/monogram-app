@@ -12,7 +12,7 @@ import WebKit
 
 /// 下のメニュー1つ分の画面。切り替えても閉じずに取っておく
 final class Tab: NSObject, WKWebExtensionTab {
-    let web: WKWebView, root: String, spin = Plate()
+    let web: WKWebView, root: String, spin = Plate(); var seen = -Double.infinity   // seen: 最後に見ていた時刻
     unowned let owner: Browser
     var watch: NSKeyValueObservation?, ready = false, turning = false, pull: Pull?, stale: UIView?, top: NSLayoutConstraint?, full = false, dead = false
     var past: [(path: String, shot: UIView)] = [] { didSet { swipe() } }   // 開いてきた道の写し(引いて戻るとき、後ろに見せる)
@@ -55,14 +55,23 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func pause(_ yes: Bool) { away = yes; if let t = current { quiet(t, yes) }; if !yes, tabs[0]?.ready == true { prepare() } }
     /// ほかのSNSを見ているあいだ、ページを窓から外して休ませる(App/Nap.swift)。戻るときは、見える画面だけ起こし、ほかは使うときに起こす
     func nap(_ yes: Bool) {
-        if yes { for t in all where t.ready && t.stale == nil && t.pull?.busy != true && t.pull?.rising != true { t.web.nap() } } else { current?.web.wake(); if let h = host { tabs[h]?.web.wake() } }
+        if yes { all.forEach(rest) } else { current?.web.wake(); if let h = host { tabs[h]?.web.wake() } }
     }
-    /// 使っていない用意(ほかのメニューと、重ねる画面)を閉じて、メモリをiPhoneに返す。次に使うとき、また開く
-    func slim() {
+    private func rest(_ t: Tab) { if t.ready, t.stale == nil, t.pull?.busy != true, t.pull?.rising != true { t.web.nap() } }
+    /// メモリの少ないiPhoneでは、隠れているメニューの画面も、20秒たったら休ませる(隠しただけでは、ページは見えているつもりで動き続ける)
+    private func doze() {
+        guard Room.small else { return }; let i = index
+        Task { [weak self] in try? await Task.sleep(for: .seconds(20)); guard let self, i == self.index, !self.away else { return }; self.dozeNow() }
+    }
+    private func dozeNow() { for (k, t) in tabs.enumerated() where k != index && k != host { if let t { rest(t) } } }
+    /// 使っていない用意(先に開いただけのメニューと、重ねる画面)を閉じて、メモリをiPhoneに返す。次に使うとき、また開く。
+    /// この10分に見ていたメニューは、続きから見られるように、閉じずに休ませる。hard は、メモリが足りないと言われたとき
+    func slim(hard: Bool = false) {
         if host == nil, let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }
-        for i in 1..<5 where i != index { shut(i) }
+        for i in 1..<5 where i != index { if let t = tabs[i] { if hard || CACurrentMediaTime() - t.seen > 600 { shut(i) } else { rest(t) } } }
     }
-    var count: Int { all.count + beside.count }   // 開いているページの数
+    /// 記録に残す、開いているページの数
+    var count: String { "\(all.count + beside.count)枚(休み\((all + beside).filter { $0.web.napping }.count))" }
     var hold = false   // 隣のSNSを先に開いているあいだは、ショート以外のメニューの用意を待つ
     private var away = false   // YouTubeかXを見ているあいだは、裏で新しい画面を開かない
     private var tabs: [Tab?] = [nil, nil, nil, nil, nil], roots = ["/", "/reels/", "/direct/inbox/", "/explore/", ""], index = 0, avatarURL = "", known = false
@@ -221,6 +230,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var debugAlone: Bool { guest == nil && tabs.dropFirst().allSatisfy { $0 == nil } }
     func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true], t) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
+    func debugShow(_ i: Int) { show(i) }
+    func debugDoze() { dozeNow() }
+    func debugTab(_ i: Int) -> (ready: Bool, web: WKWebView)? { tabs[i].map { ($0.ready, $0.web) } }
+    /// 下のメニューが、どのページよりも手前にあるか
+    var debugOver: Bool { let v = view.subviews; return all.allSatisfy { (v.firstIndex(of: $0.web) ?? -1) < (v.firstIndex(of: bar) ?? -1) } }
     func debugRefresh() { if let t = tabs[0] { refresh(t) } }
     func debugTap() { tapped(0) }
     var debugPill: Bool { !pill.isHidden }
@@ -288,13 +302,13 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func go(_ t: Tab) { if let u = URL(string: t.root, relativeTo: Self.home) { t.web.load(URLRequest(url: u)) } }
     private func show(_ i: Int) {
         let old = current; if tabs[i] == nil { make(i) }
-        index = i; current?.web.wake()
+        index = i; old?.seen = CACurrentMediaTime(); current?.seen = CACurrentMediaTime(); current?.web.wake()
         if let t = current, t.dead { t.dead = false; t.spin.startAnimating(); t.web.reload() }
         for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
         view.backgroundColor = current?.full == true ? .black : Self.paper; bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
         if known, let m = current?.menu { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
         bar.select(i); heads(); setNeedsStatusBarAppearanceUpdate(); web.becomeFirstResponder()
-        if let t = current, old !== t { controller.didActivateTab(t, previousActiveTab: old) }
+        if let t = current, old !== t { controller.didActivateTab(t, previousActiveTab: old) }; doze()
     }
     override var preferredStatusBarStyle: UIStatusBarStyle { index == 1 && current?.full != false ? .lightContent : .default }
     private func tapped(_ i: Int) {
@@ -409,7 +423,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func drop() {
         guard let g = guest else { return }
         if host == index { host = nil; show(index) }; host = nil; g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil
-        Task { try? await Task.sleep(for: .seconds(2)); if guest == nil, !roots[4].isEmpty { make(5) } }
+        if !away { prepare() }
     }
     /// 今の投稿を見せたまま、裏で読み直す
     private func refresh(_ t: Tab, pulled: Bool = false) {
@@ -485,19 +499,19 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             defer { if preparing == mine { preparing = nil } }
             for i in order() {
                 if i == 5 ? guest != nil : tabs[i] != nil { continue }
-                try? await Task.sleep(for: .seconds(1)); while rolling || hold { try? await Task.sleep(for: .milliseconds(400)) }   // 送っている最中に画面を作ると引っかかる
-                guard whose == mine, known, UIApplication.shared.applicationState == .active, !away, !Room.tired || lean else { return }
+                var calm = 0; while calm < (Room.small ? 3 : 1) { try? await Task.sleep(for: .seconds(1)); calm = rolling || hold ? 0 : calm + 1 }   // 送っている最中に画面を作ると引っかかる。指が止まって、少したってから始める
+                guard whose == mine, known, UIApplication.shared.applicationState == .active, !away, !Room.tired else { return }
                 if i == 5 { if guest == nil, !roots[4].isEmpty { make(5) } } else if tabs[i] == nil, !roots[i].isEmpty { make(i) }
                 // 1つできあがってから、次を始める。まとめて開くと、いま見ている画面まで遅くなる
                 for _ in 0..<40 { guard whose == mine, let t = i == 5 ? guest : tabs[i], !t.ready, !away else { break }; try? await Task.sleep(for: .milliseconds(250)) }
             }
+            doze()
         }
     }
     /// 先に開いておく画面。ショートと、重ねる画面のほかは、この3日で開いたものだけ(メモリの少ないiPhoneでは、重ねる画面と、この3日に使ったショートだけ)。使わない画面が裏で動いていると、全体が遅くなる
     private func order() -> [Int] {
-        if lean { return [1, 5] }; let used = UserDefaults.standard.dictionary(forKey: "used") as? [String: Double] ?? [:], now = Date().timeIntervalSince1970, when = { (i: Int) in used["\(i)"] ?? 0 }
-        let recent = [2, 3, 4].filter { now - when($0) < 3 * 86400 }.sorted { when($0) > when($1) }
-        return Room.small ? (Room.lately("1") ? [1, 5] : [5]) : [1, 5] + recent
+        if Room.small { return !lean && Room.lately("1") ? [1, 5] : [5] }
+        return lean ? [1, 5] : [1, 5] + [2, 3, 4].filter { Room.lately("\($0)") }.sorted { Room.when("\($0)") > Room.when("\($1)") }
     }
     private func shut(_ i: Int) {
         guard let t = tabs[i] else { return }
@@ -505,7 +519,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     // メモリが足りないときは、見ていない画面から閉じる
     override func didReceiveMemoryWarning() {
-        super.didReceiveMemoryWarning(); lean = true; for t in all { t.past = [] }; slim()
+        super.didReceiveMemoryWarning(); lean = true; for t in all { t.past = [] }; slim(hard: true)
     }
 
     // MARK: 画面の移動

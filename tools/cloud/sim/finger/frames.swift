@@ -6,7 +6,8 @@ import CoreGraphics
 import CoreText
 import ImageIO
 import UniformTypeIdentifiers
-let a = CommandLine.arguments, W = 216, H = 470, sync = Double(a[3])!
+// 1コマは、画面の上のほう(引いて動くところ)と、いちばん下(動いてはいけないメニュー)だけを、大きめに切り取る
+let a = CommandLine.arguments, W = 302, H = 656, upper = 290, lower = 76, sync = Double(a[3])!
 struct Want { let name: String, from, len, step: Double; var shots: [(Double, CGImage)] = [] }
 var wants = a.dropFirst(4).map { s -> Want in let p = s.split(separator: "|").map(String.init); return Want(name: p[0], from: Double(p[1])!, len: Double(p[2])!, step: Double(p[3])!) }
 let asset = AVURLAsset(url: URL(fileURLWithPath: a[1])); let gate = DispatchSemaphore(value: 0); var track: AVAssetTrack?
@@ -37,12 +38,13 @@ while let s = out.copyNextSampleBuffer() {
 }
 print("コマ \(count)"); if zero == nil { print("合図が見つかりません"); exit(1) }
 for w in wants {
-    guard !w.shots.isEmpty else { print("コマなし", w.name); continue }; let n = min(w.shots.count, 72), cols = min(12, n), rows = (n + cols - 1) / cols, g = 4, top = 18
-    let c = CGContext(data: nil, width: cols * (W + g), height: rows * (H + top + g), bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: info)!; c.setFillColor(CGColor(gray: 0.15, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
+    guard !w.shots.isEmpty else { print("コマなし", w.name); continue }; let n = min(w.shots.count, 60), cols = min(10, n), rows = (n + cols - 1) / cols, g = 4, top = 18, tall = upper + g + lower
+    let c = CGContext(data: nil, width: cols * (W + g), height: rows * (tall + top + g), bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: info)!; c.setFillColor(CGColor(gray: 0.15, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
     for (i, s) in w.shots.prefix(n).enumerated() {
-        let x = i % cols * (W + g), y = c.height - (i / cols + 1) * (H + top + g); c.draw(s.1, in: CGRect(x: x, y: y, width: W, height: H))
+        let x = i % cols * (W + g), y = c.height - (i / cols + 1) * (tall + top + g)
+        if let u = s.1.cropping(to: CGRect(x: 0, y: 0, width: W, height: upper)), let d = s.1.cropping(to: CGRect(x: 0, y: H - lower, width: W, height: lower)) { c.draw(u, in: CGRect(x: x, y: y + lower + g, width: W, height: upper)); c.draw(d, in: CGRect(x: x, y: y, width: W, height: lower)) }
         let f = CTFontCreateWithName("Menlo" as CFString, 14, nil), l = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, String(format: "%.0fms", (s.0 - w.from) * 1000) as CFString, [kCTFontAttributeName: f, kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1)] as CFDictionary)!)
-        c.textPosition = CGPoint(x: x + 4, y: y + H + 4); CTLineDraw(l, c)
+        c.textPosition = CGPoint(x: x + 4, y: y + tall + 4); CTLineDraw(l, c)
     }
     let u = URL(fileURLWithPath: a[2]).appendingPathComponent(w.name + ".jpg"); if let d = CGImageDestinationCreateWithURL(u as CFURL, UTType.jpeg.identifier as CFString, 1, nil) { CGImageDestinationAddImage(d, c.makeImage()!, [kCGImageDestinationLossyCompressionQuality: 0.72] as CFDictionary); CGImageDestinationFinalize(d) }
     print("\(w.name) \(n)コマ")

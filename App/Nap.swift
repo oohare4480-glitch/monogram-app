@@ -16,7 +16,8 @@ import WebKit
     static var tired: Bool { ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue || ProcessInfo.processInfo.isLowPowerModeEnabled }
     /// 使った日を覚えておき、この3日に使ったものだけを先に用意する
     static func use(_ k: String) { var u = UserDefaults.standard.dictionary(forKey: "used") as? [String: Double] ?? [:]; u[k] = Date().timeIntervalSince1970; UserDefaults.standard.set(u, forKey: "used") }
-    static func lately(_ k: String) -> Bool { Date().timeIntervalSince1970 - ((UserDefaults.standard.dictionary(forKey: "used") as? [String: Double])?[k] ?? 0) < 3 * 86400 }
+    static func lately(_ k: String) -> Bool { Date().timeIntervalSince1970 - when(k) < 3 * 86400 }
+    static func when(_ k: String) -> Double { (UserDefaults.standard.dictionary(forKey: "used") as? [String: Double])?[k] ?? 0 }
 
     // MARK: 速さの記録に残す数字(iPhone全体の様子。何を見ていたかは入らない)
     /// すぐ使えるメモリ(MB)
@@ -36,21 +37,26 @@ import WebKit
 }
 
 extension WKWebView {
-    private final class Seat { weak var host: UIView?, over: UIView?; let lines: [NSLayoutConstraint]; init(_ h: UIView, _ o: UIView?, _ l: [NSLayoutConstraint]) { host = h; over = o; lines = l } }
+    private struct Near { weak var view: UIView? }
+    /// 休む前にいた場所。above は、自分より手前に重なっていたもの(近い順)
+    private final class Seat { weak var host: UIView?; var above: [Near] = [], lines: [NSLayoutConstraint] = [], back: () -> Void = {} }
     private static var seatKey: UInt8 = 0
     private var seat: Seat? { get { objc_getAssociatedObject(self, &Self.seatKey) as? Seat } set { objc_setAssociatedObject(self, &Self.seatKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) } }
     var napping: Bool { seat != nil }
     /// ページを窓から外して休ませる。隠すだけ(isHidden)では、ページは「見えている」と思っていて、絵を描くのも時計も止まらず、iPhoneもメモリを片付けられない。
     /// 大きさと、送った位置はそのまま残る
     func nap() {
-        guard seat == nil, let p = superview, window != nil else { return }; let k = p.subviews.firstIndex(of: self) ?? 0
+        guard seat == nil, let p = superview, window != nil, let k = p.subviews.firstIndex(of: self) else { return }; let s = Seat(), rule = configuration.preferences, was = rule.inactiveSchedulingPolicy
         // 位置の決まりは、外すと消える。自分の側から結んだものだけを覚えておき、戻すときに結び直す
-        seat = Seat(p, p.subviews.indices.contains(k + 1) ? p.subviews[k + 1] : nil, p.constraints.filter { $0.firstItem === self }); removeFromSuperview()
+        s.host = p; s.above = p.subviews.dropFirst(k + 1).map { Near(view: $0) }; s.lines = p.constraints.filter { $0.firstItem === self }
+        // 裏でも動かし続けるページ(動画とX)も、休ませているあいだは、iPhoneにまるごと止めてもらう(止まるとき、ページは要らないメモリを返す)
+        rule.inactiveSchedulingPolicy = .suspend; s.back = { rule.inactiveSchedulingPolicy = was }; seat = s; removeFromSuperview()
     }
     /// 元の場所へ戻す。戻した直後に、iPhoneがページの返事を待って少し止まる(長くて0.25秒)ので、指で動かし始めるところでは呼ばない
     func wake() {
-        guard let s = seat else { return }; seat = nil; guard superview == nil, let p = s.host else { return }
-        if let o = s.over, o.superview === p { p.insertSubview(self, belowSubview: o) } else { p.addSubview(self) }
+        guard let s = seat else { return }; seat = nil; s.back(); guard superview == nil, let p = s.host else { return }
+        // すぐ手前にいたものも休んでいることがあるので、今もそこにあるものを探す(見つからないまま足すと、下のメニューの上にかぶさってしまう)
+        if let o = s.above.compactMap(\.view).first(where: { $0.superview === p }) { p.insertSubview(self, belowSubview: o) } else { p.addSubview(self) }
         NSLayoutConstraint.activate(s.lines)
     }
 }
