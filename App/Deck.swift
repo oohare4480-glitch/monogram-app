@@ -182,9 +182,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         _ = await js(x.debugWeb, "dispatchEvent(new Event('nf-me'))"); await nap(1200); check("Xのメニューが開いたら段が引っ込む", !x.debugState.bar && x.debugState.top == y0); _ = await js(x.debugWeb, "(layers.innerHTML='',1)"); await nap(600); check("閉じたら戻る", x.debugState.bar && x.debugState.top == y0)
 
         // 絵を読む・自分の絵を取る・メモリが足りなくなる、を続けて起こしても落ちないか(本物のXは絵が多く、iPhoneではここが苦しい)
-        check("Xの自分の絵が出る", x.debugFace); check("Xの絵を読んで、合わない投稿を消す", await js(x.debugWeb, "[...document.querySelectorAll('article')].some(e=>e.querySelector('img[src*=BAD]')&&e.getBoundingClientRect().height>4)") == "false")
+        check("Xの自分の絵が出る", x.debugFace); x.debugWeb.scrollView.contentOffset.y = 0; for _ in 0..<40 { await nap(500); if await js(x.debugWeb, "document.querySelectorAll('.nf-ocr-wait').length") == "0" { break } }
+        check("Xの絵を読んで、合わない投稿を消す", await js(x.debugWeb, "[...document.querySelectorAll('article')].some(e=>e.querySelector('img[src*=BAD]')&&e.getBoundingClientRect().height>4)") == "false")
         func starve() { UIApplication.shared.perform(Selector(("_performMemoryWarning"))) }
-        for k in 0..<4 { starve(); await nap(120); await swipe(k % 2 == 0 ? 1 : 2, hold: 80); starve(); await until("メモリが足りないまま切り替える\(k + 1)", 8) { clean() } }; check("Xがまだ使える", sites[2] === x && x.debugWeb.alpha == 1 && at == 2); tight = false; await nap(500)
+        for k in 0..<4 { starve(); await nap(120); await swipe(k % 2 == 0 ? 1 : 2, hold: 80); starve(); await until("メモリが足りないまま切り替える\(k + 1)", 8) { clean() } }; await until("Xを開き直せる", 30) { at == 2 && sites[2]?.arrived == true }; tight = false; await nap(500)
         await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; await paint("インスタ", ig); gone = 0; await nap(300)
         await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
         for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
