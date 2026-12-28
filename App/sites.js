@@ -47,7 +47,9 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     const v = D.querySelector("video"), id = location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") || "" : "";
     const on = !!v && !!id && v.currentTime > 0 && v.readyState > 2 && v.src !== "";
     if (loud && on) { loud = false; try { const m = D.querySelector("#movie_player"); if (m?.isMuted?.()) m.unMute(); } catch {} }   // 自分で押して開いた動画なので、音を出す
-    return { v: id, on: on && !stay(id), run: !!v && !v.paused, ctl: !!D.querySelector("#player-control-overlay.fadein") };
+    // 幅の広い画面(iPad)では、動画の枠が幅いっぱいとは限らないので、場所も伝える
+    const q = innerWidth > 520 && D.querySelector("#movie_player")?.getBoundingClientRect(), box = q && q.width > 200 && q.top > -4 && q.top < 120 ? [q.x, q.y, q.width, q.height].map(Math.round) : undefined;
+    return { v: id, on: on && !stay(id), run: !!v && !v.paused, ctl: !!D.querySelector("#player-control-overlay.fadein"), box };
   };
   // 前の動画がまだ映っているあいだは「始まった」と言わない
   let lastId = "", lastSrc = ""; const stay = (id) => { const s = D.querySelector("video")?.src || ""; if (id !== lastId) { if (s === lastSrc && lastSrc) return true; lastId = id; } lastSrc = s; return false; };
@@ -154,6 +156,8 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (brim || scrollY > 3 || !tall) return brim; const l = [...D.querySelectorAll('[role="tablist"]')].find((e) => !e.closest("article, #layers")), r = seen(l); if (!r || r.top < tall - 8 || r.bottom > tall + 88 || r.height < 30) return 0;
     let b = r.bottom; for (let p = l.parentElement; p && p !== D.body; p = p.parentElement) { const q = p.getBoundingClientRect().bottom; if (q > r.bottom + 4) break; b = Math.max(b, q); } return brim = Math.round(b);
   };
+  // iPadの向きや窓の大きさが変わったら、測り直す(iPhoneでは、ここまで大きくは変わらない)
+  let room = [innerWidth, innerHeight]; addEventListener("resize", () => { if (Math.abs(innerWidth - room[0]) > 2 || Math.abs(innerHeight - room[1]) > 120) { room = [innerWidth, innerHeight]; base2 = brim = 0; told = ""; } }, true);
   const crest = () => {
     if (me?.isConnected) return true; const e = mine(); if (!e) return !!tall;
     let row = e; for (let p = e.parentElement; p; p = p.parentElement) { const h = p.getBoundingClientRect().height; if (h > 70 || h < row.getBoundingClientRect().height) break; row = p; }

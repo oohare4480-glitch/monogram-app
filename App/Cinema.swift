@@ -28,7 +28,7 @@ import WebKit
         touch.isAccessibilityElement = false; touch.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(grow)))
         let g = UIPanGestureRecognizer(target: self, action: #selector(panned)); g.delegate = self; g.maximumNumberOfTouches = 1; addGestureRecognizer(g)
         let d = Drag(); d.delegate = self; d.cancelsTouchesInView = false; d.delaysTouchesEnded = false; addGestureRecognizer(d)
-        d.may = { [weak self] q in guard let self else { return false }; return self.mode == .full && self.want.isEmpty && q.y > self.safe && q.y < self.safe + self.bounds.width * 9 / 16 - 16 }
+        d.may = { [weak self] q in guard let self else { return false }; return self.mode == .full && self.want.isEmpty && q.y > self.safe && q.y < self.pane.maxY - 16 && q.x < self.pane.maxX }
         d.on = { [weak self] in self?.pulled($0, $1, $2) }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -44,21 +44,30 @@ import WebKit
         }
     }
     private var room: CGRect { superview?.bounds ?? .zero }
-    private var small: CGRect { let w = min(260, room.width * 0.56), h = w * 9 / 16; return CGRect(x: room.width - w - 10, y: room.height - foot - h - 10, width: w, height: h) }
+    /// 動画の枠。iPhoneとiPadの縦向きでは、幅いっぱいの16:9。iPadの横向きでは、YouTubeが右に「次の動画」の列を置くので、その分だけ狭い。ページから届いた実際の場所を使い、届くまでは同じ決まりで見込んでおく
+    private var spot: (at: CGRect, room: CGSize)?
+    private var pane: CGRect {
+        let a = room; if Pad.on, let s = spot, s.room == a.size { return s.at.offsetBy(dx: 0, dy: safe - head) }
+        let w = Pad.on && a.width > a.height && a.width > 930 ? a.width - (a.width < 1280 ? 256 : 500) : a.width; return CGRect(x: 0, y: safe, width: w, height: w * 9 / 16)
+    }
+    private var small: CGRect { let w = min(Pad.on ? 320 : 260, room.width * 0.56), h = w * 9 / 16; return CGRect(x: room.width - w - 10, y: room.height - foot - h - 10, width: w, height: h) }
     /// 0=全体 1=小窓。指で引いているあいだは途中の値になる
     private func place(_ q: CGFloat) {
         p = q; let a = room, b = small, k = { (x: CGFloat, y: CGFloat) in x + (y - x) * q }
         frame = CGRect(x: k(a.minX, b.minX) + slip, y: k(a.minY, b.minY), width: k(a.width, b.width), height: k(a.height, b.height))
-        let s = a.width == 0 ? 1 : frame.width / a.width
-        stage.transform = .identity; stage.bounds = a; stage.transform = .init(scaleX: s, y: s); stage.layer.position = CGPoint(x: 0, y: -safe * s * q)
+        let r = pane, s = r.width == 0 ? 1 : k(1, b.width / r.width)   // 小窓には、動画の枠だけが収まる
+        stage.transform = .identity; stage.bounds = a; stage.transform = .init(scaleX: s, y: s); stage.layer.position = CGPoint(x: -r.minX * s * q, y: -r.minY * s * q)
         layer.cornerRadius = 12 * q; fog.alpha = min(1, q * 1.4); lid.alpha = 1; down.alpha = q > 0.02 ? 0 : downOn ? 1 : 0
         touch.frame = bounds; play.frame = CGRect(x: 4, y: bounds.height - 44, width: 44, height: 44); shut.frame = CGRect(x: bounds.width - 44, y: 0, width: 44, height: 44)
     }
     func fit() {
-        let a = room; guard a.width > 0 else { return }; let h = a.width * 9 / 16
+        let a = room; guard a.width > 0 else { return }; let r = pane, side = r.width < a.width - 1
         web.frame = CGRect(x: 0, y: safe - head, width: a.width, height: a.height - safe + head)
-        lid.frame = CGRect(x: 0, y: 0, width: a.width, height: safe); poster.frame = CGRect(x: 0, y: safe, width: a.width, height: h); sheet.frame = CGRect(x: 0, y: safe + h, width: a.width, height: max(0, a.height - safe - h)); fog.frame = sheet.frame
-        down.frame = CGRect(x: 4, y: safe + 2, width: 44, height: 44); wait.center = CGPoint(x: a.midX, y: safe + h / 2); if mode != .closed { place(p) }
+        lid.frame = CGRect(x: 0, y: 0, width: a.width, height: safe); poster.frame = r; let y = side ? safe : r.maxY; sheet.frame = CGRect(x: 0, y: y, width: a.width, height: max(0, a.height - y)); fog.frame = sheet.frame
+        for v in [sheet, fog] {   // 右にも列があるときは、動画の枠だけをくりぬいて、まわりを覆う
+            guard side else { v.layer.mask = nil; continue }; let m = CAShapeLayer(), p = UIBezierPath(rect: v.bounds); p.append(UIBezierPath(rect: r.offsetBy(dx: 0, dy: -y))); m.fillRule = .evenOdd; m.path = p.cgPath; v.layer.mask = m
+        }
+        down.frame = CGRect(x: 4, y: safe + 2, width: 44, height: 44); wait.center = CGPoint(x: r.midX, y: r.midY); if mode != .closed { place(p) }
     }
     /// 動画を開く。再生が始まるまでは、押した絵をそのまま出しておく
     func open(_ id: String, thumb: UIView?) {
@@ -78,6 +87,7 @@ import WebKit
     private var downOn = true
     /// 動画のページから届く様子: v=動画の番号 on=再生が始まった run=再生中 ctl=操作ボタンが出ている
     func heard(_ d: [String: Any]) {
+        if Pad.on, let b = d["box"] as? [Double], b.count == 4, b[2] > 200, b[3] > 100 { let r = CGRect(x: b[0], y: b[1], width: b[2], height: b[3]); if spot?.at != r || spot?.room != room.size { spot = (r, room.size); fit() } }
         if !want.isEmpty, d["v"] as? String == want, d["on"] as? Bool == true { reveal() }
         let run = d["run"] as? Bool == true; running = run; play.accessibilityLabel = run ? "一時停止" : "再生"
         play.setImage(UIImage(systemName: run ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
@@ -152,5 +162,5 @@ final class Drag: UIGestureRecognizer {
             b.configuration = c; b.accessibilityLabel = icons[i].1; b.accessibilityTraits = i == selected ? [.button, .selected] : .button
         }
     }
-    override func layoutSubviews() { super.layoutSubviews(); line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5); let w = bounds.width / CGFloat(items.count); for (i, b) in items.enumerated() { b.frame = CGRect(x: w * CGFloat(i), y: 2, width: w, height: Self.height - 2) } }
+    override func layoutSubviews() { super.layoutSubviews(); line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5); let w = min(bounds.width, Pad.on ? 600 : bounds.width) / CGFloat(items.count), x = (bounds.width - w * CGFloat(items.count)) / 2; for (i, b) in items.enumerated() { b.frame = CGRect(x: x + w * CGFloat(i), y: 2, width: w, height: Self.height - 2) } }
 }

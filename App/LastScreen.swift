@@ -16,6 +16,8 @@ enum LastScreen {
             if let p = me?.pngData() { try? p.write(to: f, options: [.atomic, .completeFileProtection]) }
         }
     }
+    /// 今の画面の幅に合う写しか(iPadは、向きや窓の大きさで幅が変わる。合わない写しは出さない)
+    static func fits(_ i: UIImage, _ wide: CGFloat) -> Bool { abs(i.size.width - wide) < 2 || UIDevice.current.userInterfaceIdiom != .pad }
     // ---- インスタ: 起動してすぐ、その場で開く
     static func load(dark: Bool, scale: CGFloat) -> UIImage? { (try? Data(contentsOf: file("ig", dark))).flatMap { UIImage(data: $0, scale: scale) } }
     static func me(scale: CGFloat) -> UIImage? { (try? Data(contentsOf: face())).flatMap { UIImage(data: $0, scale: scale)?.withRenderingMode(.alwaysOriginal) } }

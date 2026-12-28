@@ -61,18 +61,20 @@ import WebKit
     private func add() -> Slot {
         weak var me: Slot?; let t = make { [weak self] d in if let s = me { self?.heard(s, d) } }; let s = Slot(t); me = s; slots.append(s)
         s.web.isOpaque = false; s.web.backgroundColor = .black; s.web.scrollView.backgroundColor = .black; s.web.scrollView.contentInsetAdjustmentBehavior = .never; s.web.scrollView.bounces = false; s.web.allowsLinkPreview = false; t.free = false; s.web.allowsBackForwardNavigationGestures = false
-        s.web.frame = bounds; addSubview(s.web); s.web.addSubview(s.medal); return s
+        s.web.frame = CGRect(x: (bounds.width - wide) / 2, y: 0, width: wide, height: bounds.height); addSubview(s.web); s.web.addSubview(s.medal); return s
     }
     private func load(_ s: Slot, _ id: String) {
         let first = s.web.url == nil; s.id = id; s.seen = false; s.can = false; s.busy = false; s.asked = false; s.web.still(true); s.web.scrollView.alpha = 0; s.medal.startAnimating()
         if first { s.web.load(URLRequest(url: URL(string: "https://m.youtube.com/shorts/\(id)#nfreel")!)) } else { send(s) }
     }
+    /// ページの幅。iPadでは、縦長の動画がそのまま収まる幅にして、真ん中に出す(左右は黒)
+    private var wide: CGFloat { Pad.on ? min(bounds.width, max(360, (bounds.height * 9 / 16).rounded())) : bounds.width }
     private func place() {
-        let h = bounds.height, w = bounds.width
+        let h = bounds.height, w = wide
         for s in slots {
             let i = ids.firstIndex(of: s.id) ?? (ids.isEmpty ? at : at + 9); let near = abs(i - at) <= 1
             // 次の1本は画面のすぐ下に置く。隠すと、ページが裏に回ったと思って読み込みを止める
-            s.web.bounds = CGRect(x: 0, y: 0, width: w, height: h); s.web.center = CGPoint(x: w / 2, y: h / 2 + (near ? CGFloat(i - at) * (h + 8) : h * 3) + off); s.medal.center = CGPoint(x: w / 2, y: h / 2)
+            s.web.bounds = CGRect(x: 0, y: 0, width: w, height: h); s.web.center = CGPoint(x: bounds.width / 2, y: h / 2 + (near ? CGFloat(i - at) * (h + 8) : h * 3) + off); s.medal.center = CGPoint(x: w / 2, y: h / 2)
         }
     }
     private func focus() { let c = current; for s in slots { tell(s) }; if isOpen, let c { onTurn?(c.tab); if !asleep { watch(c) } } }

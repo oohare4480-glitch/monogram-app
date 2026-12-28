@@ -31,7 +31,7 @@ actor TextReader {
     private var done: [String: Task<[[String: Any]], Error>] = [:], order: [String] = []
     #if DEBUG
     /// 文字を読まない(-finger と -noread)。模擬機の文字認識はとても重く、動きや重さを測るじゃまになるため
-    private static let idle = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-finger", "-noread"])
+    private static let idle = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-finger", "-ready", "-noread"])
     #endif
     func read(_ url: URL) async throws -> [[String: Any]] {
         #if DEBUG

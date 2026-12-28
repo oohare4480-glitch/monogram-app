@@ -87,9 +87,16 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private let controller = WKWebExtensionController(configuration: .default())
     private let cover = UILabel(), wait = Medal(), photos = PhotoPicker(), slide = Slide()
     private let reelHead = UIView()   // ショート動画の上の段(「+」と見出し)
+    private let lane = Lane(); private var zoom: CGFloat = 1   // ページを置く帯と、字と絵を大きくする割合(iPad。App/Pad.swift)
 
+    override func loadView() { let v = Side(frame: UIScreen.main.bounds); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.page = { [weak self] in self?.current?.web }; view = v }
+    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); let z = lane.fit(view.bounds.size); if z != zoom { zoom = z; for t in all { t.web.pageZoom = z } } }
+    override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) { super.viewWillTransition(to: s, with: c); for t in all { t.past = []; t.pull?.turned() }; c.animate(alongsideTransition: nil) { [weak self] _ in self?.all.forEach { $0.pull?.fitted() } } }   // 前の向きの写しは、大きさが合わない
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if Pad.on { crown.lead = Pad.over(view, lane.layoutFrame.minX) } }
+    /// ページの後ろと左右の色。ストーリーズは黒い画面なので、iPadの左右の余白も黒くする
+    private func mat() { view.backgroundColor = current?.full == true || (Pad.on && current?.web.url?.path.hasPrefix("/stories/") == true) ? .black : Self.paper }
     override func viewDidLoad() {
-        super.viewDidLoad(); view.backgroundColor = Self.paper
+        super.viewDidLoad(); view.backgroundColor = Self.paper; lane.put(in: view, column: true)
         #if DEBUG
         mark("画面")
         #endif
@@ -98,7 +105,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(cover)
         wait.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY); wait.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]; view.addSubview(wait); wait.startAnimating()
         bar.translatesAutoresizingMaskIntoConstraints = false; bar.isHidden = true; view.addSubview(bar)
-        NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
+        // iPadでは、間のびしないように幅を決めて真ん中に置く
+        let full = bar.widthAnchor.constraint(equalToConstant: 400); full.priority = .defaultHigh
+        NSLayoutConstraint.activate(Pad.on ? [full, bar.centerXAnchor.constraint(equalTo: view.centerXAnchor), bar.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 22)] : [bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22)])
+        NSLayoutConstraint.activate([
             bar.heightAnchor.constraint(equalToConstant: 57), bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -23)])
         TextReader.log = { s in Task { @MainActor in Trail.shared.note(s) } }; TextReader.shared.warmUp(); Task { await start() }
     }
@@ -131,6 +141,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         conf.webExtensionController = controller; conf.allowsInlineMediaPlayback = true
         conf.mediaTypesRequiringUserActionForPlayback = []   // 動画は公式アプリのように自動で再生する
         conf.applicationNameForUserAgent = "Version/18.4 Mobile/15E148 Safari/604.1"   // 変えない。ログイン中に名乗りが変わると、インスタに不正アクセスを疑われるおそれがある
+        if Pad.on { conf.defaultWebpagePreferences.preferredContentMode = .mobile }   // iPadは、何も言わないとパソコン用のページを開く
         // 投稿が画面に組み立てられる前に見るフィルター
         #if DEBUG
         let pre = !ProcessInfo.processInfo.arguments.contains("-nofilter")
@@ -199,10 +210,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if tabs[0] == nil { ghost() }
     }
     private func ghost() {
-        let k = view.window?.screen.scale ?? 3
-        guard first == nil, let i = LastScreen.load(dark: traitCollection.userInterfaceStyle == .dark, scale: k) else { return }
+        let k = view.window?.screen.scale ?? 3, c = Pad.column(view.bounds.size).wide
+        guard first == nil, let i = LastScreen.load(dark: traitCollection.userInterfaceStyle == .dark, scale: k), LastScreen.fits(i, c) else { return }
         let v = UIImageView(image: i), y = view.safeAreaInsets.top; v.contentMode = .top; v.clipsToBounds = true; v.backgroundColor = Self.paper; v.isUserInteractionEnabled = true
-        v.frame = CGRect(x: 0, y: y, width: view.bounds.width, height: view.bounds.height - y)
+        v.frame = CGRect(x: (view.bounds.width - c) / 2, y: y, width: c, height: view.bounds.height - y); if Pad.on { v.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleHeight] }
         place(Crown(), v); view.insertSubview(v, belowSubview: bar); first = v; bar.isHidden = false; bar.avatar = LastScreen.me(scale: k); cover.isHidden = true; wait.stopAnimating()
     }
     private func remember() {
@@ -262,6 +273,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         w.isInspectable = true
         if args.contains("-desktop") { w.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15" }
         #endif
+        Pad.wear(w, zoom)
         w.navigationDelegate = self; w.uiDelegate = self; w.allowsBackForwardNavigationGestures = true; w.allowsLinkPreview = false
         w.isOpaque = false; w.backgroundColor = i == 1 ? .black : Self.paper; w.isHidden = true
         w.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(w, belowSubview: bar)
@@ -279,11 +291,12 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         }
         t.full = i == 1; t.top = w.topAnchor.constraint(equalTo: i == 1 ? view.topAnchor : view.safeAreaLayoutGuide.topAnchor)
         NSLayoutConstraint.activate([t.top!, w.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            w.leadingAnchor.constraint(equalTo: view.leadingAnchor), w.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            w.leadingAnchor.constraint(equalTo: lane.leadingAnchor), w.trailingAnchor.constraint(equalTo: lane.trailingAnchor),
             t.spin.topAnchor.constraint(equalTo: w.topAnchor), t.spin.bottomAnchor.constraint(equalTo: w.bottomAnchor), t.spin.leadingAnchor.constraint(equalTo: w.leadingAnchor), t.spin.trailingAnchor.constraint(equalTo: w.trailingAnchor)])
-        if i == 0 { t.watch = w.observe(\.url) { [weak self] w, _ in MainActor.assumeIsolated { self?.moved(w.url?.path ?? "") } } }
+        if i == 0 { t.watch = w.observe(\.url) { [weak self] w, _ in MainActor.assumeIsolated { self?.moved(w.url?.path ?? ""); if Pad.on { self?.mat() } } } }
         if i > 0 {   // ほかの画面でホームへ進んだら、ホームの画面を出す
             t.watch = w.observe(\.url) { [weak self, weak t] w, _ in MainActor.assumeIsolated {
+                if Pad.on { self?.mat() }
                 guard let self, let t, t.ready, w.url?.path == "/" else { return }
                 if t === self.guest { self.drop(); if self.host == nil { self.show(0) }; return }
                 if self.current === t { self.show(0) }
@@ -307,7 +320,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         index = i; old?.seen = CACurrentMediaTime(); current?.seen = CACurrentMediaTime(); current?.web.wake()
         if let t = current, t.dead { t.dead = false; t.spin.startAnimating(); t.web.reload() }
         for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
-        view.backgroundColor = current?.full == true ? .black : Self.paper; bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
+        mat(); bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
         if known, let m = current?.menu { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
         bar.select(i); heads(); setNeedsStatusBarAppearanceUpdate(); web.becomeFirstResponder()
         if let t = current, old !== t { controller.didActivateTab(t, previousActiveTab: old) }; doze()
@@ -327,7 +340,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         guard t === tabs[1], t.full != full else { return }
         t.full = full; t.top?.constant = full ? 0 : view.safeAreaInsets.top
         t.web.overrideUserInterfaceStyle = full ? .dark : .unspecified; t.web.backgroundColor = full ? .black : Self.paper
-        if t === current { view.backgroundColor = full ? .black : Self.paper; bar.overrideUserInterfaceStyle = full ? .dark : .unspecified; heads(); setNeedsStatusBarAppearanceUpdate() }
+        if t === current { mat(); bar.overrideUserInterfaceStyle = full ? .dark : .unspecified; heads(); setNeedsStatusBarAppearanceUpdate() }
     }
     private func heads() {
         let hide = !(index == 1 && current?.full == true && current?.ready == true && !bar.isHidden)
@@ -340,9 +353,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         for v in [reelHead, l, b] { v.translatesAutoresizingMaskIntoConstraints = false }
         for v in [l, b] as [UIView] { v.layer.shadowOpacity = 0.35; v.layer.shadowRadius = 3; v.layer.shadowOffset = .zero; reelHead.addSubview(v) }
         reelHead.isHidden = true; view.addSubview(reelHead)
-        NSLayoutConstraint.activate([reelHead.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), reelHead.heightAnchor.constraint(equalToConstant: 52), reelHead.leadingAnchor.constraint(equalTo: view.leadingAnchor), reelHead.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        NSLayoutConstraint.activate([reelHead.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), reelHead.heightAnchor.constraint(equalToConstant: 52), reelHead.leadingAnchor.constraint(equalTo: lane.leadingAnchor), reelHead.trailingAnchor.constraint(equalTo: lane.trailingAnchor),
             l.centerXAnchor.constraint(equalTo: reelHead.centerXAnchor), l.centerYAnchor.constraint(equalTo: reelHead.centerYAnchor),
-            b.centerXAnchor.constraint(equalTo: reelHead.leadingAnchor, constant: 28), b.centerYAnchor.constraint(equalTo: reelHead.centerYAnchor), b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44)])
+            b.centerYAnchor.constraint(equalTo: reelHead.centerYAnchor), b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44)] + Pad.corner(b, reelHead.leadingAnchor, in: view))
     }
     // MARK: 作る(ホーム・リール・プロフィールの「+」。どこで押しても同じメニュー)
     /// その場でメニューを出す。写真を選び終わるまで今の画面のままで、編集に入ったらホーム側の画面へ、終わったら元の画面へ戻る
@@ -376,7 +389,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         guard (try? await g.web.callAsyncJavaScript(js, arguments: ["p": path], contentWorld: .page)) as? Bool == true, t === current else { return false }
         host = index; depth = 0; bar.isHidden = false
         quiet(g, false); quiet(t, true)
-        slide.open(g.web, over: t.web, in: view, paper: Self.paper) { [weak self] in guard let self, self.current === g else { return }; t.web.isHidden = true; self.view.backgroundColor = Self.paper }
+        slide.open(g.web, over: t.web, in: view, paper: Self.paper) { [weak self] in guard let self, self.current === g else { return }; t.web.isHidden = true; self.mat() }
         bar.overrideUserInterfaceStyle = .unspecified; heads(); setNeedsStatusBarAppearanceUpdate(); g.web.becomeFirstResponder(); controller.didActivateTab(g, previousActiveTab: t)
         return true
     }
@@ -388,7 +401,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func closed(_ g: Tab, _ r: Tab, _ yes: Bool) {
         if yes { host = nil; depth = 0 }
         slide.settle(g.web, over: r.web, in: view, close: yes) { [weak self] in guard let self else { return }; if yes { g.web.scrollView.setContentOffset(.zero, animated: false) }; self.show(self.index) }
-        if yes { view.backgroundColor = r.full ? .black : Self.paper; r.web.still(false) }
+        if yes { mat(); r.web.still(false) }
     }
     @objc private func pulled(_ p: UIScreenEdgePanGestureRecognizer) {
         guard let g = guest, let h = host, let r = tabs[h], g === current else { return }
@@ -583,7 +596,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         guard let t = all.first(where: { $0.web === m.webView }) else { return (nil, nil) }
         switch m.name {
         case "nfhome": refresh(t); return (nil, nil)
-        case "nfplus": if t === current, let q = m.body as? [Double], q.count == 2 { ask(at: t.web.convert(CGPoint(x: q[0], y: q[1]), to: view)) }; return (nil, nil)
+        case "nfplus": if t === current, let q = m.body as? [Double], q.count == 2 { ask(at: t.web.convert(CGPoint(x: q[0] * zoom, y: q[1] * zoom), to: view)) }; return (nil, nil)
         case "nfpop": settings(); return (nil, nil)
         case "nfopen": return (await open(m.body as? String ?? "", from: t), nil)
         case "nfdepth":

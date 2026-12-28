@@ -42,7 +42,7 @@ import os
             let a = UIAlertController(title: hit ? "前回、途中で落ちました" : hurt ? "落ちた記録が見つかりました" : "速さの記録がとれました", message: "原因を調べるための記録を共有できます。入っているのは、画面を切り替えた時刻、画面が出るまでの秒数、iPhoneの忙しさ・熱さ・メモリの残り、落ちた場所だけです。", preferredStyle: .alert)
             func done() { UserDefaults.standard.set(Date(), forKey: "crashSeen"); for f in [Self.before, Self.crash, Self.exits] { try? FileManager.default.removeItem(at: f) } }
             a.addAction(UIAlertAction(title: "共有する", style: .default) { _ in
-                let s = UIActivityViewController(activityItems: [Self.before, Self.crash, Self.exits].filter { FileManager.default.fileExists(atPath: $0.path) }, applicationActivities: nil); s.completionWithItemsHandler = { _, ok, _, _ in if ok { done() } }; s.popoverPresentationController?.sourceView = v.view; v.present(s, animated: true)
+                let s = UIActivityViewController(activityItems: [Self.before, Self.crash, Self.exits].filter { FileManager.default.fileExists(atPath: $0.path) }, applicationActivities: nil); s.completionWithItemsHandler = { _, ok, _, _ in if ok { done() } }; Pad.center(s, on: v.view); v.present(s, animated: true)
             })
             a.addAction(UIAlertAction(title: "しない", style: .cancel) { _ in done() }); v.present(a, animated: true)
         }

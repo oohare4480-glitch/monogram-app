@@ -14,7 +14,7 @@ import UIKit
         let edge: UIView
         if back { view.insertSubview(b, aboveSubview: web); edge = b } else {
             view.insertSubview(b, belowSubview: web)
-            let s = UIView(frame: view.bounds); s.backgroundColor = paper; view.insertSubview(s, belowSubview: web); sheet = s; edge = s
+            let s = UIView(frame: view.bounds); s.backgroundColor = Pad.on && kind == "zoom" ? .black : paper; view.insertSubview(s, belowSubview: web); sheet = s; edge = s
             veil(web, kind == "zoom" ? .black : paper, ring: kind != "zoom")   // ストーリーは、輪を出さずに黒いまま待つ
         }
         shade(edge)

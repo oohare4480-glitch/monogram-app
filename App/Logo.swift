@@ -135,6 +135,7 @@ final class Strip: UIView {
 final class Crown: UIView {
     let strip = Strip()
     var onPlus: ((UIView) -> Void)?, onSift: (() -> Void)?, onHeart: (() -> Void)?, onLogo: (() -> Void)?
+    var lead: CGFloat = 0 { didSet { if lead != oldValue { setNeedsLayout() } } }   // iPadの窓の左上のボタンを避ける分
     private let plus = UIButton(type: .system), sift = UIButton(type: .system), heart = UIButton(type: .system), dot = UIView()
     var news = false { didSet { dot.isHidden = !news || heart.isHidden } }
     var hasHeart = true { didSet { heart.isHidden = !hasHeart; dot.isHidden = !news || !hasHeart } }
@@ -151,7 +152,7 @@ final class Crown: UIView {
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSubviews() {
         super.layoutSubviews(); let y = bounds.midY; strip.frame = bounds
-        for (b, x) in [(plus, CGFloat(28)), (sift, bounds.width - 72), (heart, bounds.width - 28)] { b.frame = CGRect(x: x - 22, y: y - 22, width: 44, height: 44) }
+        for (b, x) in [(plus, 28 + lead), (sift, bounds.width - 72), (heart, bounds.width - 28)] { b.frame = CGRect(x: x - 22, y: y - 22, width: 44, height: 44) }
         dot.frame = CGRect(x: bounds.width - 21, y: y - 13, width: 8, height: 8)
     }
     @objc private func tapped(_ g: UITapGestureRecognizer) { if abs(g.location(in: self).x - bounds.midX) < 62 { onLogo?() } }

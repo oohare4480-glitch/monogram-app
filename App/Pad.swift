@@ -1,0 +1,64 @@
+import UIKit
+import WebKit
+
+/// iPadでの並べ方。
+/// インスタとXのWeb版は、幅が広いとパソコン用の並び(左に縦のメニュー)に替わり、下のメニューもフィルターの効き方もiPhoneと違ってしまう。
+/// そこで、ページには「スマホの幅」と伝えて真ん中に置き、iPadの大きさに合わせて字と絵を大きくする。
+/// YouTubeのスマホ版は、タブレット用の並び(一覧は2〜4列、横向きの動画は右に次の動画)を元から持っているので、画面いっぱいに出す
+@MainActor enum Pad {
+    static let on = UIDevice.current.userInterfaceIdiom == .pad
+    /// ページに伝える幅。Xは500、インスタは768からパソコン用の並びになる
+    static let phone: CGFloat = 470
+    /// インスタとXへの名乗り。iPhone用のアプリをiPadで動かしたとき、iPhoneが付ける名乗りと同じ(作りをiPhoneとそろえるため。ログイン中に変わらないよう、番号も決めておく)
+    static let name = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1"
+    /// 窓の大きさから、ページの幅と、字と絵を大きくする割合を決める。縦向きは大きめに、横向きは写真が縦に収まるように。細い窓(ほかのアプリと並べたとき)では、iPhoneと同じに画面いっぱい
+    static func column(_ s: CGSize) -> (wide: CGFloat, zoom: CGFloat) {
+        guard on, s.width > phone else { return (s.width, 1) }
+        let z = min(s.width / phone, max(1, min(1.35, (s.height / 45).rounded(.down) / 20)))
+        return ((phone * z).rounded(), z)
+    }
+    /// 名乗りと、字と絵の大きさを決める(iPadだけ)
+    static func wear(_ w: WKWebView, _ zoom: CGFloat = 1) { guard on else { return }; w.customUserAgent = name; w.pageZoom = zoom }
+    /// 左上のボタンの場所。ふつうは、帯の左端から28。iPadの窓の左上に「閉じる・広げる」のボタンが出ているときは、その右へずらす(iPadOS 26から)
+    static func corner(_ b: UIView, _ edge: NSLayoutXAxisAnchor, in v: UIView) -> [NSLayoutConstraint] {
+        let a = b.centerXAnchor.constraint(equalTo: edge, constant: 28); guard on else { return [a] }; a.priority = .init(999)
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { return [a, b.centerXAnchor.constraint(greaterThanOrEqualTo: v.layoutGuide(for: .safeArea(cornerAdaptation: .horizontal)).leadingAnchor, constant: 28)] }
+        #endif
+        return [a]
+    }
+    /// 窓の左上のボタンが、x より右へどれだけはみ出しているか
+    static func over(_ v: UIView, _ x: CGFloat) -> CGFloat {
+        #if compiler(>=6.2)
+        if on, #available(iOS 26, *) { return max(0, v.layoutGuide(for: .safeArea(cornerAdaptation: .horizontal)).layoutFrame.minX - x) }
+        #endif
+        return 0
+    }
+    /// 出す場所を決めないとiPadで落ちるもの(下から出るメニューなど)を、真ん中に出す
+    static func center(_ c: UIViewController, on v: UIView) {
+        guard let p = c.popoverPresentationController else { return }
+        p.sourceView = v; p.sourceRect = CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 0, height: 0); p.permittedArrowDirections = []
+    }
+}
+
+/// ページを置く帯。iPhoneでは画面いっぱい、iPadのインスタとXでは真ん中の柱
+@MainActor final class Lane: UILayoutGuide {
+    private var wide: NSLayoutConstraint?
+    func put(in v: UIView, column: Bool) {
+        v.addLayoutGuide(self); NSLayoutConstraint.activate([topAnchor.constraint(equalTo: v.topAnchor), bottomAnchor.constraint(equalTo: v.bottomAnchor)])
+        guard column, Pad.on else { NSLayoutConstraint.activate([leadingAnchor.constraint(equalTo: v.leadingAnchor), trailingAnchor.constraint(equalTo: v.trailingAnchor)]); return }
+        let w = widthAnchor.constraint(equalToConstant: Pad.column(v.bounds.size).wide); wide = w; NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: v.centerXAnchor), w])
+    }
+    /// 窓の大きさに合わせ直し、ページをどれだけ大きく見せるかを返す
+    func fit(_ s: CGSize) -> CGFloat { guard let wide else { return 1 }; let c = Pad.column(s); if wide.constant != c.wide { wide.constant = c.wide }; return c.zoom }
+}
+
+/// ページの左右の余白に触れても、真ん中のページを送ったり、引いて読み直したり、左端から戻ったりできるようにする(iPadは、端を持って親指で送ることが多い)
+final class Side: UIView {
+    var page: (() -> WKWebView?)?
+    override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? {
+        let v = super.hitTest(p, with: e)
+        guard v === self, Pad.on, let w = page?(), w.superview === self, !w.isHidden, w.alpha > 0.5, p.y >= w.frame.minY, p.y < w.frame.maxY, p.x < w.frame.minX || p.x >= w.frame.maxX else { return v }
+        return w.scrollView
+    }
+}

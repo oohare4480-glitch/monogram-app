@@ -28,7 +28,7 @@ import UniformTypeIdentifiers
                 let p = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true); p.delegate = self; self.show(p)
             })
             a.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { _ in self.finish(.success(nil)) })
-            vc.present(a, animated: true)
+            Pad.center(a, on: vc.view); vc.present(a, animated: true)
         }
     }
     private func show(_ p: UIViewController) { p.presentationController?.delegate = self; host?.present(p, animated: true) }

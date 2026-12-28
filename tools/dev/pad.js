@@ -1,0 +1,4 @@
+// iPadでの並びを見る(tools/cloud/sim/pad.sh)。ページに伝わっている幅・名乗り・一覧の列の数
+const w=t=>new Promise(r=>setTimeout(r,t));await w(200);
+const r=e=>{const q=e?.getBoundingClientRect();return q?[q.x,q.y,q.width,q.height].map(Math.round).join(','):'-'},c=[...document.querySelectorAll('ytm-rich-item-renderer, ytm-video-with-context-renderer, article')].map(e=>e.getBoundingClientRect()).filter(q=>q.height>40);
+return JSON.stringify({ua:navigator.userAgent,platform:navigator.platform,inner:[innerWidth,innerHeight],screen:[screen.width,screen.height],dpr:devicePixelRatio,visual:[Math.round(visualViewport.width),visualViewport.scale],path:location.pathname,cards:c.length,columns:new Set(c.map(q=>Math.round(q.x))).size,first:r(document.querySelector('ytm-rich-item-renderer, ytm-video-with-context-renderer, article')),nav:r(document.querySelector('nav, [data-testid="BottomBar"], ytm-pivot-bar-renderer'))})

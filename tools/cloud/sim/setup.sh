@@ -21,11 +21,12 @@ touch "$O/server.log"; sudo nohup env IG_SOFT="${IG_SOFT:-}" python3 "$H/server.
 sleep 2; curl -s --cacert "$W/ca.pem" https://www.instagram.com/ | grep -q '駅前のパン屋' || { echo "にせのサイトにつながりません"; openssl version; openssl x509 -in "$W/ca.pem" -noout -text | grep -A1 -i -e basic -e "key usage"; curl -sv --cacert "$W/ca.pem" https://www.instagram.com/ 2>&1 >/dev/null | grep -i -e ssl -e tls -e cert | head; tail -5 "$O/server-err.txt"; exit 1; }
 
 echo "== 模擬機とアプリを用意する"
+KIND=iPhone; LIKE="iPhone 17"; [ -z "${PAD:-}" ] || { KIND=iPad; LIKE="iPad (A"; }   # PAD=1 なら、いちばん多い大きさのiPad(820x1180)
 U=$(xcrun simctl list devices available -j | python3 -c "
 import json,sys
-d=json.load(sys.stdin)['devices']; c=[(k.split('iOS-')[1].split('-'),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if v['name'].startswith('iPhone')]
+d=json.load(sys.stdin)['devices']; c=[(k.split('iOS-')[1].split('-'),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if v['name'].startswith('$KIND')]
 best=max([int(x) for x in a[0]] for a in c); c=[a for a in c if [int(x) for x in a[0]]==best]
-c.sort(key=lambda a:(not a[1].startswith('iPhone 17'),'Pro' in a[1],a[1])); print(c[0][1],best,file=sys.stderr); print(c[0][2])")
+c.sort(key=lambda a:(not a[1].startswith('$LIKE'),'Pro' in a[1],a[1])); print(c[0][1],best,file=sys.stderr); print(c[0][2])")
 [ -n "$U" ] || { echo "模擬機がありません"; exit 1; }
 ( xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null ) & BOOT=$!
 if ! xcodebuild -project Checker.xcodeproj -scheme Checker -configuration Debug -sdk iphonesimulator -destination "id=$U" -derivedDataPath "$W/dd" CODE_SIGNING_ALLOWED=NO build > "$O/build.log" 2>&1; then

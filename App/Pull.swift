@@ -176,6 +176,9 @@ import WebKit
         v.frame = c.bounds; v.alpha = 0; c.addSubview(v); UIView.animate(withDuration: 0.15, delay: 0, options: .allowUserInteraction) { v.alpha = 1 }
     }
     private func bare() { sole?.removeFromSuperview(); sole = nil; cap?.removeFromSuperview(); cap = nil }
+    /// iPadの向きや窓の大きさが変わるとき。前の大きさの写しはしまい、待っている途中なら、大きさが決まってから輪の場所を合わせ直す
+    func turned() { if rising { land(false) }; leaf?.superview?.isHidden = true; bare() }
+    func fitted() { guard !den.isHidden else { return }; open(); gap(shift) }
     /// 読み直すあいだ見せておく、今の一覧の写し
     func freeze() -> UIView? { if leaf == nil { picture(busy ? Self.hold : 0) }; return leaf?.superview }
     /// 新しい中身がそろった。その場で写しから入れ替えて、一覧を元の位置へ戻す。早く済んでも、輪が一瞬で消えてちらつかないように少しだけ待つ
