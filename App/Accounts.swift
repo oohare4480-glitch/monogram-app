@@ -35,7 +35,7 @@ enum Accounts {
         let a = one(s); guard !a.id.isEmpty, !a.signed else { return nil }
         return URL(string: ["x": "https://x.com/i/flow/login", "ig": "https://www.instagram.com/accounts/login/", "yt": "https://accounts.google.com/ServiceLogin?service=youtube&hl=ja&continue=https%3A%2F%2Fm.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26hl%3Dja%26next%3D%252F"][s]!)
     }
-    @MainActor static func store(_ s: String) -> WKWebsiteDataStore { UUID(uuidString: now(s)).map { WKWebsiteDataStore(forIdentifier: $0) } ?? .default() }
+    @MainActor static func store(_ id: String) -> WKWebsiteDataStore { UUID(uuidString: id).map { WKWebsiteDataStore(forIdentifier: $0) } ?? .default() }
 
     // MARK: 小さな絵
     private static func file(_ s: String, _ id: String) -> URL { URL.applicationSupportDirectory.appending(path: "accounts/\(s)-\(id.isEmpty ? "main" : id).png") }

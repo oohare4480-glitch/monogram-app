@@ -37,8 +37,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private var beside: [Tab] = [], hears: [ObjectIdentifier: ([String: Any]) -> Void] = [:]
     private let crown = Crown()   // 上の段。ホームのWeb画面に載せ、Web側の段は見えなくする
     var strip: Strip { crown.strip }
-    /// SNSごとの作り。今のアカウントの保存場所を使う
-    func made(_ side: String) -> WKWebViewConfiguration { let c = conf.copy() as! WKWebViewConfiguration; c.websiteDataStore = Accounts.store(side); return c }
+    /// アカウントごとの保存場所を使う作り
+    func made(_ id: String) -> WKWebViewConfiguration { let c = conf.copy() as! WKWebViewConfiguration; c.websiteDataStore = Accounts.store(id); return c }
     private var whose = Accounts.now("ig")   // 今ある画面が、どのアカウントのものか
     var onAccount: ((Accounts.Pick) -> Void)?
     private lazy var pill = BackPill("ig", in: view) { [weak self] in self?.onAccount?($0) }
@@ -56,7 +56,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private var away = false   // YouTubeかXを見ているあいだは、裏で新しい画面を開かない
     private var tabs: [Tab?] = [nil, nil, nil, nil, nil], roots = ["/", "/reels/", "/direct/inbox/", "/explore/", ""], index = 0, avatarURL = "", known = false
     // 重ねて開く画面。アカウントや投稿はここで開き、元の画面(host 番目)はそのまま残す
-    private var guest: Tab?, host: Int?, preparing = false, lean = false
+    private var guest: Tab?, host: Int?, preparing: String?, gate = false, lean = false   // gate: ログインの画面が出ている
     // 重ねた画面の奥(1枚目より先)では、iPhone標準の「引いて戻る」に任せる。1枚目では、引くと画面ごと抜ける
     private var depth = 0 { didSet { if depth != oldValue || depth == 0 { guest?.free = depth > 0; pull?.isEnabled = depth == 0 } } }
     private weak var pull: UIScreenEdgePanGestureRecognizer?
@@ -167,7 +167,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func renew() {
         if let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }; host = nil; depth = 0; origin = nil
         for i in tabs.indices { shut(i) }
-        whose = Accounts.now("ig"); roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
+        whose = Accounts.now("ig"); gate = false; roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
         ghost(); make(0, load: false); show(0); web.load(URLRequest(url: Accounts.start("ig") ?? Self.home)); remember()
     }
     /// 前回のホームの画面を先に出しておく。新しい投稿が届いたら入れ替わる
@@ -207,6 +207,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     #if DEBUG
     /// 自動の試験(Deck の demo)から見るところ
     var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, !crown.isHidden, $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
+    var debugAlone: Bool { guest == nil && tabs.dropFirst().allSatisfy { $0 == nil } }
     func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true], t) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugRefresh() { if let t = tabs[0] { refresh(t) } }
@@ -230,7 +231,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
 
     // MARK: メニューごとの画面
     private func make(_ i: Int, load: Bool = true) {   // i が 5 なら、重ねて開くための画面
-        let w = WKWebView(frame: view.bounds, configuration: made("ig")), t = Tab(w, i == 5 ? roots[4] : roots[i], self); if i == 5 { guest = t } else { tabs[i] = t }
+        let w = WKWebView(frame: view.bounds, configuration: made(whose)), t = Tab(w, i == 5 ? roots[4] : roots[i], self); if i == 5 { guest = t } else { tabs[i] = t }
         #if DEBUG
         w.isInspectable = true
         if args.contains("-desktop") { w.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15" }
@@ -430,7 +431,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", whose, name: "@" + me.trimmingCharacters(in: ["/"])) } }
         t.menu = d["bar"] as? Bool == true
         if t === current { if nav { known = true }; let hide = !(known && d["bar"] as? Bool == true && (t !== tabs[0] || t.ready || t.stale != nil || d["ready"] as? Bool == true)); if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
-        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; bar.isHidden = true }
+        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; gate = true; bar.isHidden = true }
+        if t === tabs[0], nav, gate { gate = false; if t.ready { prepare() } }   // ログインできたら、ほかの画面の用意を始める
         if t === tabs[0] { pill.show(!nav && index == 0 && (d["login"] as? Bool == true || t.web.url?.path.hasPrefix("/accounts/login") == true)) }
         if t === tabs[0] { let show = d["head"] as? Bool == true; if crown.isHidden == show { crown.isHidden = !show }; crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true }
         if let f = d["reels"] as? Bool { fit(t, full: f) }; defer { heads() }
@@ -458,16 +460,17 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     /// 足りない画面を、1つずつ間を空けて裏で開く。メモリが足りないと言われたあとは、よく使う2つだけにする
     private func prepare() {
-        guard !preparing else { return }; preparing = true
+        // ログインする前や、アカウントを替えたあとは開かない(前のアカウントで始めた続きが、新しい場所でショートを開き、同じ名前が2つ並んだ。試験 #46)
+        let mine = whose; guard known, preparing != mine else { return }; preparing = mine
         Task {
-            defer { preparing = false }
+            defer { if preparing == mine { preparing = nil } }
             for i in order() {
                 if i == 5 ? guest != nil : tabs[i] != nil { continue }
                 try? await Task.sleep(for: .seconds(1)); while rolling || hold { try? await Task.sleep(for: .milliseconds(400)) }   // 送っている最中に画面を作ると引っかかる
-                guard UIApplication.shared.applicationState == .active, !away else { return }
+                guard whose == mine, known, UIApplication.shared.applicationState == .active, !away else { return }
                 if i == 5 { if guest == nil, !roots[4].isEmpty { make(5) } } else if tabs[i] == nil, !roots[i].isEmpty { make(i) }
                 // 1つできあがってから、次を始める。まとめて開くと、いま見ている画面まで遅くなる
-                for _ in 0..<40 { guard let t = i == 5 ? guest : tabs[i], !t.ready, !away else { break }; try? await Task.sleep(for: .milliseconds(250)) }
+                for _ in 0..<40 { guard whose == mine, let t = i == 5 ? guest : tabs[i], !t.ready, !away else { break }; try? await Task.sleep(for: .milliseconds(250)) }
             }
         }
     }

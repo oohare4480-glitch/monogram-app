@@ -205,8 +205,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             func pill() -> Bool { i == 1 ? home.debugPill : sites[i]?.debugPill == true }
             if i != 1 { prepare(i); jump(i) }; await until(t + "が開く", 40) { here() }; await until(t + "の1つ目の名前が分かる", 10) { Accounts.one(s).signed }; await nap(3200)   // 前回の画面を取り終わるのを待つ
             let first = names(s); _ = await js("localStorage.who='a'"); check(t + "は1つだけ、戻るボタンは出ない", first.count == 1 && !pill(), "\(first)")
-            account(i, .add); if i == 1 { home.debugEcho() } else { sites[i]?.heard(["signed": true, "who": "@me_test"]) }   // 作り直す前の画面から、名前が遅れて届いたことにする
-            await until(t + "に追加: ログインの画面が出る", 40) { login() }; await until(t + "の戻るボタンが出る", 5) { pill() }; check(t + "の保存場所が分かれている", await js("localStorage.who") == "undefined"); let wide = await js("Math.min(...[...document.querySelectorAll('input')].map(e=>parseFloat(getComputedStyle(e).fontSize)))>=16"); if i == 1 { check(t + "の入力欄は、押しても画面が拡大されない大きさ", wide == "true", wide) }; await nap(1200)
+            account(i, .add); if i == 1 { home.debugEcho() } else { let late: [String: Any] = i == 0 ? ["signed": true] : ["signed": true, "who": "@me_test"]; sites[i]?.heard(late) }   // 作り直す前の画面から、名前が遅れて届いたことにする
+            await until(t + "に追加: ログインの画面が出る", 40) { login() }; await until(t + "の戻るボタンが出る", 5) { pill() }; check(t + "の保存場所が分かれている", await js("localStorage.who") == "undefined"); let wide = await js("Math.min(...[...document.querySelectorAll('input')].map(e=>parseFloat(getComputedStyle(e).fontSize)))>=16"); if i == 1 { check(t + "の入力欄は、押しても画面が拡大されない大きさ", wide == "true", wide) }; await nap(i == 1 ? 3000 : 1200); if i == 1 { check("ログインする前に、ほかの画面を裏で開かない", home.debugAlone) }
             account(i, .back); await until(t + "でログインをやめて戻る", 40) { here() }; check(t + "は元のまま", await js("localStorage.who") == "a" && names(s) == first, "\(names(s))"); await gone(t + "の作りかけの場所が消える")
             account(i, .add); await until(t + "にもう一度追加", 40) { login() }; await nap(300); _ = await js("(document.querySelector('#in').click(),1)"); await until(t + "にログインできた", 40) { here() }; await until(t + "の2つ目が覚えられる", 10) { Accounts.one(s).signed }; await nap(3200); let two = Accounts.now(s)
             check(t + "の名前が2つ、戻るボタンは消える", names(s).count == 2 && !pill(), "\(names(s))"); _ = await js("localStorage.who='b'")
@@ -323,7 +323,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var onAccount: ((Accounts.Pick) -> Void)?
     private lazy var pill = BackPill(side, in: view) { [weak self] in self?.onAccount?($0) }
     private var look: [NSKeyValueObservation] = [], dead = false, shown = true
-    init(_ k: Kind, _ h: Browser) { whose = Accounts.now(k == .youtube ? "yt" : "x"); kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(k == .youtube ? "yt" : "x")); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
+    init(_ k: Kind, _ h: Browser) { let id = Accounts.now(k == .youtube ? "yt" : "x"); whose = id; kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(id)); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = Browser.paper
@@ -357,7 +357,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
             kind == .x ? sift.centerXAnchor.constraint(equalTo: view.trailingAnchor, constant: -28) : sift.centerXAnchor.constraint(equalTo: view.leadingAnchor, constant: 28), find.centerXAnchor.constraint(equalTo: view.trailingAnchor, constant: -28), sift.widthAnchor.constraint(equalToConstant: 44), find.widthAnchor.constraint(equalToConstant: 44), sift.heightAnchor.constraint(equalToConstant: 44), find.heightAnchor.constraint(equalToConstant: 44), sift.centerYAnchor.constraint(equalTo: strip.centerYAnchor), find.centerYAnchor.constraint(equalTo: strip.centerYAnchor)])
         NSLayoutConstraint.activate([reels.topAnchor.constraint(equalTo: g.topAnchor), reels.bottomAnchor.constraint(equalTo: dock.topAnchor), reels.leadingAnchor.constraint(equalTo: view.leadingAnchor), reels.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
         reels.make = { [weak self] f in
-            let me = self!, w = WKWebView(frame: .zero, configuration: me.home.made(me.side)), t = Tab(w, "youtube", me.home)
+            let me = self!, w = WKWebView(frame: .zero, configuration: me.home.made(me.whose)), t = Tab(w, "youtube", me.home)
             #if DEBUG
             w.isInspectable = true
             #endif
@@ -486,7 +486,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private func hideReels() { guard reels.isOpen else { return }; reels.close(); dock.selected = lit; web.still(!shown); home.front = page; dress(); setNeedsStatusBarAppearanceUpdate() }
     private func prepareFilm() {
         guard kind == .youtube, film == nil else { return }
-        let w = WKWebView(frame: view.bounds, configuration: home.made(side)), t = Tab(w, "youtube", home), c = Cinema(w); film = t; cinema = c
+        let w = WKWebView(frame: view.bounds, configuration: home.made(whose)), t = Tab(w, "youtube", home), c = Cinema(w); film = t; cinema = c
         #if DEBUG
         w.isInspectable = true
         #endif
