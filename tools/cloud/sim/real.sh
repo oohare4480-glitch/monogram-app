@@ -1,0 +1,26 @@
+#!/bin/bash
+# iPhoneの模擬機で、本物のX(ログインなし)を開き、アプリが落ちないかを見る。GitHubの使い捨てのMacの中だけで動かす。
+# インスタへの通信は -noig で全部止める。いいね・投稿・ログインはしない。開いて、送って、切り替えるだけ
+set -uo pipefail
+[ -n "${GITHUB_ACTIONS:-}" ] || { echo "GitHubのMacの中だけで動かしてください"; exit 2; }
+cd "$(dirname "$0")/../../.."; W="$PWD/build/sim"; O="$W/out"; B=com.yoshihama.checkerapp; rm -rf "$W"; mkdir -p "$O/shots"
+printf '127.0.0.1 %s\n' "www.instagram.com instagram.com i.instagram.com" | sudo tee -a /etc/hosts >/dev/null   # 念のため、本物のインスタへの道をふさぐ
+python3 tools/build_ext.py
+U=$(xcrun simctl list devices available -j | python3 -c "
+import json,sys
+d=json.load(sys.stdin)['devices']; c=[(k.split('iOS-')[1].split('-'),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if v['name'].startswith('iPhone')]
+best=max([int(x) for x in a[0]] for a in c); c=[a for a in c if [int(x) for x in a[0]]==best]
+c.sort(key=lambda a:(not a[1].startswith('iPhone 17'),'Pro' in a[1],a[1])); print(c[0][1],best,file=sys.stderr); print(c[0][2])")
+( xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null ) & BOOT=$!
+xcodebuild -project Checker.xcodeproj -scheme Checker -configuration Debug -sdk iphonesimulator -destination "id=$U" -derivedDataPath "$W/dd" CODE_SIGNING_ALLOWED=NO build > "$O/build.log" 2>&1 || { grep -E "error:" "$O/build.log" | sort -u | head -40; exit 1; }
+wait $BOOT; xcrun simctl install "$U" "$W/dd/Build/Products/Debug-iphonesimulator/Checker.app" || exit 1
+BAD=0; N=0
+for A in "-noig -site 2" "-noig -lockdown -site 2"; do
+  N=$((N+1)); P=$(xcrun simctl launch --terminate-running-process "$U" $B $A | awk '{print $2}'); echo "$N 始め: $A (番号 $P)"
+  for k in $(seq 1 22); do sleep 2; xcrun simctl io "$U" screenshot --type=jpeg "$O/shots/$N-$(printf %02d $((k*2))).jpg" >/dev/null 2>&1
+    kill -0 "$P" 2>/dev/null || { echo "NG $((k*2))秒で落ちました: $A"; BAD=1; break; }; done
+  [ $BAD = 1 ] || echo "OK 44秒動いていた: $A"
+done | tee "$O/real.txt"
+xcrun simctl spawn "$U" log show --last 4m --style compact --predicate 'process == "Checker" AND messageType >= 16' 2>/dev/null | tail -150 > "$O/app-errors.txt"
+sleep 8; cp ~/Library/Logs/DiagnosticReports/*hecker* ~/Library/Logs/DiagnosticReports/*WebKit* "$O/" 2>/dev/null; ls ~/Library/Logs/DiagnosticReports 2>/dev/null
+sips -Z 700 "$O"/shots/*.jpg >/dev/null 2>&1; ! grep -q NG "$O/real.txt"
