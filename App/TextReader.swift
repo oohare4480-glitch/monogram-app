@@ -76,7 +76,11 @@ actor TextReader {
         // 使えない機種や、返事が無いときは、ふつうの文字認識で読む
         guard url.host?.hasSuffix("ytimg.com") == true else { return try await Task.detached(priority: .utility) { try autoreleasepool { try Self.recognize(data, 1280) } }.value }
         let big = await Live.read(data)
-        return (big ?? []) + (try await Task.detached(priority: .utility) { try (big == nil ? [1280, 320] : [320]).flatMap { n in try autoreleasepool { try Self.recognize(data, n) } } }.value)
+        // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る(「ぶっ殺す」など)。頼まれた小さい絵そのものを取って読む
+        var small = data
+        if let (d, r) = try? await session.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { small = d }
+        let little = small
+        return (big ?? []) + (try await Task.detached(priority: .utility) { try (big == nil ? Self.recognize(data, 1280) : []) + Self.recognize(little, 320) }.value)
     }
 
     fileprivate static func open(_ data: Data, _ most: Int) throws -> CGImage {
