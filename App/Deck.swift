@@ -616,14 +616,14 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
             let dark = p.hasPrefix("/shorts") || reels.isOpen; dock.overrideUserInterfaceStyle = dark ? .dark : light ? .light : .dark; dock.backgroundColor = dark ? .black : bar.backgroundColor; view.backgroundColor = dark ? .black : bar.backgroundColor
         }
         // 一覧を下げて待っているあいだは、画面の大きさを変えない(終わってから合わせる)
-        let y = m == "bar" || m == "veil" ? Strip.height - min(64, max(0, n)) : 0; if !pull.busy { if top.constant != y { top.constant = y }; pull.top = m == "none" ? 0 : Strip.height - y }
+        let y = m == "bar" || m == "veil" ? Strip.height - min(64, max(0, n)) : 0; if !pull.busy { if top.constant != y { top.constant = y }; pull.top = m == "none" ? 0 : Strip.height - y; if kind == .x, !pull.rising { let t = CGFloat(truncating: state["hat"] as? NSNumber ?? 0) - n; pull.hat = m == "bar" && t > 20 && t < 90 ? t : 0 } }
     }
     private var light = false { didSet { if light != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
     private func tint() {
         guard web.url != nil, stale == nil, ghost == nil, let c = web.themeColor ?? web.underPageBackgroundColor else { return }; shade(c)
     }
     private func shade(_ c: UIColor) {
-        view.backgroundColor = c; bar.backgroundColor = c; defer { dress() }; defer { for v in [strip, sift, find, face, aback] { v.overrideUserInterfaceStyle = light ? .light : .dark } }; var w: CGFloat = 0, a: CGFloat = 0; light = c.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a) && w > 0.55
+        view.backgroundColor = c; bar.backgroundColor = c; pull.paper = c; defer { dress() }; defer { for v in [strip, sift, find, face, aback] { v.overrideUserInterfaceStyle = light ? .light : .dark } }; var w: CGFloat = 0, a: CGFloat = 0; light = c.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a) && w > 0.55
     }
     override var preferredStatusBarStyle: UIStatusBarStyle { watching ? .lightContent : reels.isOpen ? .lightContent : web.alpha == 0 && ghost == nil ? .default : light ? .darkContent : .lightContent }
     private func settled() { let s = stale; stale = nil; turning = false; whole = false; if s != nil || pull.busy { pull.finish(s) { [weak self] in self?.dress(); self?.tint() } } }   // 読み直しの待ちを片付ける

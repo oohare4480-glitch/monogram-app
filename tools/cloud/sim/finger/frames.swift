@@ -9,37 +9,48 @@ import CoreText
 import ImageIO
 import UniformTypeIdentifiers
 // 1コマは、画面の上のほう(引いて動くところ)と、いちばん下(動いてはいけないメニュー)だけを、大きめに切り取る
-let a = CommandLine.arguments, W = 302, H = 656, upper = 290, lower = 76, sync = Double(a[3])!
-struct Want { let name: String, from, len, step, still: Double, top: Int; var shots: [(Double, CGImage)] = [], rows: [(Double, [Float])] = [], base: [Float] = [] }
-let pt = 402.0 / Double(W)   // 1画素が何ptか
-var wants = a.dropFirst(4).map { s -> Want in let p = s.split(separator: "|").map(String.init); return Want(name: p[0], from: Double(p[1])!, len: Double(p[2])!, step: Double(p[3])!, still: p.count > 4 ? Double(p[4])! : 0, top: Int((p.count > 5 ? Double(p[5])! : 115) / pt)) }
+let a = CommandLine.arguments, sync = Double(a[3])!
+var W = 432, H = 940   // 録画を読む大きさ。GitHubのMacでは、大きさによっては2コマ目から読めないことがある(試験 #66の302×656)。読めなければ、下で小さくして読み直す
+var pt: Double { 402.0 / Double(W) }   // 1画素が何ptか
+let dw = 302, upper = 290, lower = 76, g = 4, tall = upper + g + lower   // 写真に並べるときの、1コマの幅・上の部分・下の部分・すき間・高さ
+struct Want { let name: String, from, len, step, still, top: Double; var shots: [(Double, CGImage)] = [], rows: [(Double, [Float])] = [], base: [Float] = [] }
+let asked = a.dropFirst(4).map { s -> Want in let p = s.split(separator: "|").map(String.init); return Want(name: p[0], from: Double(p[1])!, len: Double(p[2])!, step: Double(p[3])!, still: p.count > 4 ? Double(p[4])! : 0, top: p.count > 5 ? Double(p[5])! : 115) }
+var wants = asked
 /// 横1行ごとの明るさ。左の端から75%まで(右上は動く印があることがあるので見ない)
 func rows(_ b: CVPixelBuffer) -> [Float] {
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
     let q = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self), r = CVPixelBufferGetBytesPerRow(b), n = W * 3 / 4
     return (0..<H).map { y in var s = 0; let o = y * r; for x in stride(from: 6, to: n, by: 2) { s += Int(q[o + x * 4 + 1]) }; return Float(s) / Float((n - 6) / 2) }
 }
-/// base とくらべて、top より下が何画素下がっているか。いちばん合う所を探し、両どなりの合い方から、1画素より細かく出す
-func drop(_ now: [Float], _ base: [Float], _ top: Int) -> (Double, Float) {
-    let end = H - 100; func gap(_ d: Int) -> Float { var s: Float = 0, k = 0; for y in top..<(end - max(0, d)) where y + d >= top { s += abs(now[y + d] - base[y]); k += 1 }; return s / Float(max(1, k)) }
-    var best = 0, low = Float.infinity, all: [Int: Float] = [:]; for d in -30...200 { let g = gap(d); all[d] = g; if g < low { low = g; best = d } }
+/// base とくらべて、top(pt)より下が何pt下がっているか。いちばん合う所を探し、両どなりの合い方から、1画素より細かく出す
+func drop(_ now: [Float], _ base: [Float], _ from: Double) -> (Double, Float) {
+    let top = Int(from / pt) + 1, end = H - Int(130 / pt); func gap(_ d: Int) -> Float { var s: Float = 0, k = 0; for y in top..<(end - max(0, d)) where y + d >= top { s += abs(now[y + d] - base[y]); k += 1 }; return s / Float(max(1, k)) }
+    var best = 0, low = Float.infinity, all: [Int: Float] = [:]; for d in Int(-40 / pt)...Int(260 / pt) { let g = gap(d); all[d] = g; if g < low { low = g; best = d } }
     let l = all[best - 1] ?? low, r = all[best + 1] ?? low, w = l + r - 2 * low; return ((Double(best) + (w > 0.001 ? Double((l - r) / (2 * w)) : 0)) * pt, low)
 }
 let asset = AVURLAsset(url: URL(fileURLWithPath: a[1])); let gate = DispatchSemaphore(value: 0); var track: AVAssetTrack?
 Task { track = try? await asset.loadTracks(withMediaType: .video).first; gate.signal() }; gate.wait(); guard let track else { print("録画を読めません"); exit(1) }
-let reader = try AVAssetReader(asset: asset), out = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
-out.alwaysCopiesSampleData = false; reader.add(out); reader.startReading()
 let rgb = CGColorSpaceCreateDeviceRGB(), info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
 var zero: Double?, count = 0, last: (Double, CGImage)?, prior: (Double, [Float])?
+/// 1コマのうち、上の部分と下の部分だけを、並べる大きさの1枚にする(全部のコマを大きいまま持つと、メモリが足りなくなる)
 func image(_ b: CVPixelBuffer) -> CGImage? {
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
-    return CGContext(data: CVPixelBufferGetBaseAddress(b), width: W, height: H, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: rgb, bitmapInfo: info)?.makeImage()
+    guard let all = CGContext(data: CVPixelBufferGetBaseAddress(b), width: W, height: H, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: rgb, bitmapInfo: info)?.makeImage() else { return nil }
+    guard let c = CGContext(data: nil, width: dw, height: tall, bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: info) else { return nil }
+    let w = Double(W), h = Double(H), k = w / Double(dw), up = Double(upper) * k, lo = Double(lower) * k; c.setFillColor(CGColor(gray: 0.15, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: dw, height: tall))
+    if let u = all.cropping(to: CGRect(x: 0, y: 0, width: w, height: up)) { c.draw(u, in: CGRect(x: 0, y: lower + g, width: dw, height: upper)) }
+    if let d = all.cropping(to: CGRect(x: 0, y: h - lo, width: w, height: lo)) { c.draw(d, in: CGRect(x: 0, y: 0, width: dw, height: lower)) }
+    return c.makeImage()
 }
 func pink(_ b: CVPixelBuffer) -> Bool {
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
     let q = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self), r = CVPixelBufferGetBytesPerRow(b)
     return [(0.5, 0.3), (0.3, 0.5), (0.7, 0.7)].allSatisfy { x, y in let o = Int(Double(H) * y) * r + Int(Double(W) * x) * 4; return q[o] > 200 && q[o + 1] < 70 && q[o + 2] > 200 }
 }
+/// 録画を頭から読む。読み切れたら true
+func scan(_ track: AVAssetTrack) -> Bool {
+guard let reader = try? AVAssetReader(asset: asset) else { return false }; let out = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
+out.alwaysCopiesSampleData = false; reader.add(out); reader.startReading(); wants = asked; zero = nil; count = 0; last = nil; prior = nil
 while let s = out.copyNextSampleBuffer() {
     guard let b = CMSampleBufferGetImageBuffer(s) else { continue }; let t = CMSampleBufferGetPresentationTimeStamp(s).seconds; count += 1
     if zero == nil { if pink(b) { zero = t; print(String(format: "合図は録画の%.2f秒", t)) } else { continue } }
@@ -59,17 +70,19 @@ while let s = out.copyNextSampleBuffer() {
     }
     if wants.contains(where: { now < $0.from && now > $0.from - 3 }), let i = image(b) { last = (now, i) } else { last = nil }
 }
-print("コマ \(count)"); if zero == nil { print("合図が見つかりません"); exit(1) }
+print("\(W)×\(H) コマ \(count) \(reader.status == .completed ? "読み切れた" : "途中で止まった \(reader.error?.localizedDescription ?? "")")"); return reader.status == .completed && count > 100
+}
+for (w, h) in [(432, 940), (216, 470), (402, 874)] { W = w; H = h; if scan(track) { break } }
+if zero == nil { print("合図が見つかりません"); exit(1) }
 for i in wants.indices where wants[i].still > 0 {
     if wants[i].base.isEmpty { wants[i].base = prior?.1 ?? [] }; guard !wants[i].base.isEmpty else { print("比べる絵なし", wants[i].name); continue }; let b = wants[i].base
-    for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top); var s: Float = 0; for y in (H - 56)..<(H - 22) { s += abs(r[y] - b[y]) }; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f", wants[i].name, t, d, g, s / 34)) }
+    for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top), foot = Int(Double(H) - 74 / pt)..<Int(Double(H) - 30 / pt); var s: Float = 0; for y in foot { s += abs(r[y] - b[y]) }; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f", wants[i].name, t, d, g, s / Float(foot.count))) }
 }
 for w in wants {
-    guard !w.shots.isEmpty else { print("コマなし", w.name); continue }; let n = min(w.shots.count, 60), cols = min(10, n), rows = (n + cols - 1) / cols, g = 4, top = 18, tall = upper + g + lower
-    let c = CGContext(data: nil, width: cols * (W + g), height: rows * (tall + top + g), bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: info)!; c.setFillColor(CGColor(gray: 0.15, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
+    guard !w.shots.isEmpty else { print("コマなし", w.name); continue }; let n = min(w.shots.count, 60), cols = min(10, n), rows = (n + cols - 1) / cols, top = 18
+    let c = CGContext(data: nil, width: cols * (dw + g), height: rows * (tall + top + g), bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: info)!; c.setFillColor(CGColor(gray: 0.15, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
     for (i, s) in w.shots.prefix(n).enumerated() {
-        let x = i % cols * (W + g), y = c.height - (i / cols + 1) * (tall + top + g)
-        if let u = s.1.cropping(to: CGRect(x: 0, y: 0, width: W, height: upper)), let d = s.1.cropping(to: CGRect(x: 0, y: H - lower, width: W, height: lower)) { c.draw(u, in: CGRect(x: x, y: y + lower + g, width: W, height: upper)); c.draw(d, in: CGRect(x: x, y: y, width: W, height: lower)) }
+        let x = i % cols * (dw + g), y = c.height - (i / cols + 1) * (tall + top + g); c.draw(s.1, in: CGRect(x: x, y: y, width: dw, height: tall))
         let f = CTFontCreateWithName("Menlo" as CFString, 14, nil), l = CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, String(format: "%.0fms", (s.0 - w.from) * 1000) as CFString, [kCTFontAttributeName: f, kCTForegroundColorAttributeName: CGColor(gray: 1, alpha: 1)] as CFDictionary)!)
         c.textPosition = CGPoint(x: x + 4, y: y + tall + 4); CTLineDraw(l, c)
     }

@@ -149,6 +149,11 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   const house = () => D.querySelector('[data-testid="AppTabBar_Home_Link"]') || [...D.querySelectorAll('a[href="/home"]')].find((a) => !a.closest("article") && a.getBoundingClientRect().top > innerHeight / 2);
   // Xの下のメニューの上の端。読み直すときに一覧だけを下げ、メニューは動かないように見せるために使う。一度だけ測る
   let base2 = 0; const low = () => { if (!base2) { const a = house(), r = a && seen(a.closest('[data-testid="BottomBar"], nav') || a); if (r && r.top > innerHeight * 0.7) base2 = Math.round(r.top); } return base2; };
+  // 「おすすめ・フォロー中」の段の下の端。引いて読み直すとき、本物のアプリと同じように、この段は動かさない。一番上にいるときに一度だけ測る(送っているあいだは引っ込んでいる)
+  let brim = 0; const hem = () => {
+    if (brim || scrollY > 3 || !tall) return brim; const l = [...D.querySelectorAll('[role="tablist"]')].find((e) => !e.closest("article, #layers")), r = seen(l); if (!r || r.top < tall - 8 || r.bottom > tall + 88 || r.height < 30) return 0;
+    let b = r.bottom; for (let p = l.parentElement; p && p !== D.body; p = p.parentElement) { const q = p.getBoundingClientRect().bottom; if (q > r.bottom + 4) break; b = Math.max(b, q); } return brim = Math.round(b);
+  };
   const crest = () => {
     if (me?.isConnected) return true; const e = mine(); if (!e) return !!tall;
     let row = e; for (let p = e.parentElement; p; p = p.parentElement) { const h = p.getBoundingClientRect().height; if (h > 70 || h < row.getBoundingClientRect().height) break; row = p; }
@@ -178,7 +183,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready, ...own() };
     }
     // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
-    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", top: low(), ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
+    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", top: low(), hat: hem(), ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/(flow|jf))/.test(p) ? "bar" : "none", n: 0, ready };
   };
   const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => { told = ""; }); } };

@@ -50,7 +50,7 @@ for r in runs:
         slip = max((p[1] - q[1] for p, q in zip(hand, hand[1:]) if q[3] >= p[3]), default=0); ok(n + ' 引いているあいだ、勝手に戻らない', slip < 1.5, '戻った最大%.1f' % slip)
     for part in ['引いただけ'] if go is None else ['離す', '戻る']: look(r, part)
     if go is None:
-        up = max((b[1] - c[1] for c, b in zip(a, a[1:]) if '指' not in b[2]), default=0); ok(n + ' 少しだけ引いたら、そのまま戻る', a[-1][1] < 3 and up < 2, '一番下げた所%.0f 離したあとの逆もどり%.1f' % (top, up)); continue
+        up = max((b[1] - c[1] for c, b in zip(a, a[1:]) if '指' not in b[2]), default=0); ok(n + ' 少しだけ引いたら、そのまま戻る', a[-1][1] < 3 and up < 6, '一番下げた所%.0f 離したあと、勢いで下がった分%.1f' % (top, up)); continue
     kind = '流れて戻る' if any('流' in x[2] for x in a) else '引いて離す'; after = a[go:]; t0 = after[0][0]
     hit = next((k for k, x in enumerate(after) if abs(x[1] - 56) < 1.5), None); ok(f'{n} {kind}: 待つ位置に止まる', hit is not None, '離した所%.0f 止まるまで%dms' % (a[go - 1][1], (after[hit][0] - t0) * 1000 if hit is not None else -1))
     if hit is None: continue

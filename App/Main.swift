@@ -227,7 +227,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// 自動の試験(Deck の demo)から見るところ
     var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, !crown.isHidden, $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
     var debugPages: [(String, WKWebView)] { all.map { ("ig" + ($0 === guest ? "(重ねる)" : "") + ($0.web.url?.path ?? "-"), $0.web) } + beside.map { ($0.root + ($0.web.url?.path ?? "-"), $0.web) } }
-    var debugAlone: Bool { guest == nil && tabs.dropFirst().allSatisfy { $0 == nil } }
+    /// 使っていない用意が残っていないか(この10分に見ていたメニューは、休ませて残す)
+    var debugAlone: Bool { guest == nil && tabs.dropFirst().allSatisfy { t in t.map { $0.web.napping && CACurrentMediaTime() - $0.seen < 600 } ?? true } }
     func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true], t) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugShow(_ i: Int) { show(i) }
@@ -302,6 +303,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func go(_ t: Tab) { if let u = URL(string: t.root, relativeTo: Self.home) { t.web.load(URLRequest(url: u)) } }
     private func show(_ i: Int) {
         let old = current; if tabs[i] == nil { make(i) }
+        if tabs[i]?.web.napping == true { bar.select(i); CATransaction.flush() }   // 休んでいるページを起こすのに0.1〜0.2秒かかるので、押した印だけ先に変えて見せる
         index = i; old?.seen = CACurrentMediaTime(); current?.seen = CACurrentMediaTime(); current?.web.wake()
         if let t = current, t.dead { t.dead = false; t.spin.startAnimating(); t.web.reload() }
         for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
