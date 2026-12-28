@@ -423,6 +423,12 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         }
         await roll(x.debugWeb, 60, 60, eye); await nap(300); await beat("Xの読み直し") { await flow("X", x.debugWeb, { x.debugHome() }, { x.debugTrace }); await nap(250); await until("Xの読み直しが終わる", 12) { x.debugState.rest } }
         check("Xは中身だけ新しくなる", await js(x.debugWeb, "document.body.innerText.includes('新しい投稿')") == "true" && x.debugWeb.scrollView.transform == .identity); await nap(500)
+        // 電波が悪くて、新しいページが届かないとき(サーバーが、ページだけ返さなくなる): しばらくであきらめて、今の一覧に戻る
+        func giveUp(_ n: String, _ w: WKWebView, _ least: Double, _ p: Pull?, _ go: () -> Void, _ rest: () -> Bool) async {
+            _ = await js(w, "fetch('/hang?60')"); await nap(500); let t = clock(); go(); await nap(500); let on = !rest(); await until(n + "の届かない読み直しをあきらめる", 30, rest); let took = clock() - t; await nap(400)
+            check(n + "は、あきらめたあとも前の一覧がそのまま使える", on && took > least && p?.may?() == true && p?.debugClean == true, "\(Int(took))秒"); await seen(n, w, "article"); _ = await js(w, "fetch('/hang?0')"); await nap(500)
+        }
+        await giveUp("X", x.debugWeb, 11, x.debugPuller, { x.debugHard() }, { x.debugState.rest })
         _ = await js(x.debugWeb, "dispatchEvent(new Event('nf-me'))"); await nap(1200); check("Xのメニューが開いたら段が引っ込む", !x.debugState.bar && x.debugState.top == y0); _ = await js(x.debugWeb, "(layers.innerHTML='',1)"); await nap(600); check("閉じたら戻る", x.debugState.bar && x.debugState.top == y0)
 
         // 絵を読む・自分の絵を取る・メモリが足りなくなる、を続けて起こしても落ちないか(本物のXは絵が多く、iPhoneではここが苦しい)
@@ -439,6 +445,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
         for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
         await roll(ig, 60, 50, see); await nap(300); say("SAMPLE"); await nap(2500); let eye2 = Blink({ self.home.debugHome?.crown == true && self.home.debugBar }); await beat("インスタの読み直し") { await flow("インスタ", ig, { home.debugTap() }, { home.debugTrace }); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; do { let k = eye2.stop(); check("読み直すあいだも、ロゴの段と下のメニューが消えない", k == 0, "消えた\(k)回") }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
+        await giveUp("インスタ", ig, 9, home.debugPuller, { home.debugTap() }, { home.debugHome?.resting == true }); check("あきらめても、ロゴの段と下のメニューが出ている", home.debugHome?.crown == true && home.debugBar)
 
         // メニューの切り替え: 隠れたホームは休み、戻すと、元の場所(下のメニューの後ろ)で起きる
         home.debugShow(3); await until("インスタの別のメニューが開く", 40) { home.debugTab(3)?.ready == true }; await nap(600); home.debugDoze(); check("隠れたホームのページは休んでいる", ig.napping && ig.window == nil); await nap(1500)
@@ -660,7 +667,9 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     }
     var rolling: Bool { turning || stale != nil || pull.moving }
     private func hard() {
-        page.past = []; if stale == nil { stale = pull.freeze() }; whole = true; fresh = true; web.reload()
+        page.past = []; if stale == nil { stale = pull.freeze() }; whole = true; fresh = true; web.reload(); let n = turnNo
+        // 電波が悪くて、12秒たっても新しいページが届き始めなければ、あきらめて今の一覧に戻す(前のページはまだ残っていて、そのまま使える。放っておくと、最長60秒、写しのまま固まって見えた。試験 #157)
+        Task { try? await Task.sleep(for: .seconds(12)); guard n == turnNo, fresh, turning else { return }; noted("届かない"); fresh = false; web.stopLoading(); settled() }
     }
     private func noted(_ s: String) { Trail.shared.note(String(format: "%@の読み直し %@ %.1f秒", side, s, CACurrentMediaTime() - turnAt)) }
     /// 上の段の真ん中を押したら一番上へ。もう上にいれば読み直す
@@ -847,6 +856,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func debugShorts() { tapped(1) }
     var debugState: (top: CGFloat, bar: Bool, rest: Bool) { (top.constant, !bar.isHidden, !turning && !pull.busy && stale == nil) }
     func debugAgain() { again() }
+    func debugHard() { guard !turning else { return }; turning = true; turnNo += 1; turnAt = CACurrentMediaTime(); pull.start(); hard() }
     func debugTop() { tapped(0) }
     var debugPill: Bool { !pill.isHidden }
     var debugGhost: Bool { ghost != nil }

@@ -63,6 +63,7 @@ setInterval(()=>fetch('/tick?t='+v.currentTime.toFixed(1)+'&paused='+v.paused+'&
 TUBE = HEAD + '<body style="margin:0;background:#fff"><script>window.ytcfg={get:(k)=>k==="LOGGED_IN"};const P=%s;document.write(P[+(location.pathname==="/watch"||location.hash==="#nfplayer")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
 # ログインの画面。押すと2つ目のアカウント(me_two)になる
 LOGIN = HEAD + '''<body style="margin:0;font:15px system-ui;background:#fff"><form style="padding:90px 30px"><h2>ログイン(試験)</h2><input name="username" placeholder="ユーザーネーム" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><input %s name="pw" placeholder="パスワード" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><button type="button" id="in">ログイン</button><p>これは試験のためのにせの画面です。本物のサイトではありません。</p></form><script>document.getElementById('in').onclick=()=>{document.cookie='acc=two;path=/;max-age=99999';location.href='%s'}</script></html>'''
+HANG = [0]
 class S(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -75,6 +76,7 @@ class S(http.server.BaseHTTPRequestHandler):
         if host in ('i.ytimg.com', 'pbs.twimg.com'):
             k = 'me' if 'profile_images' in u.path else 'bad' if '/BAD' in u.path or '/vi/aaaaaaaaa11/' in u.path else 'tate' if '/vi/aaaaaaaaa13/' in u.path else 'good'; return self.out(IMG[k], 'image/jpeg')
         if u.path == '/tick': return self.out(b'', 'text/plain')
+        if u.path == '/hang': HANG[0] = time.time() + float(u.query or 0); return self.out(b'', 'text/plain')
         if u.path == '/clip.mp4':
             r = self.headers.get('Range', ''); n = len(MOVIE)
             if not r.startswith('bytes='): return self.out(MOVIE, 'video/mp4', more={'Accept-Ranges': 'bytes'})
@@ -82,6 +84,7 @@ class S(http.server.BaseHTTPRequestHandler):
             return self.out(MOVIE[a:b + 1], 'video/mp4', 206, {'Accept-Ranges': 'bytes', 'Content-Range': f'bytes {a}-{b}/{n}'})
         if u.path == '/graphql/query': time.sleep(0.5); return self.out(json.dumps({'data': {'xdt_api__v1__feed__timeline__connection': {'edges': []}}, 'pad': 'x' * 600}).encode(), 'application/json')
         if 'HomeTimeline' in u.path or '/browse' in u.path: time.sleep(0.6); return self.out(b'{}', 'application/json')
+        while time.time() < HANG[0]: time.sleep(0.2)   # 電波が悪くて、ページだけが届かないときのまね(/hang?秒数 で始まり、/hang?0 で終わる)
         time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else TUBE
         # アカウントの切り替えの試験: ログインの画面と、名前の違うホーム
         two = 'acc=two' in self.headers.get('Cookie', ''); to = 'https://m.youtube.com/' if 'google' in host else '/home' if page is X else '/'

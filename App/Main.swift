@@ -14,7 +14,7 @@ import WebKit
 final class Tab: NSObject, WKWebExtensionTab {
     let web: WKWebView, root: String, spin = Plate(); var seen = -Double.infinity   // seen: 最後に見ていた時刻
     unowned let owner: Browser
-    var watch: NSKeyValueObservation?, ready = false, turning = false, pull: Pull?, stale: UIView?, top: NSLayoutConstraint?, full = false, dead = false
+    var watch: NSKeyValueObservation?, ready = false, turning = false, was = false, pull: Pull?, stale: UIView?, top: NSLayoutConstraint?, full = false, dead = false
     var past: [(path: String, shot: UIView)] = [] { didSet { swipe() } }   // 開いてきた道の写し(引いて戻るとき、後ろに見せる)
     var free = true { didSet { swipe() } }   // iPhone標準の「引いて戻る」を使ってよいか
     private func swipe() { let on = free && past.isEmpty; if web.allowsBackForwardNavigationGestures != on { web.allowsBackForwardNavigationGestures = on } }
@@ -465,7 +465,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             if !pulled { t.pull?.start() }   // 流れて戻ったときは、もう下がっているので何もしない
             guard t.stale === mark else { return }
             var box = mark; if let p = t.pull { box = p.freeze() ?? mark } else if let v = t.web.snapshotView(afterScreenUpdates: false) { t.web.addSubview(v); box = v }
-            t.stale = box; t.ready = false; t.turning = true; let since = CACurrentMediaTime()
+            t.stale = box; t.was = t.ready; t.ready = false; t.turning = true; let since = CACurrentMediaTime()
             // ホームは、まず中身だけを新しくしてみる(ページごと読み直すより、ずっと軽い)。この版で2回続けて届かなければ、次からは試さない
             let v = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "", k = "soft-ig", lost = UserDefaults.standard.string(forKey: k)?.split(separator: " ").map(String.init) ?? [], miss = lost.first == v ? Int(lost.last ?? "") ?? 0 : 0
             if t === tabs[0], t.web.url?.path == "/", miss < 2 {
@@ -474,9 +474,12 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
                 UserDefaults.standard.set(ok ? nil : "\(v) \(miss + 1)", forKey: k); guard t.stale === box else { return }; if ok { t.turning = false; t.ready = true; uncover(t); return }
             }
             if t.root == "/reels/" { go(t) } else { t.web.reload() }
-            try? await Task.sleep(for: .seconds(10)); if t.stale === box { uncover(t) }
+            // 電波が悪くて、10秒たっても新しいページが届き始めなければ、あきらめて今の一覧に戻す(前のページはまだ残っていて、そのまま使える)
+            try? await Task.sleep(for: .seconds(10)); guard t.stale === box else { return }; if t.turning { remain(t); t.web.stopLoading() }; uncover(t)
         }
     }
+    /// 読み直しをあきらめ、前のページのまま続ける
+    private func remain(_ t: Tab) { t.turning = false; t.ready = t.was }
     private func uncover(_ t: Tab) {
         t.spin.stopAnimating(); t.spin.plain = true
         guard let b = t.stale else { return }; t.stale = nil; crest(t)
@@ -581,7 +584,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { if let t = all.first(where: { $0.web === w }), t.stale != nil { uncover(t) } }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         let e = e as NSError; if e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" { return }
-        if let t = all.first(where: { $0.web === w }) { t.turning = false; uncover(t); if t !== current { return } }
+        if let t = all.first(where: { $0.web === w }) { if t.turning { remain(t) }; uncover(t); if t !== current { return } }
         let a = UIAlertController(title: "開けませんでした", message: e.localizedDescription, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "もう一度", style: .default) { _ in w.load(URLRequest(url: w.url ?? Self.home)) }); present(a, animated: true)
     }
