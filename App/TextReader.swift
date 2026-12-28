@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import Vision
+import VisionKit
 
 /// 画像の文字を iPhone の中だけで読む。同時に3枚まで(多いとスクロールが引っかかるため)。画像も文字も保存しない。
 actor TextReader {
@@ -65,15 +66,42 @@ actor TextReader {
             guard let got else { throw Failure("画像を取れません") }; data = got
         } else { throw Failure("読めない場所の画像です") }
         // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。両方読んで、合わせる
-        let sizes = url.host?.hasSuffix("ytimg.com") == true ? [1280, 320] : [1280]
-        return try await Task.detached(priority: .utility) { try sizes.flatMap { n in try autoreleasepool { try Self.recognize(data, n) } } }.value
+        // 大きい絵は、写真の中の文字を選べる機能(テキスト認識表示)と同じ読み方で読む。ふつうの文字認識は、縦書きの「明日殺す」などを1文字も読めないため。
+        // 使えない機種や、返事が無いときは、ふつうの文字認識で読む
+        guard url.host?.hasSuffix("ytimg.com") == true else { return try await Task.detached(priority: .utility) { try autoreleasepool { try Self.recognize(data, 1280) } }.value }
+        let big = await Live.read(data)
+        return (big ?? []) + (try await Task.detached(priority: .utility) { try (big == nil ? [1280, 320] : [320]).flatMap { n in try autoreleasepool { try Self.recognize(data, n) } } }.value)
     }
 
-    private static func recognize(_ data: Data, _ most: Int) throws -> [[String: Any]] {
+    fileprivate static func open(_ data: Data, _ most: Int) throws -> CGImage {
         let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most]
         guard let s = CGImageSourceCreateWithData(data as CFData, nil), let img = CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary) else { throw Failure("画像を開けません") }
+        return img
+    }
+    private static func recognize(_ data: Data, _ most: Int) throws -> [[String: Any]] {
+        let img = try open(data, most)
         let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
         try VNImageRequestHandler(cgImage: img).perform([q])
         return (q.results ?? []).compactMap { l in l.topCandidates(1).first.map { ["text": $0.string, "confidence": Double($0.confidence)] } }
+    }
+}
+
+/// 写真の中の文字を選べる機能(テキスト認識表示)で読む。縦書きも読める。読むのは iPhone の中だけ
+@MainActor enum Live {
+    private static let analyzer = ImageAnalyzer()
+    static var works: Bool { ImageAnalyzer.isSupported }
+    /// 読めた行。使えないとき、8秒たっても返事が無いときは nil
+    static func read(_ data: Data) async -> [[String: Any]]? {
+        guard works, let img = try? await Task.detached(priority: .utility, operation: { try TextReader.open(data, 1280) }).value else { return nil }
+        var c = ImageAnalyzer.Configuration([.text]); c.locales = ["ja-JP", "en-US"]
+        return await withCheckedContinuation { k in
+            var open = true
+            func end(_ r: [[String: Any]]?) { if open { open = false; k.resume(returning: r) } }
+            let t = Task { @MainActor in
+                let r = try? await analyzer.analyze(img, orientation: .up, configuration: c)
+                end(r.map { $0.transcript.split(separator: "\n").map { ["text": String($0), "confidence": 0.5] } })
+            }
+            Task { @MainActor in try? await Task.sleep(for: .seconds(8)); if open { t.cancel(); end(nil) } }
+        }
     }
 }

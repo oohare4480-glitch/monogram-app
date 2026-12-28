@@ -193,7 +193,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
 
         await swipe(0); await until("めくり終わる", 5) { clean() }; await until("YouTubeのホームが出る", 30) { sites[0]?.debugWeb.alpha == 1 }; guard let y = sites[0] else { say("END"); return }; await paint("YouTube", y.debugWeb); await nap(1000)
         for _ in 0..<60 { if await js(y.debugWeb, "document.querySelectorAll('.nf-ocr-wait').length") == "0" { break }; await nap(500) }
-        let left = await js(y.debugWeb, "[...document.querySelectorAll('ytm-rich-item-renderer')].slice(0,6).map(e=>e.getBoundingClientRect().height>4?1:0).join('')"); check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == "101011", left)
+        let left = await js(y.debugWeb, "[...document.querySelectorAll('ytm-rich-item-renderer')].slice(0,6).map(e=>e.getBoundingClientRect().height>4?1:0).join('')"); note("--- テキスト認識表示(縦書き用)が使える=\(Live.works)")
+        check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == (Live.works ? "101011" : "101111"), left)
          await seen("YouTube", y.debugWeb, "ytm-rich-item-renderer")
         await beat("YouTubeの読み直し") { y.debugAgain(); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
         y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 60) { y.sounding }; await nap(2500)
