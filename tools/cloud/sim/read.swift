@@ -22,23 +22,16 @@ static func read(_ d: Data) -> [String: Any] {
     return ["w": img.width, "h": img.height, "ms": ms, "lines": lines, "rects": rects]
 }
 static func main() async {
-    let out = Store(), all = ids
-    DispatchQueue.concurrentPerform(iterations: all.count) { i in autoreleasepool {
-        var o: [String: Any] = [:]; let id = all[i]
-        if let d = get(id, "mqdefault") { o["mq"] = read(d) }
-        if let d = get(id, "hq720") ?? get(id, "hqdefault") { o["hq"] = read(d) }
-        out.put(id, o)
-    } }
-    // アプリの読み取り(App/TextReader.swift)を、拡張機能から頼まれるのと同じ形で通す
-    await withTaskGroup(of: Void.self) { g in for id in all { g.addTask {
+    // 1枚ずつ順に読む(まとめて読ませると、文字認識が互いを待って止まることがあった)。途中で止まっても、そこまでの結果が残る
+    var out: [String: Any] = [:]; let t0 = Date()
+    for id in ids {
+        var o: [String: Any] = [:]
+        autoreleasepool { if let d = get(id, "mqdefault") { o["mq"] = read(d) }; if let d = get(id, "hq720") ?? get(id, "hqdefault") { o["hq"] = read(d) } }
+        // アプリの読み取り(App/TextReader.swift)を、拡張機能から頼まれるのと同じ形で通す
         let t = Date(), r = (try? await TextReader.shared.read(URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")!)) ?? [["text": "(読めず)", "confidence": 0.0]]
-        out.add(id, "app", ["lines": r, "ms": Int(Date().timeIntervalSince(t) * 1000)])
-    } } }
-    try! JSONSerialization.data(withJSONObject: out.all, options: [.sortedKeys]).write(to: URL(fileURLWithPath: CommandLine.arguments[2])); print("読んだ絵 \(out.all.count)本")
+        o["app"] = ["lines": r, "ms": Int(Date().timeIntervalSince(t) * 1000)]; out[id] = o
+        try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]).write(to: URL(fileURLWithPath: CommandLine.arguments[2])); print("\(out.count)/\(ids.count) \(Int(Date().timeIntervalSince(t0)))秒"); fflush(stdout)
+        if Date().timeIntervalSince(t0) > 420 { print("時間切れ"); break }
+    }
 }
-}
-final class Store: @unchecked Sendable {
-    private let lock = NSLock(); private(set) var all: [String: [String: Any]] = [:]
-    func put(_ k: String, _ v: [String: Any]) { lock.lock(); all[k] = v; lock.unlock() }
-    func add(_ k: String, _ n: String, _ v: Any) { lock.lock(); all[k, default: [:]][n] = v; lock.unlock() }
 }
