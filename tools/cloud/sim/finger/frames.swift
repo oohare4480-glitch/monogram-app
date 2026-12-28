@@ -1,7 +1,7 @@
 // 録画から、見たいところを1コマずつ取り出し、時刻を付けて1枚に並べる。一覧が何pt下がって見えているかも、絵そのものから測る
 // (アプリの申告した数字だけでは、頼んだとおりに描かれたか分からない。#63では、数字は合格なのに、一覧が元の位置へ戻されていた)。
 // 使い方: swiftc -O frames.swift -o frames; frames 録画.mp4 出す場所 合図の時刻 "名前|始まりの時刻|長さ|間隔|比べる絵の時刻|一覧の上の端(pt)" …
-// 測った結果は、1コマ1行で「見た目 名前 時刻 下がり ずれの大きさ 下の段の変わり方」。judge.py が読む
+// 測った結果は、1コマ1行で「見た目 名前 時刻 下がり ずれの大きさ 下の段の変わり方 上の段の変わり方」。judge.py が読む
 // 合図は、アプリが画面いっぱいに一瞬だけ出す桃色(App/Deck.swift の stamp)。録画の時計と本物の時計を、これで合わせる
 import AVFoundation
 import CoreGraphics
@@ -76,7 +76,9 @@ for (w, h) in [(432, 940), (216, 470), (402, 874)] { W = w; H = h; if scan(track
 if zero == nil { print("合図が見つかりません"); exit(1) }
 for i in wants.indices where wants[i].still > 0 {
     if wants[i].base.isEmpty { wants[i].base = prior?.1 ?? [] }; guard !wants[i].base.isEmpty else { print("比べる絵なし", wants[i].name); continue }; let b = wants[i].base
-    for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top), foot = Int(Double(H) - 74 / pt)..<Int(Double(H) - 30 / pt); var s: Float = 0; for y in foot { s += abs(r[y] - b[y]) }; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f", wants[i].name, t, d, g, s / Float(foot.count))) }
+    // 動いてはいけない所: いちばん下のメニューと、一覧のすぐ上の段(Xでは「おすすめ・フォロー中」、ほかはアプリの帯)
+    let foot = Int(Double(H) - 74 / pt)..<Int(Double(H) - 30 / pt), head = Int((wants[i].top - 48) / pt)..<Int((wants[i].top - 3) / pt)
+    for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top); func off(_ k: Range<Int>) -> Float { var s: Float = 0; for y in k { s += abs(r[y] - b[y]) }; return s / Float(max(1, k.count)) }; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f %.1f", wants[i].name, t, d, g, off(foot), off(head))) }
 }
 for w in wants {
     guard !w.shots.isEmpty else { print("コマなし", w.name); continue }; let n = min(w.shots.count, 60), cols = min(10, n), rows = (n + cols - 1) / cols, top = 18

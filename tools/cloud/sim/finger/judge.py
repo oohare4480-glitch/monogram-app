@@ -28,7 +28,7 @@ seen = {}   # 録画の絵から測った位置
 if len(sys.argv) > 2:
     for l in open(sys.argv[2], encoding='utf8'):
         p = l.split()
-        if len(p) == 6 and p[0] == '見た目': seen.setdefault(p[1], []).append(tuple(map(float, p[2:])))
+        if len(p) in (6, 7) and p[0] == '見た目': seen.setdefault(p[1], []).append(tuple(map(float, p[2:])))
 def look(r, part):
     """録画に写っている位置が、アプリの申告どおりか。録画は少し遅れて届くので、いちばん合う遅れを探してからくらべる"""
     n = r['n'] + '-' + part; s = [x for x in seen.get(n, []) if x[2] < 14]; a = r['a']
@@ -40,6 +40,7 @@ def look(r, part):
     rest = [x[1] for x in s if any('待' in b[2] and abs(b[1] - 56) < .6 for b in a if abs(b[0] - (x[0] - late)) < .02)]
     if part == '離す' and rest: ok(n + ' 見た目: 下がったまま待つ', all(abs(v - 56) < 4 for v in rest), '%.1f〜%.1f %dコマ' % (min(rest), max(rest), len(rest)))
     ok(n + ' 見た目: 下のメニューが動かない', max(x[3] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[3] for x in s))
+    if len(s[0]) > 4: ok(n + ' 見た目: 上の段が動かない', max(x[4] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[4] for x in s))   # Xの「おすすめ・フォロー中」と、アプリの帯
 def ok(n, c, more=''):
     global bad; bad += not c; print(('OK ' if c else 'NG ') + n, more)
 for r in runs:
