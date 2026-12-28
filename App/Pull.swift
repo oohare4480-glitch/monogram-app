@@ -5,7 +5,7 @@ import WebKit
 /// 動きはぜんぶiPhone側で描くので、ページが読み込みで忙しくても引っかからない。インスタ・YouTube・Xで同じものを使う
 @MainActor final class Pull: NSObject {
     static let hold: CGFloat = 60, need: CGFloat = 78
-    private unowned let web: WKWebView
+    private let web: WKWebView   // 片付ける順番で先に消えていることがないよう、しっかり持っておく(Web画面からこちらへは弱くつながるだけなので、輪にはならない)
     private let medal = Medal(size: 30), tap = UIImpactFeedbackGenerator(style: .light)
     private var look: NSKeyValueObservation?, armed = false, since = 0.0
     private(set) var busy = false

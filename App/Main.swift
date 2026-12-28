@@ -4,7 +4,7 @@ import WebKit
 @main final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        window = UIWindow(frame: UIScreen.main.bounds)
+        Trail.shared.begin(); window = UIWindow(frame: UIScreen.main.bounds)
         window?.rootViewController = Deck(); window?.makeKeyAndVisible()
         return true
     }
@@ -481,6 +481,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     // メモリ不足で画面が止められたとき、真っ白のままにしない
     // 見ている画面だけ読み直し、ほかは次に見るときまで待つ(一斉に読み直すと、見ている画面まで遅くなる)
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
+        Trail.shared.note("インスタのページが落ちた")
         guard let t = all.first(where: { $0.web === w }) else { return }
         t.ready = false
         if t === guest { drop() } else if t === current { t.spin.startAnimating(); w.reload() } else if t === tabs[0] || host.map({ tabs[$0] === t }) == true { t.dead = true } else if let i = tabs.firstIndex(where: { $0 === t }) { shut(i) }

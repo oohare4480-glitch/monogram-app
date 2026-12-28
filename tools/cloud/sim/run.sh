@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../.."; H="$PWD/tools/cloud/sim"; W="$PWD/build/sim"; O="
 python3 tools/build_ext.py
 
 echo "== にせのサイト"
-NAMES="www.instagram.com instagram.com i.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com"
+NAMES="www.instagram.com instagram.com i.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com"
 ( cd "$W"
   openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Monogram Test CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2>/dev/null
   openssl req -newkey rsa:2048 -nodes -keyout key.pem -out leaf.csr -subj "/CN=www.instagram.com" 2>/dev/null

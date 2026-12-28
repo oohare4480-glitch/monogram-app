@@ -159,7 +159,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready };
     }
     // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
-    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: me?.querySelector("img")?.src || "", ready } : { mode: ready ? "none" : "bar", n: 0, ready };
+    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: me?.querySelector("img")?.src || "", ready } : { mode: "bar", n: 0, ready };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/flow)/.test(p) ? "bar" : "none", n: 0, ready };
   };
   const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };
