@@ -1,7 +1,8 @@
 // YouTube と X: 「アプリを開く」「アプリをダウンロード」のような案内だけを、描かれる前に消す
 if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   const APP = /^(アプリを(ダウンロード|開く|入手|使う|利用(する)?)|アプリで(開く|見る)|Open (the )?app|Open in app|Get (the )?app|Download (the )?app|Use (the )?app)$/i;
-  // 「Xを開く」の窓は、窓の×を押したのと同じに閉じる(中身は後ろで見られる)
+  // 「Xを開く」「YouTubeアプリで視聴」の窓は、窓の×を押したのと同じに閉じる(中身は後ろで見られる)
+  const NAG = /^(Xを開く|Open X|YouTube ?アプリで(視聴|見る|開く)|Watch in (the )?YouTube app)$/i;
   const nag = (x) => {
     const d = x.closest('[role="dialog"], dialog'); if (!d || d.dataset.nfGone !== undefined) return; d.setAttribute("data-nf-gone", "");
     const shut = () => [...d.querySelectorAll("button")].find((b) => /^(閉じる|Close)$/i.test(b.getAttribute("aria-label") || b.textContent.trim()) || (b.querySelector("svg") && !b.textContent.trim()))?.click(); setTimeout(shut, 0);
@@ -9,7 +10,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   const look = (root) => {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = root.nodeType === 3 ? null : w.nextNode()) {
-      const t = n.data.trim(); if (/^(Xを開く|Open X)$/.test(t)) { const x = n.parentElement; setTimeout(() => nag(x), 0); continue; } if (t.length > 24 || !APP.test(t)) continue;
+      const t = n.data.trim(); if (NAG.test(t)) { const x = n.parentElement; setTimeout(() => nag(x), 0); continue; } if (t.length > 24 || !APP.test(t)) continue;
       const x = n.parentElement?.closest('a, button, [role="button"], [role="link"]'); if (x && x.textContent.trim() === t && !x.closest("footer, nav[role='navigation']")) x.setAttribute("data-nf-gone", "");
     }
   };

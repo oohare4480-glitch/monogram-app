@@ -16,7 +16,7 @@ import WebKit
     var current: Slot? { slots.first { ids.indices.contains(at) ? $0.id == ids[at] : true } }
     var tabs: [Tab] { slots.map(\.tab) }
     override init(frame: CGRect) {
-        super.init(frame: frame); backgroundColor = .black; clipsToBounds = true; isHidden = true; overrideUserInterfaceStyle = .dark
+        super.init(frame: frame); backgroundColor = .black; clipsToBounds = true; isHidden = true   // 暗い見た目(overrideUserInterfaceStyle)にはしない。YouTubeが「この端末は暗い設定」とクッキーに覚え、次に開く一覧まで黒くなる
         let d = Flick(); d.cancelsTouchesInView = false; d.delaysTouchesEnded = false; addGestureRecognizer(d)
         d.may = { [weak self] in self.map { $0.isOpen && $0.current?.busy == false } ?? false }
         d.on = { [weak self] in self?.pulled($0, $1, $2) }
