@@ -36,9 +36,15 @@ actor TextReader {
         do { return try await t.value } catch { done[k] = nil; order.removeAll { $0 == k }; throw error }
     }
 
+    /// 文字認識は、専用の1本の列で順に行う。ふつうの Task の中でいくつも同時に動かすと、文字認識どうしが待ち合って止まり、
+    /// 同じ場所で動く「このページを開いてよいか」の返事まで止まって、XもYouTubeも開かなくなることがあった
+    private static let lane = DispatchQueue(label: "read", qos: .utility)
+    fileprivate static func inLane<T>(_ f: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { k in lane.async { k.resume(with: Result { try autoreleasepool { try f() } }) } }
+    }
     /// 最初の1回は文字認識の準備に数秒かかるので、起動したらすぐ白い絵で済ませておく
     nonisolated func warmUp() {
-        Task.detached(priority: .userInitiated) {
+        Self.lane.async {
             let c = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             guard let img = c?.makeImage() else { return }
             let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
@@ -74,13 +80,13 @@ actor TextReader {
         // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。両方読んで、合わせる
         // 大きい絵は、写真の中の文字を選べる機能(テキスト認識表示)と同じ読み方で読む。ふつうの文字認識は、縦書きの「明日殺す」などを1文字も読めないため。
         // 使えない機種や、返事が無いときは、ふつうの文字認識で読む
-        guard url.host?.hasSuffix("ytimg.com") == true else { return try await Task.detached(priority: .utility) { try autoreleasepool { try Self.recognize(data, 1280) } }.value }
+        guard url.host?.hasSuffix("ytimg.com") == true else { return try await Self.inLane { try Self.recognize(data, 1280) } }
         let big = await Live.read(data)
         // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る(「ぶっ殺す」など)。頼まれた小さい絵そのものを取って読む
         var small = data
         if let (d, r) = try? await session.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { small = d }
         let little = small
-        return (big ?? []) + (try await Task.detached(priority: .utility) { try (big == nil ? Self.recognize(data, 1280) : []) + Self.recognize(little, 320) }.value)
+        return (big ?? []) + (try await Self.inLane { try (big == nil ? Self.recognize(data, 1280) : []) + Self.recognize(little, 320) })
     }
 
     fileprivate static func open(_ data: Data, _ most: Int) throws -> CGImage {
@@ -102,7 +108,7 @@ actor TextReader {
     static var works: Bool { ImageAnalyzer.isSupported }
     /// 読めた行。使えないとき、8秒たっても返事が無いときは nil
     static func read(_ data: Data) async -> [[String: Any]]? {
-        guard works, let img = try? await Task.detached(priority: .utility, operation: { try TextReader.open(data, 1280) }).value else { return nil }
+        guard works, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return nil }
         var c = ImageAnalyzer.Configuration([.text]); c.locales = ["ja-JP", "en-US"]
         return await withCheckedContinuation { k in
             var open = true
