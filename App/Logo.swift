@@ -80,6 +80,9 @@ final class Strip: UIView {
             for (k, p) in [0.62, 1.38, 1.0].enumerated() { UIView.addKeyframe(withRelativeStartTime: Double(k) / 3, relativeDuration: 1 / 3) { self.place(p) } }
         }
     }
+    /// 動いている途中なら、いま目に見えている位置
+    var shown: CGFloat { guard let b = items.first?.box, let x = b.layer.presentation()?.position.x else { return at }; return (bounds.midX - x) / Self.step }
+    func halt() { for v in items { for u in [v.box, v.full, v.mini] { u.layer.removeAllAnimations() } } }
     private func side(_ q: CGPoint) -> Int? { items.indices.first { abs(CGFloat($0) - at) == 1 && abs(items[$0].box.center.x - q.x) < 19 && bounds.contains(q) } }
     // 真ん中のロゴへのタップは下の画面へ通し、左右の印だけを受ける
     override func hitTest(_ q: CGPoint, with e: UIEvent?) -> UIView? { !isHidden && alpha > 0.5 && isUserInteractionEnabled && onPick != nil && side(q) != nil ? self : nil }
@@ -93,4 +96,31 @@ final class Strip: UIView {
         c.addPath(p); c.clip(); let g = CGGradient(colorsSpace: nil, colors: [UIColor(red: 1, green: 0.8, blue: 0.3, alpha: 1), UIColor(red: 0.96, green: 0.2, blue: 0.35, alpha: 1), UIColor(red: 0.65, green: 0.2, blue: 0.8, alpha: 1)].map(\.cgColor) as CFArray, locations: [0, 0.5, 1])!
         c.drawLinearGradient(g, start: .init(x: 2, y: 24), end: .init(x: 22, y: 0), options: []) } }
     private static func x(_ s: CGFloat) -> UIView { let l = UILabel(); l.text = "𝕏"; l.font = .systemFont(ofSize: s, weight: .bold); l.textColor = .label; l.sizeToFit(); return l }
+}
+
+/// インスタのホームの上の段。ロゴも「+」もお知らせもアプリ側で描き、いつも同じ場所に出しておく。
+/// Web側の段は、送ると引っ込んだり作り直されたりするので、見えなくして使わない(前はその動きに合わせてロゴを出し消ししていて、ロゴだけ消えることがあった)
+final class Crown: UIView {
+    let strip = Strip()
+    var onPlus: ((UIView) -> Void)?, onSift: (() -> Void)?, onHeart: (() -> Void)?, onLogo: (() -> Void)?
+    private let plus = UIButton(type: .system), sift = UIButton(type: .system), heart = UIButton(type: .system), dot = UIView()
+    var news = false { didSet { dot.isHidden = !news || heart.isHidden } }
+    var hasHeart = true { didSet { heart.isHidden = !hasHeart; dot.isHidden = !news || !hasHeart } }
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 390, height: Strip.height)); backgroundColor = Browser.paper
+        for (b, n, l) in [(plus, "plus", "作成"), (sift, "line.3.horizontal.decrease", "フィルターの設定"), (heart, "heart", "お知らせ")] {
+            b.setImage(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .medium)), for: .normal); b.tintColor = .label; b.accessibilityLabel = l; addSubview(b)
+        }
+        plus.addAction(UIAction { [weak self] _ in guard let self else { return }; self.onPlus?(self.plus) }, for: .touchUpInside)
+        sift.addAction(UIAction { [weak self] _ in self?.onSift?() }, for: .touchUpInside); heart.addAction(UIAction { [weak self] _ in self?.onHeart?() }, for: .touchUpInside)
+        dot.backgroundColor = .systemRed; dot.layer.cornerRadius = 4; dot.isHidden = true; dot.isUserInteractionEnabled = false; addSubview(dot); addSubview(strip)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews(); let y = bounds.midY; strip.frame = bounds
+        for (b, x) in [(plus, CGFloat(28)), (sift, bounds.width - 72), (heart, bounds.width - 28)] { b.frame = CGRect(x: x - 22, y: y - 22, width: 44, height: 44) }
+        dot.frame = CGRect(x: bounds.width - 21, y: y - 13, width: 8, height: 8)
+    }
+    @objc private func tapped(_ g: UITapGestureRecognizer) { if abs(g.location(in: self).x - bounds.midX) < 62 { onLogo?() } }
 }

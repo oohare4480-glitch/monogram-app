@@ -1,10 +1,11 @@
+import AVFAudio
 import UIKit
 import WebKit
 
 /// YouTubeの動画を見る画面。下からせり上がり、下に払うと右下の小窓になって、見ていた一覧へ戻れる
 @MainActor final class Cinema: UIView, UIGestureRecognizerDelegate {
     enum Mode { case closed, full, mini }
-    private(set) var mode = Mode.closed
+    private(set) var mode = Mode.closed, running = false
     let web: WKWebView
     var onMode: ((Mode) -> Void)?, foot: CGFloat = 0, safe: CGFloat = 0
     private let stage = UIView(), lid = UIView(), fog = UIView(), poster = UIView(), sheet = UIView(), down = UIButton(type: .system), touch = UIView(), play = UIButton(type: .system), shut = UIButton(type: .system), wait = Medal(size: 44)
@@ -61,6 +62,7 @@ import WebKit
     }
     /// 動画を開く。再生が始まるまでは、押した絵をそのまま出しておく
     func open(_ id: String, thumb: UIView?) {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)   // アプリを閉じても、画面を消しても、音を止めない(App/sites.js の「流し続ける」と組み)
         want = id; poster.subviews.forEach { $0.removeFromSuperview() }
         for v in [poster, sheet] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; downOn = true
         if let thumb { thumb.frame = poster.bounds; thumb.autoresizingMask = [.flexibleWidth, .flexibleHeight]; poster.addSubview(thumb) }
@@ -77,7 +79,7 @@ import WebKit
     /// 動画のページから届く様子: v=動画の番号 on=再生が始まった run=再生中 ctl=操作ボタンが出ている
     func heard(_ d: [String: Any]) {
         if !want.isEmpty, d["v"] as? String == want, d["on"] as? Bool == true { reveal() }
-        let run = d["run"] as? Bool == true; play.accessibilityLabel = run ? "一時停止" : "再生"
+        let run = d["run"] as? Bool == true; running = run; play.accessibilityLabel = run ? "一時停止" : "再生"
         play.setImage(UIImage(systemName: run ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
         let c = !want.isEmpty || d["ctl"] as? Bool == true || !run; if c != downOn { downOn = c; if mode == .full, p == 0 { UIView.animate(withDuration: 0.2) { self.down.alpha = c ? 1 : 0 } } }
     }

@@ -14,7 +14,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     }
   };
   new MutationObserver((ms) => { for (const m of ms) if (m.type === "characterData") look(m.target); else for (const n of m.addedNodes) if (n.nodeType === 3 || (n.nodeType === 1 && !/^(script|style)$/.test(n.localName))) look(n); }).observe(document, { childList: true, subtree: true, characterData: true });
-  const css = () => document.documentElement?.append(Object.assign(document.createElement("style"), { textContent: "[data-nf-gone]{display:none!important}[data-nf-logo]{opacity:0!important}ytm-pivot-bar-renderer,[data-nf-tab] [data-mode='shorts'] .mobile-topbar-back-arrow{display:none!important}[data-nf-list] .logo-in-player-endpoint{visibility:hidden!important}html[data-nf-path='/results'] :is(.mobile-topbar-header-endpoint,.mobile-topbar-back-arrow){visibility:hidden}*{-webkit-tap-highlight-color:transparent}" }));
+  const css = () => document.documentElement?.append(Object.assign(document.createElement("style"), { textContent: "[data-nf-gone]{display:none!important}html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]),html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]) *{visibility:hidden!important}ytm-pivot-bar-renderer,[data-nf-tab] [data-mode='shorts'] .mobile-topbar-back-arrow{display:none!important}[data-nf-list] .logo-in-player-endpoint{visibility:hidden!important}html[data-nf-path='/results'] :is(.mobile-topbar-header-endpoint,.mobile-topbar-back-arrow){visibility:hidden}*{-webkit-tap-highlight-color:transparent}" }));
   document.documentElement ? css() : document.addEventListener("readystatechange", css, { once: true });
 
   // 上の段の様子をアプリへ伝える。送るのは高さと有無だけ
@@ -131,28 +131,76 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   };
 
   const seen = (e) => { const r = e?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? r : null; };
+  // 見えている投稿の判定が済んでから、まとめて見せる(すき間だらけの一覧を見せない)。長くても1.2秒
+  const CARD = YT ? "ytm-rich-item-renderer, ytm-video-with-context-renderer" : "article"; let since = 0, tall = 0, me = null;
+  const judged = () => {
+    if (!D.documentElement.dataset.nfActive) return true; const a = [...D.querySelectorAll(CARD)].slice(0, 3); if (!a.length) return true;
+    since ||= performance.now(); return performance.now() - since > 1200 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
+  };
+  // Xのホームの、いちばん上の段(自分の絵・ロゴ)。ここはアプリの帯で隠すので、高さを一度だけ測る
+  const crest = () => {
+    if (me?.isConnected) return true; const e = D.querySelector('[data-testid="DashButton_ProfileIcon_Link"]'), r = seen(e); if (!r) return !!tall;
+    let row = e; for (let p = e.parentElement; p; p = p.parentElement) { const h = p.getBoundingClientRect().height; if (h > 70 || h < row.getBoundingClientRect().height) break; row = p; }
+    const h = Math.round(row.getBoundingClientRect().height); me = e; tall = h > 39 ? h : 53; row.setAttribute("data-nf-top", ""); return true;
+  };
+  // 自分のメニューや共有など、上にかぶさる窓が出ているか。出ているあいだは、アプリの帯を引っ込める
+  const lid = () => !!D.querySelector('#layers :is([data-testid="mask"], [data-testid="sheetDialog"], [aria-modal="true"])');
   const state = () => {
     if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
     if (film) return movie(); if (reel) return reelState();
     const p = location.pathname;
-    ready ||= !!D.body && (D.body.innerText || "").replace(/\s/g, "").length > 40 && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
+    ready ||= !!D.body && (YT || p !== "/home" || (crest() && !!D.querySelector("article")) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > 40 && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
     if (YT) {
       if (loud && /^\/shorts\//.test(p)) { const v = D.querySelector("#movie_player video"), m = D.querySelector("#movie_player"); if (v?.currentTime > 0 && !v.paused) { loud = false; try { if (m.isMuted?.()) m.unMute(); } catch {} } }   // 自分で開いたショートは、音を出す
       if (/^\/shorts\//.test(p)) return { mode: "none", ready };   // ショートの最中は、位置を測らない(払っている途中の引っかかりになる)
       const b = D.querySelector("ytm-mobile-topbar-renderer"), r = seen(b);
       if (/^\/(watch|shorts|live|results)/.test(p) || seen(D.querySelector('yt-top-bar-view-model[data-mode="shorts"]')) || (b && [...b.querySelectorAll("input, .search-mode")].some(seen))) return { mode: "none", ready };
-      return { mode: "bar", n: r ? Math.round(r.height) : 0, find: !!b?.querySelector(".topbar-button-search-button"), ready };
+      if (r) tall = Math.round(r.height);   // 一瞬測れないだけで画面の位置を動かさない
+      return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready };
     }
-    if (p === "/home") {   // Xの上の段は、もともとロゴが真ん中。そこへ重ねる
-      const me = D.querySelector('[data-testid="DashButton_ProfileIcon_Link"]'), m = seen(me); if (!m) return { mode: ready ? "none" : "bar", n: 0, ready };
-      let row = me; while (row.parentElement && row.getBoundingClientRect().width < innerWidth - 2) row = row.parentElement;
-      const logo = [...row.querySelectorAll("svg")].find((s) => { const r = seen(s); return r && !me.contains(s) && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 24; }); if (!logo) return { mode: "none", ready };
-      logo.setAttribute("data-nf-logo", ""); return { mode: m.top >= -2 && m.top < 40 ? "over" : "none", n: Math.round(m.top + m.height / 2), ready };
-    }
+    // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
+    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: me?.querySelector("img")?.src || "", ready } : { mode: ready ? "none" : "bar", n: 0, ready };
     return { mode: p === "/" || /^\/(login|i\/flow)/.test(p) ? "bar" : "none", n: 0, ready };
   };
-  const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };
+  const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };
   const soon = () => { wait ||= setTimeout(tell, YT && shown && !film && location.pathname === "/" ? 250 : 60); };   // YouTubeの一覧では上の段が変わらないので、たまに見るだけにする
   let late = 0; const after = () => { soon(); clearTimeout(late); late = setTimeout(tell, 450); };   // 上の段が動き終わったあとにも、もう一度見る(途中の位置で「隠れた」と決めたままにしない)
-  if (h) { new MutationObserver(soon).observe(D, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] }); for (const n of ["scroll", "popstate", "resize", "load", "transitionend"]) addEventListener(n, after, { passive: true, capture: true }); }
+  // Xは、送るたびに全部の行の style が変わる。それを見張ると送っているあいだずっと測り直しになるので、部品の出入りだけを見る
+  if (h) { new MutationObserver(soon).observe(D, YT ? { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] } : { childList: true, subtree: true }); for (const n of YT ? ["scroll", "popstate", "resize", "load", "transitionend"] : ["popstate", "resize", "load"]) addEventListener(n, after, { passive: true, capture: true }); }
+  if (!YT) {
+    addEventListener("nf-me", () => me?.click());
+    // 読み直し: ページごと読み直さず、ホームの印をもう一度押したのと同じにする(新しい投稿だけが届く)。届いたかどうかは、通信の記録で見る
+    addEventListener("nf-fresh", () => {
+      const b = D.querySelector('[data-testid="AppTabBar_Home_Link"]'), t0 = performance.now(); let over = false, late = 0, eye = null;
+      const end = (ok) => { if (over) return; over = true; clearTimeout(late); eye?.disconnect(); say({ fresh: ok }); };
+      if (!b || location.pathname !== "/home" || typeof PerformanceObserver === "undefined") return end(false);
+      late = setTimeout(() => end(false), 3500);
+      eye = new PerformanceObserver((l) => {
+        if (!l.getEntries().some((e) => e.startTime >= t0 - 5 && /\/Home(Latest)?Timeline\b/.test(e.name))) return;
+        clearTimeout(late); eye.disconnect(); since = 0; const t1 = performance.now(); const look = () => { const t = performance.now() - t1; (t > 200 && judged()) || t > 1500 ? end(true) : setTimeout(look, 60); }; setTimeout(look, 60);
+      });
+      eye.observe({ type: "resource" }); scrollTo(0, 0); b.click();
+    });
+  }
+  // ---- アプリを閉じても、画面を消しても、音のある動画を流し続ける(YouTubeの動画と、音を出しているXの動画。ショートは除く)
+  if (h && (film || !YT)) {
+    const P = Document.prototype, real = Object.getOwnPropertyDescriptor(P, "visibilityState")?.get, M = HTMLMediaElement.prototype, play0 = M.play, pause0 = M.pause, now = () => performance.now();
+    if (real) {
+      const gone = () => real.call(D) !== "visible"; let cur = null, ran = -1e9, left = -1e9, asked = -1e9, keep = false;
+      // 流し続けているあいだだけ、ページには「見えている」と伝える(ページ自身が止めてしまうため)
+      Object.defineProperty(P, "visibilityState", { configurable: true, enumerable: true, get() { return keep ? "visible" : real.call(this); } });
+      Object.defineProperty(P, "hidden", { configurable: true, enumerable: true, get() { return keep ? false : real.call(this) !== "visible"; } });
+      const loud = (v) => !v.muted && v.volume > 0;
+      const back = () => { if (keep && gone() && cur?.isConnected && cur.paused && !cur.ended && now() - left < 6000) play0.call(cur).catch(() => {}); };   // iPhoneが止めた分だけを、続きから流す
+      M.pause = function () { if (this === cur && !this.paused) { if (keep && gone() && now() - left < 1000) return; asked = now(); if (gone()) keep = false; } return pause0.apply(this, arguments); };
+      M.play = function () { if (this === cur && gone()) { keep = true; } return play0.apply(this, arguments); };
+      for (const n of ["playing", "timeupdate"]) D.addEventListener(n, (e) => { const v = e.target; if (v instanceof HTMLVideoElement && !v.paused && loud(v)) { cur = v; ran = now(); } }, true);
+      D.addEventListener("pause", (e) => { if (e.target === cur && gone()) back(); }, true);
+      addEventListener("visibilitychange", (e) => {
+        if (!gone()) { keep = false; return; }
+        left = now(); keep = !!cur?.isConnected && !cur.ended && left - ran < 1500 && asked < ran; if (!keep) return;
+        e.stopImmediatePropagation(); for (const t of [0, 120, 400, 1000, 2000]) t ? setTimeout(back, t) : back();
+      }, true);
+    }
+  }
 }

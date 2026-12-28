@@ -83,6 +83,11 @@ c = sub(c, '      const out = [];\n      for (const el of document.querySelector
 c = sub(c, '    const big = [];\n    for (const m of el.querySelectorAll("img, video")) {', '    const big = [];\n    if (adapter === YouTubeAdapter) {\n      const ids = urls.map((u) => (u.match(/\\/vi\\/([\\w-]{11})\\//) || [])[1]).filter(Boolean), hit = [...el.querySelectorAll("img")].filter((m) => ids.some((i) => (m.currentSrc || m.src).includes(i)));\n      if (hit.length) return hit;\n    }\n    for (const m of el.querySelectorAll("img, video")) {')
 # 6b. YouTube: 新しい動画がまとめて届いたとき、1回の描画で判定するのは6ミリ秒まで。残りは透明のまま次の描画で続ける
 c = sub(c, '    sweepStale();\n    for (const entry of adapter.collect()) {\n      const { el } = entry;\n', '    sweepStale();\n    let began = 0, fresh = 0;\n    for (const entry of adapter.collect()) {\n      const { el } = entry;\n      began ||= performance.now(); // 集め終わってから数える。毎回、少なくとも2件は進める\n      if (adapter === YouTubeAdapter && !el.dataset.nfState && ++fresh > 2 && performance.now() - began > 6) { scanQueued = true; continue; }\n')
+# 6c. X: 1か所変わるたびに全部の投稿を調べ直していた(1コマに最大6回)。変わった投稿だけを調べる。いいねの数などの動きは数えない
+c = sub(c, '  function igTouch(n) { if (adapter === YouTubeAdapter) return ytUp(n);', '  function igTouch(n) { if (adapter === YouTubeAdapter) return ytUp(n); if (adapter === XAdapter && n && (n.nodeType === 1 ? n : n.parentElement)?.closest(\'[role="group"]\')) return;')
+c = sub(c, '      const out = [];\n      for (const el of document.querySelectorAll(X_POST_SEL)) {\n        try {\n', '      const out = []; igBudget = 1;\n      for (const el of document.querySelectorAll(X_POST_SEL)) {\n        try {\n        if (igFresh(el)) continue;\n')
+# 初めて見る投稿がまとめて届いたら、判定は1コマに6ミリ秒まで。前に判定した投稿(作り直されただけのもの)は待たせない。待たせると点滅する
+c = sub(c, '      if (adapter === YouTubeAdapter && !el.dataset.nfState && ++fresh > 2 && performance.now() - began > 6) { scanQueued = true; continue; }\n', '      if ((adapter === YouTubeAdapter || (adapter === XAdapter && !cache.has(`${entry.kind}|${entry.question}|${entry.images.map(imgKey).join(",")}|${entry.text}`))) && !el.dataset.nfState && ++fresh > 2 && performance.now() - began > 6) { scanQueued = true; continue; }\n')
 # 7. 見た目の決まり(CSS)はサイトごとに分け、そのサイトで使うものだけにする。原本は全サイト分が1つで、YouTubeの全部品に毎回当てるため重い
 full = (U / 'content.css').read_text('utf8')
 def cut(a, b): i = full.index(a); return full[i:full.index(b, i)]
@@ -100,6 +105,9 @@ yt = base + H + K + ':is(:not([data-nf-state]),[data-nf-state="pending"])' + hid
 P = ':is(:not([data-nf-state]),[data-nf-state="pending"])'
 ig = base + H + 'article:not(article *)' + P + ',' + H + ':is(a[href*="/p/"],a[href*="/reel/"]):not(article *)' + P + hide + '\n'
 xx = base + H + 'article:not(article *)' + P + ',' + H + 'article[data-testid="tweet"]' + P + hide + '\n'
+# 判定が済んだ投稿は、ぱっと出さずに、すっと浮かび上がらせる(作り直されただけの投稿は、動かずにそのまま出る)
+FADE = '{transition:opacity .18s ease-out}'
+yt += '\n' + H + K + '[data-nf-state="ok"]' + FADE + '\n'; ig += H + 'article[data-nf-state="ok"]' + FADE + '\n'; xx += H + 'article[data-nf-state="ok"]' + FADE + '\n'
 (O / 'content.css').unlink()
 for n, t in [('youtube', yt), ('instagram', ig), ('x', xx)]: (O / f'content-{n}.css').write_text(t, 'utf8')
 m['content_scripts'][0].pop('css'); m['content_scripts'] += [{'matches': [u for u in SITE if n in u.split('/')[2].split('.')], 'css': [f'content-{n}.css'], 'run_at': 'document_start'} for n in ['youtube', 'instagram', 'x']]
