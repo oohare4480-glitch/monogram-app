@@ -16,11 +16,19 @@ actor TextReader {
 
     struct Failure: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }
 
+    /// 絵の見分け方。YouTubeのサムネは、どの動画でもファイル名が同じ(mqdefault.jpg)なので、動画の番号まで見る。
+    /// 前はファイル名だけを見ていて、最初の1枚の結果を全部の動画に使い回していた(サムネの「殺す」が消えなかった原因)
+    static func key(_ u: URL) -> String { u.host?.hasSuffix("ytimg.com") == true ? u.path : u.lastPathComponent }
+    /// 拡張機能からは小さいサムネ(320×180)で頼まれる。字がつぶれて読めないので、大きい絵から順に試す
+    static func sizes(_ u: URL) -> [URL] {
+        guard u.host?.hasSuffix("ytimg.com") == true, u.lastPathComponent == "mqdefault.jpg" else { return [u] }
+        return ["hq720.jpg", "hqdefault.jpg", "mqdefault.jpg"].map { u.deletingLastPathComponent().appendingPathComponent($0) }
+    }
     /// 同じ絵は、大きさ違いのURLでも1回しか読まない
     private var done: [String: Task<[[String: Any]], Error>] = [:], order: [String] = []
     func read(_ url: URL) async throws -> [[String: Any]] {
         guard url.scheme == "https" else { return try await load(url) }
-        let k = url.lastPathComponent
+        let k = Self.key(url)
         if let t = done[k] { return try await t.value }
         let t = Task { try await load(url) }; done[k] = t; order.append(k)
         if order.count > 400 { done[order.removeFirst()] = nil }
@@ -52,9 +60,9 @@ actor TextReader {
         let data: Data
         if url.scheme == "data", let i = url.absoluteString.firstIndex(of: ","), let d = Data(base64Encoded: String(url.absoluteString[url.absoluteString.index(after: i)...])) { data = d }
         else if url.scheme == "https", let h = url.host, Self.hosts.contains(where: h.hasSuffix) {
-            let (d, r) = try await session.data(from: url)
-            guard (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes else { throw Failure("画像を取れません") }
-            data = d
+            var got: Data?
+            for u in Self.sizes(url) { let (d, r) = try await session.data(from: u); if (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { got = d; break } }
+            guard let got else { throw Failure("画像を取れません") }; data = got
         } else { throw Failure("読めない場所の画像です") }
         return try await Task.detached(priority: .utility) { try autoreleasepool { try Self.recognize(data) } }.value
     }

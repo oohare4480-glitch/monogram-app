@@ -50,7 +50,7 @@ jobs:
 
       - name: サムネの文字を、本物の文字認識がどう読むか書き出す(鍵は使わない)
         if: inputs.mode == 'read'
-        run: mkdir -p build/sim/out && swiftc -O tools/cloud/sim/read.swift -o build/sim/read && build/sim/read tools/cloud/sim/read.txt build/sim/out/read.json
+        run: mkdir -p build/sim/out && swiftc -O -swift-version 5 -parse-as-library tools/cloud/sim/read.swift App/TextReader.swift -o build/sim/read && build/sim/read tools/cloud/sim/read.txt build/sim/out/read.json
 
       - name: 署名して TestFlight に上げる
         if: inputs.mode == 'upload'
