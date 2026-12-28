@@ -244,18 +244,28 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private func ready() {
         Task {
             while !(home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true) { try? await Task.sleep(for: .milliseconds(500)) }   // 開けないままなら、触る側が開き直す
-            let e = Ear(); e.cancelsTouchesInView = false; e.delaysTouchesEnded = false; view.window?.addGestureRecognizer(e)
+            let e = Ear(); e.cancelsTouchesInView = false; e.delaysTouchesEnded = false; e.page = { [weak self] in guard let self else { return nil }; return at == 1 ? home.debugHome?.web : sites[at]?.debugWeb }; view.window?.addGestureRecognizer(e)
             try? await Task.sleep(for: .seconds(5)); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8)
         }
     }
     /// 届いた指と、それを受け取った部品を touch.txt に残す。押したのに何も起きなかったとき、アプリまで届いていたのかを見分ける(忙しいMacで、指が1回だけ効かなかった。試験 #142・#146)
     private final class Ear: UIGestureRecognizer {
-        private var lines: [String] = []; private let desk = DispatchQueue(label: "touch")
+        var page: (() -> WKWebView?)?
+        private var lines: [String] = [], moves = 0, end = CGPoint.zero, eye: CADisplayLink?, till = 0.0, was = ""; private let desk = DispatchQueue(label: "touch")
+        private func put(_ s: String) { lines.append(String(format: "%.2f ", Date().timeIntervalSince1970) + s) }
+        private func save() { let all = lines.joined(separator: "\n"); desk.async { try? all.write(to: URL.documentsDirectory.appending(path: "touch.txt"), atomically: true, encoding: .utf8) } }
         private func hear(_ s: String, _ ts: Set<UITouch>) {
-            for t in ts { let p = t.location(in: nil), w = t.view.map { String(describing: type(of: $0)) } ?? "-"; lines.append(String(format: "%.2f ", Date().timeIntervalSince1970) + "\(s) \(Int(p.x)),\(Int(p.y)) \(w)") }
-            let all = lines.joined(separator: "\n"); desk.async { try? all.write(to: URL.documentsDirectory.appending(path: "touch.txt"), atomically: true, encoding: .utf8) }
+            for t in ts { let p = t.location(in: nil), w = t.view.map { String(describing: type(of: $0)) } ?? "-"; put("\(s) \(Int(p.x)),\(Int(p.y)) \(w)") }; save()
         }
-        override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) { hear("下", ts) }
+        /// 触ってから2秒、一覧の位置と、ページの動きの見張り役(送る・戻るなど)の様子を、変わったときだけ残す。指は届いたのに動かないとき、だれが指を取ったのかを見るため
+        @objc private func look() {
+            if CACurrentMediaTime() > till { eye?.invalidate(); eye = nil; save(); return }; guard let w = page?() else { return }; let s = w.scrollView
+            let g = ((w.gestureRecognizers ?? []) + (s.gestureRecognizers ?? [])).filter { $0.state != .possible }.map { "\(type(of: $0))\($0.name.map { "(" + $0 + ")" } ?? "")=\($0.state.rawValue)" }
+            let now = "  一覧\(Int(s.contentOffset.y))/\(Int(s.contentSize.height)) \(s.isTracking ? "指" : "")\(s.isDragging ? "引" : "")\(s.isDecelerating ? "滑" : "")\(s.isScrollEnabled ? "" : "止")\(s.panGestureRecognizer.isEnabled ? "" : "無効") 動き\(moves) \(g.joined(separator: " "))"; if now != was { was = now; put(now) }
+        }
+        override func canBePrevented(by g: UIGestureRecognizer) -> Bool { put("  取られた \(type(of: g)) \(g.name ?? "") \(g.view.map { String(describing: type(of: $0)) } ?? "-") 動き\(moves) \(Int(end.x)),\(Int(end.y))"); return super.canBePrevented(by: g) }
+        override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) { moves = 0; hear("下", ts); till = CACurrentMediaTime() + 2; if eye == nil { eye = CADisplayLink(target: self, selector: #selector(look)); eye?.add(to: .main, forMode: .common) } }
+        override func touchesMoved(_ ts: Set<UITouch>, with e: UIEvent) { moves += 1; end = ts.first?.location(in: nil) ?? end }
         override func touchesEnded(_ ts: Set<UITouch>, with e: UIEvent) { hear("上", ts); state = .failed }
         override func touchesCancelled(_ ts: Set<UITouch>, with e: UIEvent) { hear("消", ts); state = .failed }
     }

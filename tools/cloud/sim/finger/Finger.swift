@@ -74,6 +74,17 @@ final class Pad: XCTestCase {
     }
     /// 左から右へ引いて戻る。途中で止めて、前の画面が後ろに見えているところも撮る
     private func back(_ n: String, _ x: CGFloat) { note(n + " 途中まで"); drag((x, h / 2), (x + w * 0.2, h / 2), 300, hold: 0.4); nap(1.5); shot("kept"); note(n); drag((x, h / 2), (x + w * 0.55, h / 2), 1200); nap(2.5) }
+    /// 起動して最初に触れたとき、ちゃんと送れるか。左の余白と真ん中を交代で、何度も起動し直して確かめる(試験 #146・#186・#196 では、余白の最初の1回だけ動かなかった)
+    func testFirst() {
+        continueAfterFailure = true; let ready = env["READY"] ?? "", dir = (ready as NSString).deletingLastPathComponent
+        for k in 0..<6 {
+            try? FileManager.default.removeItem(atPath: ready); app.launchArguments = ["-ready", "-stall"]; app.launch(); note("起動 \(k)")
+            for _ in 0..<300 where !FileManager.default.fileExists(atPath: ready) { nap(0.5) }
+            let f = app.frame, x: CGFloat = k % 2 == 0 ? 30 : f.width / 2; w = f.width; h = f.height; nap(k < 2 ? 0.5 : 4); shot("first\(k)a"); note("送る \(k) x\(Int(x))")
+            drag((x, h * 0.7), (x, h * 0.3), 1800); nap(2.5); shot("first\(k)b"); note("触った記録 \(k)\n" + ((try? String(contentsOfFile: dir + "/touch.txt", encoding: .utf8)) ?? "-"))
+        }
+        note("END")
+    }
     func testFake() {
         continueAfterFailure = true; app.launchArguments = ["-ready", "-stall"]; let ready = env["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }
         if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった")
