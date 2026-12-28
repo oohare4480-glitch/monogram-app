@@ -33,6 +33,10 @@ import UIKit
         later = go; Task { try? await Task.sleep(for: .milliseconds(450)); if self.box === b { self.fire() } }
     }
     private func fire() { let g = later; later = nil; g?() }
+    /// iPadの向きや窓の大きさが変わると、前の画面の写しは大きさが合わなくなる。地の色で隠し、左端から引いて戻る動きは、そのまま使えるようにする
+    static func blank(_ shot: UIView, _ paper: UIColor) {
+        guard shot.subviews.last?.tag != 77 else { return }; let v = UIView(frame: shot.bounds); v.tag = 77; v.backgroundColor = paper; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; shot.addSubview(v)
+    }
     /// 中身が出たので、隠しを外す
     func show() { fire(); guard let c = cover else { return }; cover = nil; UIView.animate(withDuration: 0.15, animations: { c.alpha = 0 }) { _ in c.removeFromSuperview() } }
     /// 別に用意した画面を、元の画面の上へ重ねる。元の画面はそのまま残す

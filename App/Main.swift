@@ -91,7 +91,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
 
     override func loadView() { let v = Side(frame: UIScreen.main.bounds); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.page = { [weak self] in self?.current?.web }; view = v }
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); let z = lane.fit(view.bounds.size); if z != zoom { zoom = z; for t in all { t.web.pageZoom = z } } }
-    override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) { super.viewWillTransition(to: s, with: c); for t in all { t.past = []; t.pull?.turned() }; c.animate(alongsideTransition: nil) { [weak self] _ in self?.all.forEach { $0.pull?.fitted() } } }   // 前の向きの写しは、大きさが合わない
+    override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) { super.viewWillTransition(to: s, with: c); for t in all { for l in t.past { Slide.blank(l.shot, Self.paper) }; t.pull?.turned() }; c.animate(alongsideTransition: nil) { [weak self] _ in self?.all.forEach { $0.pull?.fitted() } } }   // 前の向きの写しは、大きさが合わない
     override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if Pad.on { crown.lead = Pad.over(view, lane.layoutFrame.minX) } }
     /// ページの後ろと左右の色。ストーリーズは黒い画面なので、iPadの左右の余白も黒くする
     private func mat() { view.backgroundColor = current?.full == true || (Pad.on && current?.web.url?.path.hasPrefix("/stories/") == true) ? .black : Self.paper }

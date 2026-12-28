@@ -468,7 +468,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     override func loadView() { let v = Side(frame: UIScreen.main.bounds); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; if kind == .x { v.page = { [weak self] in self?.web } }; view = v }
     override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); let z = lane.fit(view.bounds.size); if z != zoom { zoom = z; web.pageZoom = z } }
     override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) {
-        super.viewWillTransition(to: s, with: c); page.past = []; lid.frame = .zero; pull.turned(); c.animate(alongsideTransition: nil) { [weak self] _ in self?.pull.fitted() }
+        super.viewWillTransition(to: s, with: c); for l in page.past { Slide.blank(l.shot, view.backgroundColor ?? Browser.paper) }; lid.frame = .zero; pull.turned(); c.animate(alongsideTransition: nil) { [weak self] _ in self?.pull.fitted() }
     }
     /// iPadのXで、写真や動画を大きく見ているあいだは、左右の余白も黒くする
     private func mat() {
