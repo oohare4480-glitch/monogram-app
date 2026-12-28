@@ -70,3 +70,72 @@ extension UIApplication {
         id = beginBackgroundTask(expirationHandler: end); Task { try? await Task.sleep(for: .seconds(most)); end() }; return end
     }
 }
+
+#if DEBUG
+/// 画面を描く係(メインスレッド)が止まったとき、何をしていたかを stall.txt に残す(試験だけ)。見張りの係が4ミリ秒ごとに見て、30ミリ秒より長く続いている仕事があれば、
+/// その間の足あと(呼び出しの列)を取っておき、80ミリ秒を超えたものを書く。Macの sample は、模擬機のアプリでは、動いているあいだもずっと「待ち」と出て、使えなかった(試験 #164)
+final class Stall: @unchecked Sendable {
+    static let shared = Stall()   // 画面を描く係から、はじめて呼ぶこと
+    private let main = mach_thread_self(), deep = 90, most = 500, low: UInt, high: UInt, book: UnsafeMutablePointer<UInt>, since: UnsafeMutablePointer<Double>
+    private var names: [UInt: String] = [:]
+    private init() {
+        let t = pthread_self(); high = UInt(bitPattern: pthread_get_stackaddr_np(t)); low = high - UInt(pthread_get_stacksize_np(t))
+        book = UnsafeMutablePointer<UInt>.allocate(capacity: 90 * 500); since = UnsafeMutablePointer<Double>.allocate(capacity: 1); since.initialize(to: 0)
+    }
+    func start() {
+        let when: [(CFRunLoopActivity, CFIndex)] = [(.afterWaiting, CFIndex.min), (.beforeTimers, CFIndex.min), (.beforeWaiting, CFIndex.max)], since = self.since
+        for (a, k) in when {
+            let o = CFRunLoopObserverCreateWithHandler(nil, a.rawValue, true, k) { _, _ in since.pointee = a == .beforeWaiting ? 0 : CACurrentMediaTime() }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+        }
+        let t = Thread { [self] in watch() }; t.qualityOfService = .userInteractive; t.name = "stall"; t.start()
+    }
+    private func watch() {
+        var n = 0, from = 0.0, out = "", told = 0; let file = URL.documentsDirectory.appending(path: "stall.txt"); _ = snap(0)
+        while true {
+            usleep(4000); let s = since.pointee, now = CACurrentMediaTime()
+            if n > 0, s != from { if now - from > 0.08, told < 80 { told += 1; out += tell(n, now - from); try? out.write(to: file, atomically: true, encoding: .utf8) }; n = 0 }
+            if s > 0, now - s > 0.03, n < most { from = s; if snap(n) { n += 1 } }
+        }
+    }
+    /// 今この瞬間の足あとを、k番目の場所に書く。相手を止めているあいだは、メモリを新しく使わない(相手が持ったままの鍵を待って、両方止まってしまうため)
+    private func snap(_ k: Int) -> Bool {
+        let p = book + k * deep, lo = low, hi = high, d = deep, m = main, mask: UInt = 0x7FFF_FFFF_FFFF; p.initialize(repeating: 0, count: d)
+        #if arch(arm64)
+        var s = arm_thread_state64_t(), c = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / 4); let kind = ARM_THREAD_STATE64
+        #else
+        var s = x86_thread_state64_t(), c = mach_msg_type_number_t(MemoryLayout<x86_thread_state64_t>.size / 4); let kind = x86_THREAD_STATE64
+        #endif
+        let room = Int(c); guard thread_suspend(m) == KERN_SUCCESS else { return false }
+        let ok = withUnsafeMutablePointer(to: &s) { $0.withMemoryRebound(to: natural_t.self, capacity: room) { thread_get_state(m, kind, $0, &c) } } == KERN_SUCCESS
+        if ok {
+            #if arch(arm64)
+            p[0] = UInt(s.__pc) & mask; var f = UInt(s.__fp) & mask
+            #else
+            p[0] = UInt(s.__rip) & mask; var f = UInt(s.__rbp) & mask
+            #endif
+            var i = 1
+            while i < d, f >= lo, f + 16 <= hi, f & 7 == 0, let q = UnsafePointer<UInt>(bitPattern: f) { p[i] = q[1] & mask; i += 1; let n = q[0] & mask; if n <= f { break }; f = n }
+        }
+        thread_resume(m); return ok
+    }
+    private func name(_ a: UInt) -> String {
+        if let s = names[a] { return s }; var i = Dl_info(), s = "?"
+        if dladdr(UnsafeRawPointer(bitPattern: a), &i) != 0 { s = (i.dli_fname == nil ? "" : (String(cString: i.dli_fname) as NSString).lastPathComponent) + " " + (i.dli_sname == nil ? "-" : String(String(cString: i.dli_sname).prefix(120))) }
+        names[a] = s; return s
+    }
+    private final class Node { var n = 0, kids: [String: Node] = [:], order: [String] = [] }
+    /// 同じ道をまとめて、外側から順に書く。1割より少ない枝は省く。枝分かれしたところだけ字下げする
+    private func tell(_ n: Int, _ long: Double) -> String {
+        let root = Node()
+        for k in 0..<n {
+            var path: [String] = []; for i in 0..<deep { let a = book[k * deep + i]; if a == 0 { break }; path.append(name(a)) }
+            if let i = path.firstIndex(where: { $0.contains("CFRunLoopRun") }) { path.removeSubrange(i...) }
+            var at = root; for s in path.reversed() { let next: Node; if let v = at.kids[s] { next = v } else { next = Node(); at.kids[s] = next; at.order.append(s) }; next.n += 1; at = next }
+        }
+        var out = "\n" + String(format: "%.2f", Date().timeIntervalSince1970 - long) + " \(Int(long * 1000))ミリ秒止まった(見た回数\(n))\n"
+        func walk(_ v: Node, _ d: Int) { for s in v.order { guard let k = v.kids[s], k.n * 10 >= n else { continue }; out += String(repeating: " ", count: min(d, 40)) + "\(k.n) \(s)\n"; walk(k, v.order.count > 1 ? d + 1 : d) } }
+        walk(root, 0); return out
+    }
+}
+#endif
