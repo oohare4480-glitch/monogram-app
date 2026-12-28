@@ -32,10 +32,9 @@ final class Finger: XCTestCase {
     }
     func testAll() {
         continueAfterFailure = true; app.launchArguments = ["-finger"]
-        // 3つのSNSが開いて落ち着くまで待つ(アプリが sync.txt を書く)。裏の読み込みと重なると、動きではなくMacの遅さを測ってしまう。
-        // 動き始めたばかりのMacは混んでいて、1ページ目が開けないまま終わることがある(#92)。そのときは開き直す。Intel の Mac は3ページそろうまで3分ほどかかり、開き直すと最初からになる(#109)ので、2回目は長く待つ
+        // 3つのSNSが開いて落ち着いてから始める(アプリが sync.txt を書く)。ふつうは、setup.sh の warm が先に開いてそろえてある。まだなら、ここで開いて待つ
         let ready = ProcessInfo.processInfo.environment["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }
-        for (n, s) in [150, 330].enumerated() where !ok() { app.launch(); note(n == 0 ? "始まり" : "開き直し"); for _ in 0..<(s * 2) where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった"); nap(1)
+        if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった"); nap(1)
         let f = app.frame; if f.width > 0 { w = f.width; h = f.height }; note("大きさ \(w)x\(h)"); let strip = CGFloat(84)
         round("ig", home: (52, h - 51))
         note("xへ払う"); drag((w - 70, strip), (60, strip), 1400); nap(5); round("x", home: (60, h - 40))
@@ -67,7 +66,7 @@ final class Pad: XCTestCase {
     private func link(_ n: String) -> Bool { let q = app.links.matching(NSPredicate(format: "label == %@", n)); for i in 0..<min(4, q.count) { let e = q.element(boundBy: i); if e.exists, e.isHittable { e.tap(); return true } }; note("リンクが見つからない " + n); return false }
     func testFake() {
         continueAfterFailure = true; app.launchArguments = ["-ready"]; let ready = env["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }
-        for (n, s) in [150, 330].enumerated() where !ok() { app.launch(); note(n == 0 ? "始まり" : "開き直し"); for _ in 0..<(s * 2) where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった")
+        if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった")
         for n in ["p", "l"] {
             turn(n); let m: CGFloat = 30; shot("ig")
             drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("ig-margin-scroll")

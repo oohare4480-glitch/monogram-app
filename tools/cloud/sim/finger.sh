@@ -7,7 +7,7 @@ python3 "$F/make.py" "$W/finger"; swiftc -O "$F/frames.swift" -o "$W/frames" 2>"
 xcodebuild build-for-testing -project "$W/finger/Finger.xcodeproj" -scheme Finger -destination "id=$U" -derivedDataPath "$W/fd" > "$O/finger-build.log" 2>&1 || { grep -E "error:" "$O/finger-build.log" | sort -u | head -20; tail -15 "$O/finger-build.log"; exit 1; }
 wait $T || { cat "$O/frames-build.txt"; exit 1; }
 echo "== 触る"
-D=$(xcrun simctl get_app_container "$U" $B data)/Documents; rm -f "$D/sync.txt"; python3 "$H/ps.py" "$O/ps.txt" 720 & PS=$!
+warm -finger; python3 "$H/ps.py" "$O/ps.txt" 720 & PS=$!
 xcrun simctl io "$U" recordVideo --codec=h264 --force "$W/finger.mp4" 2>"$O/rec.txt" & REC=$!; sleep 2
 for n in 1 2 3; do   # 遅いMacでは、触る道具の用意が時間切れになることがある(試験 #94)。そのときだけ、もう一度
 rm -rf "$W/finger.xcresult"; TEST_RUNNER_OUT="$O/finger.txt" TEST_RUNNER_READY="$D/sync.txt" perl -e 'alarm 720; exec @ARGV' xcodebuild test-without-building -project "$W/finger/Finger.xcodeproj" -scheme Finger -destination "id=$U" -derivedDataPath "$W/fd" -only-testing:Finger/Finger/testAll -resultBundlePath "$W/finger.xcresult" > "$O/finger-run.log" 2>&1; echo "触り終わり $?"; grep -q "failed to initialize for UI testing" "$O/finger-run.log" || break; echo "触る道具が始まらなかったので、もう一度"; done

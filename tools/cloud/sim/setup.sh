@@ -1,6 +1,13 @@
-# run.sh と finger.sh の共通の用意: にせのサイト・模擬のiPhone・アプリ。どちらも、はじめに source で読み込む。GitHubの使い捨てのMacの中だけで動かす。
+# run.sh・finger.sh・pad.sh・tour.sh の共通の用意: にせのサイト・模擬のiPhone・アプリ。どちらも、はじめに source で読み込む。GitHubの使い捨てのMacの中だけで動かす。
 # 3つのサイトの名前を、同じMacの中のにせのサーバーへ向けるので、本物のサイトにはつながらない
 set -uo pipefail
+# アプリを先に開き、3つのSNSがそろうまで待つ(アプリが sync.txt を書く)。録画や触る道具と重ねると、Intel の Mac はそれだけで手いっぱいになり、ページが開けないまま落ちる(試験 #109 #117)
+warm() {   # アプリへの頼み
+  D=$(xcrun simctl get_app_container "$U" $B data)/Documents
+  for n in 1 2 3; do rm -f "$D/sync.txt"; xcrun simctl launch --terminate-running-process "$U" $B "$1" >/dev/null; s=$SECONDS
+    while [ $((SECONDS - s)) -lt 240 ]; do [ -f "$D/sync.txt" ] && { echo "アプリの用意ができた($n回目・$((SECONDS - s))秒)"; return 0; }; sleep 1; done; echo "そろわないので、開き直す"; done
+  echo "アプリの用意を待ちきれなかった"; cat "$D/trail.txt"; return 1
+}
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "GitHubのMacの中だけで動かしてください(/etc/hosts を書き換えるため)"; exit 2; }
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."; H="$PWD/tools/cloud/sim"; W="$PWD/build/sim"; O="$W/out"; B=com.yoshihama.checkerapp; rm -rf "$W"; mkdir -p "$O/shots"
 python3 tools/build_ext.py
