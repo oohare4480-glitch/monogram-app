@@ -5,7 +5,7 @@ import WebKit
 /// 払う動きはiPhone側で描くので、ページが忙しくても指に付いてくる。先に読んだ動画は再生しない(視聴履歴に残さない)
 @MainActor final class Reels: UIView {
     final class Slot {
-        let tab: Tab, medal = Medal(size: 44); var id = "", seen = false, can = false, busy = false, asked = false
+        let tab: Tab, medal = Ring(size: 34); var id = "", seen = false, can = false, busy = false, asked = false
         init(_ t: Tab) { tab = t }
         var web: WKWebView { tab.web }
     }

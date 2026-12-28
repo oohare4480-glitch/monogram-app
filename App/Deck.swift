@@ -275,7 +275,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         while left != want, clock() - since < 180 { await nap(500); left = await js(y.debugWeb, "[...document.querySelectorAll('ytm-rich-item-renderer')].slice(0,6).map(e=>e.getBoundingClientRect().height>4?1:0).join('')") }
         check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == want, "\(left) \(Int(clock() - since))秒"); say("--- テキスト認識表示の1枚ごとの秒数(xは時間切れ) " + Live.debugTimes.joined(separator: " ") + " 用意中=\(Live.late)")
          await seen("YouTube", y.debugWeb, "ytm-rich-item-renderer")
-        await roll(y.debugWeb, 60, 50, {}); await nap(300); await beat("YouTubeの読み直し") { await flow("YouTube", y.debugWeb, { y.debugTop() }, { y.debugTrace }); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
+        await roll(y.debugWeb, 60, 50, {}); await nap(300); _ = await js(y.debugWeb, "window.__same=1"); await beat("YouTubeの読み直し") { await flow("YouTube", y.debugWeb, { y.debugTop() }, { y.debugTrace }); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; check("YouTubeは、ページごとではなく中身だけ新しくなる", await js(y.debugWeb, "window.__same===1&&document.body.innerText.includes('新しい動画')") == "true"); check("動きの後片付けが残っていない", y.debugPuller.debugClean); await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
         y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 60) { y.sounding }; await nap(2500)
         func away(_ n: String, film: Bool = true) async {
             let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
@@ -308,7 +308,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private let whose: String   // この画面が、どのアカウントのものか
     private let kind: Kind, home: Browser, medal = Plate(), web: WKWebView
     let strip: Strip
-    private let bar = UIView(), find = UIButton(type: .system), sift = UIButton(type: .system), face = UIButton(type: .custom); private var faceURL = "", turning = false, whole = false, rough = false; private lazy var pull = Pull(web, plain: kind == .youtube); private var top: NSLayoutConstraint!, state = ["mode": "bar"] as [String: Any]
+    private let bar = UIView(), find = UIButton(type: .system), sift = UIButton(type: .system), face = UIButton(type: .custom); private var faceURL = "", turning = false, whole = false, rough = false; private lazy var pull = Pull(web); private var missed = false, lost = 0, turnAt = 0.0; private var top: NSLayoutConstraint!, state = ["mode": "bar"] as [String: Any]
     private let slide = Slide(), dock = Dock(), aback = UIButton(type: .system); private var low: NSLayoutConstraint!, stale: UIView?, turnNo = 0, fresh = false   // fresh: 読み込み直しを頼んで、まだ前のページのまま
     // 動画を見る画面(YouTubeだけ)。一覧とは別に開くので、閉じると元の場所のまま
     private var film: Tab?, cinema: Cinema?, warm = false
@@ -331,7 +331,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         web.isInspectable = true
         #endif
         web.navigationDelegate = self; web.uiDelegate = self; web.allowsLinkPreview = false; web.isOpaque = false; web.backgroundColor = .clear
-        pull.may = { [weak self] in self.map { $0.web.alpha == 1 && $0.stale == nil && !$0.turning } ?? false }; pull.onPull = { [weak self] in self?.again(pulled: true) }
+        pull.frozen = kind != .x; pull.may = { [weak self] in self.map { $0.web.alpha == 1 && $0.stale == nil && !$0.turning } ?? false }; pull.onPull = { [weak self] in self?.again(pulled: true) }
         for (b, n, l) in [(sift, "line.3.horizontal.decrease", "フィルターの設定"), (find, "magnifyingglass", "検索")] { b.setImage(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)), for: .normal); b.tintColor = .label; b.accessibilityLabel = l; b.isHidden = true }
         sift.addAction(UIAction { [weak self] _ in guard let self else { return }; self.home.settings(self.page) }, for: .touchUpInside)
         find.addAction(UIAction { [weak self] _ in self?.web.evaluateJavaScript("delete document.documentElement.dataset.nfBar;document.querySelector('.topbar-button-search-button')?.click();0"); self?.web.becomeFirstResponder() }, for: .touchUpInside)
@@ -394,10 +394,17 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func heard(_ d: [String: Any]) {
         if d["done"] as? Bool == true { slide.show(); return }
         if let k = d["slide"] as? String { slid(k, d); return }
-        if d["home"] as? Bool == true { if let y = d["top"] as? Double { foot = max(0, web.bounds.height - web.scrollView.adjustedContentInset.top - y) }; climb(); return }
+        if kind == .x, let y = d["top"] as? Double, y > 0 { foot = max(0, web.bounds.height - web.scrollView.adjustedContentInset.top - y); pull.foot = foot }
+        if d["home"] as? Bool == true { climb(); return }
         if let o = d["open"] as? String { play(o, d); return }
         if let id = d["short"] as? String { showReels(id); return }
-        if let ok = d["fresh"] as? Bool { guard turning else { return }; if ok { turning = false; pull.finish { [weak self] in self?.dress() } } else { rough = true; hard() }; return }
+        if let ok = d["fresh"] as? Bool {
+            guard turning, !fresh else { return }
+            // Xで新しい投稿が届かなかったときは、いちど普通に終える(新しい投稿がなかっただけのことが多い)。続けて2回届かなければ、ページごと読み直す
+            if ok || (kind == .x && d["no"] == nil && !missed) { missed = !ok; lost = 0; noted(ok ? "中身だけ" : "新しい投稿なし"); settled() }
+            else { missed = false; lost += 1; rough = lost > 1; Trail.shared.note("\(side)の読み直し 中身だけでは届かず"); hard() }   // 続けて2回だめなら、この画面では、はじめからページごと読み直す
+            return
+        }
         if fresh { return }; if d["ready"] as? Bool == true { reveal() }; state = d; dress(); if d["signed"] as? Bool == true { Accounts.seen(side, whose, name: d["who"] as? String) }; if let u = d["me"] as? String { portrait(u) }; if kind == .x, signing { LastScreen.clear(side: side, id: whose); uncover() }
     }
     private var path: String { web.url?.path ?? "/" }
@@ -441,15 +448,19 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     /// 読み直す。Xのホームは中身だけを新しくし、ほかはページごと読み直す(そのあいだは今の一覧の写しを出しておき、サイトの起動ロゴを見せない)
     private func again(pulled: Bool = false, felt: Bool = false) {
         guard !turning else { return }; guard web.alpha == 1 else { page.past = []; medal.startAnimating(); fresh = true; web.reload(); return }
-        turning = true; turnNo += 1; let n = turnNo; if !pulled { if !felt { UIImpactFeedbackGenerator(style: .light).impactOccurred() }; pull.start() }
+        turning = true; turnNo += 1; turnAt = CACurrentMediaTime(); let n = turnNo; if !pulled { if !felt { UIImpactFeedbackGenerator(style: .light).impactOccurred() }; pull.start() }
+        // ホームは、ホームをもう一度押したのと同じにして、新しい一覧だけを受け取る(App/sites.js の nf-fresh)。YouTubeは中身が丸ごと入れ替わるので、そのあいだは今の一覧の写しを出しておく
+        guard !rough, path == (kind == .x ? "/home" : "/") else { hard(); return }
+        if kind == .youtube { stale = pull.freeze() }
         Task {
-            try? await Task.sleep(for: .milliseconds(430)); guard n == turnNo, turning else { return }
-            guard kind == .x, path == "/home", !rough else { hard(); return }
             _ = try? await web.evaluateJavaScript("dispatchEvent(new Event('nf-fresh'));0")
-            try? await Task.sleep(for: .seconds(6)); if n == turnNo, turning, !fresh { hard() }   // 返事がないとき
+            try? await Task.sleep(for: .seconds(10)); if n == turnNo, turning, !fresh { hard() }   // 返事がないとき
         }
     }
-    private func hard() { page.past = []; if stale == nil { stale = pull.freeze() }; whole = true; fresh = true; web.reload() }
+    private func hard() {
+        page.past = []; if stale == nil { stale = pull.freeze() }; whole = true; fresh = true; web.reload()
+    }
+    private func noted(_ s: String) { Trail.shared.note(String(format: "%@の読み直し %@ %.1f秒", side, s, CACurrentMediaTime() - turnAt)) }
     /// 上の段の真ん中を押したら一番上へ。もう上にいれば読み直す
     @objc private func crested(_ g: UITapGestureRecognizer) {
         guard abs(g.location(in: bar).x - bar.bounds.midX) < 62, !reels.isOpen, web.alpha == 1 else { return }
@@ -460,7 +471,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private func climb(load: Bool = true) {
         guard !turning, stale == nil, !pull.rising, !pull.busy else { return }; guard web.alpha == 1 else { again(); return }
         let s = web.scrollView, up = s.contentOffset.y > 4 - s.adjustedContentInset.top; guard up else { again(); return }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred(); Task { if await pull.rise(foot: kind == .x ? foot : 0), load { again(felt: true) } }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred(); Task { if await pull.rise(foot: kind == .x ? foot : 0, into: load), load { again(felt: true) } }
     }
     private func portrait(_ s: String) {
         guard s != faceURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) || [".ggpht.com", ".googleusercontent.com"].contains(where: { u.host?.hasSuffix($0) == true }) else { return }; faceURL = s; let id = whose
@@ -544,10 +555,10 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     override var preferredStatusBarStyle: UIStatusBarStyle { watching ? .lightContent : reels.isOpen ? .lightContent : web.alpha == 0 && ghost == nil ? .default : light ? .darkContent : .lightContent }
     private func settled() { let s = stale; stale = nil; turning = false; whole = false; if s != nil || pull.busy { pull.finish(s) { [weak self] in self?.dress(); self?.tint() } } }   // 読み直しの待ちを片付ける
     private func reveal() {
-        medal.stopAnimating(); if kind == .youtube { medal.plain = true }; if ghost != nil { uncover(); tint() }
+        medal.stopAnimating(); medal.plain = true; if ghost != nil { uncover(); tint() }
         if !timed { timed = true; Trail.shared.note(String(format: "%@が出るまで%.1f秒 段%d", side, CACurrentMediaTime() - born, state["n"] as? Int ?? -1)) }
         if !kept { kept = true; Task { try? await Task.sleep(for: .seconds(2.5)); keep() } }
-        if whole, !fresh { settled() }; warmUp(); guard web.alpha == 0 else { return }; UIView.animate(withDuration: 0.25) { self.web.alpha = 1; self.setNeedsStatusBarAppearanceUpdate() } }
+        if whole, !fresh { noted("ページごと"); settled() }; warmUp(); guard web.alpha == 0 else { return }; UIView.animate(withDuration: 0.25) { self.web.alpha = 1; self.setNeedsStatusBarAppearanceUpdate() } }
     /// 一覧が出て落ち着いたら、動画の画面を裏で用意しておく(押してすぐ始まるように)
     private func warmUp() {
         guard kind == .youtube, film == nil else { return }
@@ -623,6 +634,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var debugSift: Bool { !sift.isHidden && sift.alpha > 0 && sift.superview != nil }
     func debugHome() { heard(["home": true, "top": Double(web.bounds.height - 80)]) }
     var debugTrace: [CGFloat] { pull.trace }
+    var debugPuller: Pull { pull }
     func debugPlay(_ s: String) { play(s, [:]) }
     func debugShrink() { cinema?.shrink() }
     private final class Beat { var last = 0.0, gaps: [Double] = []; @objc func tick(_ l: CADisplayLink) { if last > 0 { gaps.append((l.timestamp - last) * 1000) }; last = l.timestamp } }

@@ -14,7 +14,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     }
   };
   new MutationObserver((ms) => { for (const m of ms) if (m.type === "characterData") look(m.target); else for (const n of m.addedNodes) if (n.nodeType === 3 || (n.nodeType === 1 && !/^(script|style)$/.test(n.localName))) look(n); }).observe(document, { childList: true, subtree: true, characterData: true });
-  const css = () => document.documentElement?.append(Object.assign(document.createElement("style"), { textContent: "[data-nf-gone]{display:none!important}html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]),html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]) *{visibility:hidden!important}ytm-pivot-bar-renderer,[data-nf-tab] [data-mode='shorts'] .mobile-topbar-back-arrow{display:none!important}[data-nf-list] .logo-in-player-endpoint{visibility:hidden!important}html[data-nf-path='/results'] :is(.mobile-topbar-header-endpoint,.mobile-topbar-back-arrow){visibility:hidden}*{-webkit-tap-highlight-color:transparent}" }));
+  const css = () => document.documentElement?.append(Object.assign(document.createElement("style"), { textContent: "[data-nf-gone]{display:none!important}html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]),html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]) *{visibility:hidden!important}html[data-nf-turn] main [role='progressbar']{visibility:hidden!important}ytm-pivot-bar-renderer,[data-nf-tab] [data-mode='shorts'] .mobile-topbar-back-arrow{display:none!important}[data-nf-list] .logo-in-player-endpoint{visibility:hidden!important}html[data-nf-path='/results'] :is(.mobile-topbar-header-endpoint,.mobile-topbar-back-arrow){visibility:hidden}*{-webkit-tap-highlight-color:transparent}" }));
   document.documentElement ? css() : document.addEventListener("readystatechange", css, { once: true });
 
   // 上の段の様子をアプリへ伝える。送るのは高さと有無だけ
@@ -137,6 +137,8 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (!D.documentElement.dataset.nfActive) return true; const a = [...D.querySelectorAll(CARD)].slice(0, 3); if (!a.length) return true;
     since ||= performance.now(); return performance.now() - since > 2000 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
   };
+  // 見えている2枚の絵が出そろったか(読み直しが済んだかを見る)
+  const drawn = () => [...D.querySelectorAll(CARD)].slice(0, 2).every((c) => [...c.querySelectorAll("img")].every((i) => i.complete));
   // Xのホームの、いちばん上の段(自分の絵・ロゴ)。ここはアプリの帯で隠すので、高さを一度だけ測る
   // 印の名前が変わっても見つかるように、上の左にある自分の絵からも探す(見つからないと、段の高さも測れない)
   const mine = () => {
@@ -145,6 +147,8 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     return null;
   };
   const house = () => D.querySelector('[data-testid="AppTabBar_Home_Link"]') || [...D.querySelectorAll('a[href="/home"]')].find((a) => !a.closest("article") && a.getBoundingClientRect().top > innerHeight / 2);
+  // Xの下のメニューの上の端。読み直すときに一覧だけを下げ、メニューは動かないように見せるために使う。一度だけ測る
+  let base2 = 0; const low = () => { if (!base2) { const a = house(), r = a && seen(a.closest('[data-testid="BottomBar"], nav') || a); if (r && r.top > innerHeight * 0.7) base2 = Math.round(r.top); } return base2; };
   const crest = () => {
     if (me?.isConnected) return true; const e = mine(); if (!e) return !!tall;
     let row = e; for (let p = e.parentElement; p; p = p.parentElement) { const h = p.getBoundingClientRect().height; if (h > 70 || h < row.getBoundingClientRect().height) break; row = p; }
@@ -174,11 +178,11 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready, ...own() };
     }
     // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
-    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
+    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", top: low(), ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/(flow|jf))/.test(p) ? "bar" : "none", n: 0, ready };
   };
   const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };
-  const soon = () => { wait ||= setTimeout(tell, YT && shown && !film && location.pathname === "/" ? 250 : 60); };   // YouTubeの一覧では上の段が変わらないので、たまに見るだけにする
+  const soon = () => { wait ||= setTimeout(tell, shown && !film && !reel && performance.now() - tapAt > 900 && location.pathname === (YT ? "/" : "/home") ? 300 : 60); };   // 一覧を送っているあいだは上の段が変わらないので、たまに見るだけにする(位置を測るたびに、ページ全体の組み直しが起きるため)。押した直後はすぐ見る
   let late = 0; const after = () => { soon(); clearTimeout(late); late = setTimeout(tell, 450); };   // 上の段が動き終わったあとにも、もう一度見る(途中の位置で「隠れた」と決めたままにしない)
   // Xは、送るたびに全部の行の style が変わる。それを見張ると送っているあいだずっと測り直しになるので、部品の出入りだけを見る
   if (h) { new MutationObserver(soon).observe(D, YT ? { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] } : { childList: true, subtree: true }); for (const n of YT ? ["scroll", "popstate", "resize", "load", "transitionend"] : ["popstate", "resize", "load"]) addEventListener(n, after, { passive: true, capture: true }); }
@@ -189,17 +193,31 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       const a = e.isTrusted && h && ready && location.pathname === "/home" && e.target.closest?.('a[href="/home"], [data-testid="AppTabBar_Home_Link"]'); if (!a || a !== house()) return;
       e.preventDefault(); e.stopImmediatePropagation(); say({ home: true, top: Math.round((a.closest('[data-testid="BottomBar"], nav') || a).getBoundingClientRect().top) });
     }, true);
-    // 読み直し: ページごと読み直さず、ホームの印をもう一度押したのと同じにする(新しい投稿だけが届く)。届いたかどうかは、通信の記録で見る
+    // 読み直し: ページごと読み直さず、ホームの印をもう一度押したのと同じにする(新しい投稿だけが届く)。届いたかどうかは、通信の記録か、一番上の投稿が替わったかで見る
     addEventListener("nf-fresh", () => {
-      const b = house(), t0 = performance.now(); let over = false, late = 0, eye = null;
-      const end = (ok) => { if (over) return; over = true; clearTimeout(late); eye?.disconnect(); say({ fresh: ok }); };
-      if (!b || location.pathname !== "/home" || typeof PerformanceObserver === "undefined") return end(false);
-      late = setTimeout(() => end(false), 5000);
-      eye = new PerformanceObserver((l) => {
-        if (!l.getEntries().some((e) => e.startTime >= t0 - 5 && /\/Home(Latest)?Timeline\b/.test(e.name))) return;
-        clearTimeout(late); eye.disconnect(); since = 0; const t1 = performance.now(); const look = () => { const t = performance.now() - t1; (t > 200 && judged()) || t > 1500 ? end(true) : setTimeout(look, 60); }; setTimeout(look, 60);
-      });
-      eye.observe({ type: "resource" }); scrollTo(0, 0); b.click();
+      const b = house(), t0 = performance.now(), firsts = () => [...D.querySelectorAll('article a[href*="/status/"]')].slice(0, 2).map((a) => a.getAttribute("href")).join(), was = firsts(); let over = false, got = 0, eye = null;
+      const end = (ok) => { if (over) return; over = true; eye?.disconnect(); delete D.documentElement.dataset.nfTurn; say({ fresh: ok }); };
+      if (!b || location.pathname !== "/home") return say({ fresh: false, no: true });   // ホームの印が見つからない: アプリが、ページごと読み直す
+      try { eye = new PerformanceObserver((l) => { if (!got && l.getEntries().some((e) => e.startTime >= t0 - 5 && /\/Home(Latest)?Timeline\b/.test(e.name))) { got = performance.now(); since = 0; } }); eye.observe({ type: "resource" }); } catch {}
+      D.documentElement.dataset.nfTurn = "1"; scrollTo(0, 0); b.click();   // nfTurn: X自身の読み込みの輪を隠す(アプリの輪と2つ並ぶため)
+      const look = () => {
+        const n = performance.now(), f = firsts(); if (!got && f && f !== was) { got = n; since = 0; }
+        if (got ? n - got > 1500 || (n - got > 200 && judged()) : n - t0 > 4000) return end(!!got); setTimeout(look, 60);
+      }; setTimeout(look, 60);
+    });
+  } else if (h && !film && !reel) {
+    // YouTubeの読み直し: ページごと読み直すと重いので、ページの中のリンクで、もう一度ホームを開く。ページが自分で新しい一覧だけを受け取り、届くまでは今の一覧が残る
+    // (2026-12-28に本物で確かめた。何度続けても、毎回1秒ほど・約25KBで新しくなる)。そのあいだは、アプリが今の一覧の写しを出している
+    addEventListener("nf-fresh", () => {
+      const list = () => [...D.querySelectorAll('.page-container a[href*="/watch?v="]')].slice(0, 24).map((e) => e.getAttribute("href").slice(9, 20)).join(), was = list(), t0 = performance.now(); let got = 0, came = 0, eye = null;
+      const end = (ok) => { eye?.disconnect(); say({ fresh: ok }); };
+      if (!was || location.pathname !== "/") return end(false);
+      try { eye = new PerformanceObserver((l) => { if (!came && l.getEntries().some((e) => e.startTime >= t0 - 5 && /[?&]pbj=1|\/youtubei\/v1\/browse/.test(e.name))) came = performance.now(); }); eye.observe({ type: "resource" }); } catch {}
+      const look = () => {
+        const n = performance.now(), f = list(); if (!got && f && (f !== was || (came && n - came > 900))) { got = n; since = 0; }   // 届いたのに顔ぶれが同じなら、それで終わり
+        if (got ? n - got > 1200 || (n - got > 60 && judged() && drawn()) : n - t0 > 8000) return end(!!got); setTimeout(look, 50);
+      };
+      scrollTo(0, 0); tapAt = 0; go("/"); setTimeout(look, 50);
     });
   }
   // ---- アプリを閉じても、画面を消しても、音のある動画を流し続ける(YouTubeの動画と、音を出しているXの動画。ショートは除く)

@@ -58,9 +58,11 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
       for (const k in o) { const v = o[k]; if (v && typeof v === "object") walk(v, depth + 1); }
     }
   }
+  let due = false, feedAt = 0, askAt = 0;   // 読み直しの最中か、ホームの一覧のデータが届いた時刻、通信を始めた時刻
   const parse = JSON.parse;
   JSON.parse = function (s, f) {
     const o = parse.call(this, s, f);
+    if (due && typeof s === "string" && s.length > 500 && /feed__timeline|"feed_items"/.test(s)) feedAt = performance.now();
     if (cfg.enabled && typeof s === "string" && s.length > 500 && s.includes('"image_versions2"')) {
       try { const t = performance.now(); walk(o, 0); stat.ms = Math.max(stat.ms || 0, performance.now() - t); } catch (e) { stat.err = String(e?.message || e); }
       if (D.documentElement) D.documentElement.dataset.nfPre = JSON.stringify(stat);
@@ -196,6 +198,18 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     const on = !!D.documentElement.dataset.nfActive, ok = a.every((e) => !on || (e.dataset.nfState && e.dataset.nfState !== "pending")) && [...a[0].querySelectorAll("img")].every((i) => i.complete);
     if (!ok) { clearTimeout(look2); look2 = setTimeout(dock, 100); } return ok;
   };
+  // 読み直し: ページごとではなく、ホームの印をもう一度押したのと同じにする。新しい一覧が届いたかは、受け取ったデータで見る。
+  // 押しても通信が始まらない・一覧が届かないときは、すぐ「だめ」と返す(アプリが、ページごと読み直す)
+  addEventListener("nf-fresh", () => {
+    const b = nav?.querySelector('a[href="/"]'), t0 = performance.now(), end = (ok) => { due = false; dispatchEvent(new CustomEvent("nf-fresh-end", { detail: ok })); }; if (!b || location.pathname !== "/") { setTimeout(end, 0, false); return; }
+    // インスタが自分で受け取らなかったときに、ふつうのリンクとしてページごと開き直してしまわないようにする
+    const stop = (e) => e.preventDefault(); due = true; askAt = feedAt = 0; scrollTo(0, 0); addEventListener("click", stop); b.click(); removeEventListener("click", stop);
+    const look = () => {
+      const n = performance.now(); if (feedAt) { if (n - feedAt < 150) firstAt = 0; else if (settled() || n - feedAt > 1500) return end(true); }
+      else if (n - t0 > 3000 || (!askAt && n - t0 > 400)) return end(false);
+      setTimeout(look, 60);
+    }; setTimeout(look, 60);
+  });
   let crowned = 0, crownEnd = 0;
   const checkCrown = () => { if (told && crown() !== JSON.parse(told).head) dock(); };
   const watchCrown = () => { crowned ||= setTimeout(() => { crowned = 0; checkCrown(); }, 60); clearTimeout(crownEnd); crownEnd = setTimeout(checkCrown, 450); };
@@ -381,6 +395,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   // 投稿に失敗したとき、Web版は理由を出さないことがあるので、インスタの返事を伝える
   const open0 = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (m, u) {
+    if (due && /graphql|\/api\/v1\/feed\//.test(u)) askAt = performance.now();
     const step = /\/rupload_ig(photo|video)\//.test(u) ? "写真の送信" : /\/create\/configure/.test(u) ? "公開" : "";
     if (step) this.addEventListener("loadend", () => {
       let r = null; try { r = this.responseType === "json" ? this.response : JSON.parse(this.responseText); } catch {}

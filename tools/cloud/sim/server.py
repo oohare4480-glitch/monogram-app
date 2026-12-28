@@ -24,7 +24,11 @@ let l=0;addEventListener('scroll',()=>{document.getElementById('top').style.tran
 document.querySelector('[data-testid=AppTabBar_Home_Link]').addEventListener('click',async(e)=>{e.preventDefault();await fetch('/i/api/graphql/abc/HomeTimeline?x=1');gen++;draw()});
 document.querySelector('[data-testid=DashButton_ProfileIcon_Link]').addEventListener('click',()=>{layers.innerHTML='<div data-testid="mask" style="position:fixed;inset:0;background:#0006;z-index:9"></div><div style="position:fixed;inset:0 25%% 0 0;background:#fff;z-index:10;padding:30px">プロフィール<br>ブックマーク</div>'})</script></html>''' % GOOD
 YT = '''<meta name="theme-color" content="#ffffff"><style>body{margin:0;font:15px system-ui;background:#fff}ytm-mobile-topbar-renderer{display:block;height:48px;position:fixed;top:0;left:0;right:0;background:#4e4;z-index:3}ytm-rich-item-renderer{display:block;height:290px}.t{height:220px}</style><ytm-app><ytm-mobile-topbar-renderer><button class="topbar-button-search-button">検索</button></ytm-mobile-topbar-renderer><div class="page-container" style="padding-top:48px"></div></ytm-app><script>
-const G=%s;setTimeout(()=>{for(let i=0;i<40;i++){const a=document.createElement('ytm-rich-item-renderer');a.innerHTML=`<ytm-media-item><a class="media-item-thumbnail-container" href="/watch?v=aaaaaaaaa${10+i}"><img class="t" src="https://i.ytimg.com/vi/aaaaaaaaa${10+i}/mqdefault.jpg" style="display:block;width:100%%;object-fit:cover;background:hsl(${i*67%%360} 60%% 60%%)"></a><div class="media-item-details"><div class="media-item-info"><div class="media-item-metadata"><a href="/watch?v=aaaaaaaaa${10+i}"><h3 class="media-item-headline"><span class="ytAttributedStringHost">${G[i%%5]} ${i}</span></h3></a></div></div></div></ytm-media-item>`;document.querySelector('.page-container').append(a)}},900)</script>''' % GOOD
+const G=%s;let gen=0;
+const draw=()=>{const l=[];for(let i=0;i<40;i++){const v='abcdefgh'[gen%%8].repeat(9)+(10+i),a=document.createElement('ytm-rich-item-renderer');a.innerHTML=`<ytm-media-item><a class="media-item-thumbnail-container" href="/watch?v=${v}"><img class="t" src="https://i.ytimg.com/vi/${v}/mqdefault.jpg" style="display:block;width:100%%;object-fit:cover;background:hsl(${(i*67+gen*110)%%360} 60%% 60%%)"></a><div class="media-item-details"><div class="media-item-info"><div class="media-item-metadata"><a href="/watch?v=${v}"><h3 class="media-item-headline"><span class="ytAttributedStringHost">${gen?'新しい動画 ':''}${G[i%%5]} ${i}</span></h3></a></div></div></div></ytm-media-item>`;l.push(a)}document.querySelector('.page-container').replaceChildren(...l)};
+setTimeout(draw,900);
+// 本物と同じく、ページの中のリンクでホームをもう一度開くと、新しい一覧だけを受け取って入れ替える
+addEventListener('click',async(e)=>{const a=e.target.closest('a[href]');if(!a||new URL(a.href).pathname!=='/')return;e.preventDefault();await fetch('/youtubei/v1/browse?x=1',{method:'POST'});gen++;draw()})</script>''' % GOOD
 # 動画の画面。本物と同じく、画面が隠れたら自分で止めようとする。1秒ごとに、どこまで流れたかをサーバーへ知らせる
 FILM = '''<div style="height:48px"></div><div id="player-container-id"><div id="movie_player"><video id="v" playsinline webkit-playsinline style="width:100%;aspect-ratio:16/9;background:#000"></video></div></div><p>試験の動画</p><script>
 const go=()=>{if(location.pathname!=='/watch')return;v.src='/clip.mp4';v.play().catch(e=>fetch('/tick?err='+encodeURIComponent(e)))};go();
@@ -52,7 +56,7 @@ class S(http.server.BaseHTTPRequestHandler):
             if not r.startswith('bytes='): return self.out(MOVIE, 'video/mp4', more={'Accept-Ranges': 'bytes'})
             a, _, b = r[6:].partition('-'); a = int(a or 0); b = min(n - 1, int(b) if b else n - 1)
             return self.out(MOVIE[a:b + 1], 'video/mp4', 206, {'Accept-Ranges': 'bytes', 'Content-Range': f'bytes {a}-{b}/{n}'})
-        if 'HomeTimeline' in u.path: time.sleep(0.4); return self.out(b'{}', 'application/json')
+        if 'HomeTimeline' in u.path or '/browse' in u.path: time.sleep(0.6); return self.out(b'{}', 'application/json')
         time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else TUBE
         # アカウントの切り替えの試験: ログインの画面と、名前の違うホーム
         two = 'acc=two' in self.headers.get('Cookie', ''); to = 'https://m.youtube.com/' if 'google' in host else '/home' if page is X else '/'

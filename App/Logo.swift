@@ -28,19 +28,40 @@ final class Medal: UIView {
     }
 }
 
-/// 読み込み中の印。ロゴ(Medal)か、ふつうの灰色の輪(Ring)
-@MainActor protocol Spinner: UIView { func startAnimating(); func stopAnimating() }
-extension Medal: Spinner {}
-/// インスタとYouTubeの読み直しで出す、ふつうの灰色の輪
-final class Ring: UIActivityIndicatorView, Spinner {
-    init() { super.init(style: .medium); hidesWhenStopped = false; isHidden = true; color = .systemGray; isUserInteractionEnabled = false; accessibilityLabel = "読み込み中" }
-    required init(coder: NSCoder) { fatalError() }
-    override func startAnimating() { isHidden = false; alpha = 1; super.startAnimating() }
+/// 読み直しと読み込み中に出す、細い灰色の輪(公式アプリと同じ見た目)。引いた分だけ線がのび、始まると回り続ける。
+/// 回る動きはiPhoneの描く係に任せるので、アプリやページが忙しくても止まらない。ロゴは、アプリを開いた最初だけに出す
+final class Ring: UIView {
+    private let arc = CAShapeLayer(); private var on = false
+    init(size: CGFloat = 24) {
+        super.init(frame: CGRect(x: 0, y: 0, width: size, height: size)); isUserInteractionEnabled = false; isAccessibilityElement = true; accessibilityLabel = "読み込み中"
+        let w = size / 11; arc.frame = bounds; arc.path = UIBezierPath(arcCenter: CGPoint(x: size / 2, y: size / 2), radius: (size - w) / 2, startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
+        arc.fillColor = nil; arc.lineWidth = w; arc.lineCap = .round; arc.strokeColor = UIColor.systemGray.cgColor; arc.strokeEnd = 0; layer.addSublayer(arc)
+        NotificationCenter.default.addObserver(self, selector: #selector(again), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func didMoveToWindow() { super.didMoveToWindow(); again() }
+    /// 引いた分(0〜1)だけ、線をのばす
+    var fill: CGFloat = 0 { didSet { guard !on else { return }; line(max(0, min(1, fill)) * 0.8) } }
+    private func line(_ k: CGFloat) { CATransaction.begin(); CATransaction.setDisableActions(true); arc.strokeEnd = k; CATransaction.commit() }
+    func startAnimating() {
+        isHidden = false; alpha = 1; guard !on else { return }; on = true; let was = arc.strokeEnd; line(0.8)
+        if was < 0.79 { let a = CABasicAnimation(keyPath: "strokeEnd"); a.fromValue = was; a.toValue = 0.8; a.duration = 0.25; arc.add(a, forKey: "e") }
+        again()
+    }
+    func stopAnimating() {
+        guard on else { return }; on = false; UIView.animate(withDuration: 0.2, animations: { self.alpha = 0 }) { _ in if !self.on { self.isHidden = true; self.reset(); self.isHidden = true } }
+    }
+    /// 回るのをやめて、線のない初めの姿に戻す(すぐまた引けるように)
+    func reset() { on = false; arc.removeAllAnimations(); alpha = 1; isHidden = false; line(0) }
+    @objc private func again() {   // 裏に回ると動きが止まるので、戻ったら付け直す
+        guard on, window != nil else { return }
+        let r = CABasicAnimation(keyPath: "transform.rotation.z"); r.fromValue = 0; r.toValue = CGFloat.pi * 2; r.duration = 0.85; r.repeatCount = .infinity; arc.add(r, forKey: "r")
+    }
 }
 
 /// 読み込み中の覆い。中身がそろうまで、サイト側の起動画面(ほかのロゴ)を見せない
 final class Plate: UIView {
-    private let medal = Medal(), ring = Ring(); private(set) var isAnimating = false
+    private let medal = Medal(), ring = Ring(size: 30); private(set) var isAnimating = false
     var plain = false   // 一度開いたあとの読み直しでは、ロゴではなく灰色の輪を出す
     override init(frame: CGRect) { super.init(frame: frame); isHidden = true; addSubview(medal); addSubview(ring) }
     required init?(coder: NSCoder) { fatalError() }

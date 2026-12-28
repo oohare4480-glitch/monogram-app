@@ -241,7 +241,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         w.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(w, belowSubview: bar)
         if i == 1 { w.scrollView.contentInsetAdjustmentBehavior = .never; w.scrollView.bounces = false; w.overrideUserInterfaceStyle = .dark }   // ショート動画は時計の後ろまで広げる
         else {
-            let p = Pull(w, plain: true); t.pull = p; p.top = i == 0 ? Strip.height : 0; p.may = { [weak t] in t?.ready == true && t?.stale == nil }
+            let p = Pull(w); t.pull = p; p.top = i == 0 ? Strip.height : 0; p.may = { [weak t] in t?.ready == true && t?.stale == nil }
             p.onPull = { [weak self, weak t] in if let t { self?.refresh(t, pulled: true) } }
         }
         t.spin.translatesAutoresizingMaskIntoConstraints = false; t.spin.backgroundColor = w.backgroundColor; w.addSubview(t.spin); t.spin.startAnimating()
@@ -407,14 +407,22 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         let s = t.web.scrollView, far = !pulled && s.contentOffset.y > 1
         Task {
             if far {
-                if let p = t.pull { guard await p.rise() else { if t.stale === mark { t.stale = nil }; return } }   // 途中で指が触れたら、読み直さない
+                if let p = t.pull { guard await p.rise(into: true) else { if t.stale === mark { t.stale = nil }; return } }   // 途中で指が触れたら、読み直さない
                 else { s.setContentOffset(.zero, animated: true); try? await Task.sleep(for: .milliseconds(380)) }
             }
-            if !pulled { t.pull?.start() }
-            if t.pull != nil { try? await Task.sleep(for: .milliseconds(430)) }   // 下がりきってから写しを取る
+            if !pulled { t.pull?.start() }   // 流れて戻ったときは、もう下がっているので何もしない
             guard t.stale === mark else { return }
             var box = mark; if let p = t.pull { box = p.freeze() ?? mark } else if let v = t.web.snapshotView(afterScreenUpdates: false) { t.web.addSubview(v); box = v }
-            t.stale = box; t.ready = false; t.turning = true; if t.root == "/reels/" { go(t) } else { t.web.reload() }
+            t.stale = box; t.ready = false; t.turning = true; let since = CACurrentMediaTime()
+            // ホームは、まず中身だけを新しくしてみる(ページごと読み直すより、ずっと軽い)。この版で一度でも届かなければ、次からは試さない
+            let v = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "", k = "soft-ig"
+            if t === tabs[0], t.web.url?.path == "/", UserDefaults.standard.string(forKey: k) != v {
+                let ok = (try? await t.web.callAsyncJavaScript("return await new Promise(r=>{addEventListener('nf-fresh-end',e=>r(!!e.detail),{once:true});dispatchEvent(new Event('nf-fresh'));setTimeout(()=>r(false),9000)})", contentWorld: .page)) as? Bool == true
+                Trail.shared.note(String(format: "インスタの読み直し 中身だけ=%@ %.1f秒", ok ? "できた" : "だめ", CACurrentMediaTime() - since))
+                guard t.stale === box else { return }; if ok { t.turning = false; t.ready = true; uncover(t); return }
+                UserDefaults.standard.set(v, forKey: k)
+            }
+            if t.root == "/reels/" { go(t) } else { t.web.reload() }
             try? await Task.sleep(for: .seconds(10)); if t.stale === box { uncover(t) }
         }
     }

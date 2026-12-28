@@ -15,7 +15,7 @@ import UIKit
         if back { view.insertSubview(b, aboveSubview: web); edge = b } else {
             view.insertSubview(b, belowSubview: web)
             let s = UIView(frame: view.bounds); s.backgroundColor = paper; view.insertSubview(s, belowSubview: web); sheet = s; edge = s
-            veil(web, kind == "zoom" ? .black : paper, logo: kind != "zoom")   // ストーリーは、ロゴを出さずに黒いまま待つ
+            veil(web, kind == "zoom" ? .black : paper, ring: kind != "zoom")   // ストーリーは、輪を出さずに黒いまま待つ
         }
         shade(edge)
         let zoom = kind == "zoom", up = kind == "up"
@@ -63,10 +63,10 @@ import UIKit
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.01 : 0.38, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0.4, options: [.allowUserInteraction], animations: a) { _ in done() }
     }
     private func shade(_ v: UIView) { v.layer.shadowColor = UIColor.black.cgColor; v.layer.shadowOpacity = 0.25; v.layer.shadowRadius = 8; v.layer.shadowPath = UIBezierPath(rect: v.bounds).cgPath }
-    private func veil(_ web: UIView, _ paper: UIColor, logo: Bool = true) {
+    private func veil(_ web: UIView, _ paper: UIColor, ring: Bool = true) {
         let c = UIView(frame: web.bounds); c.backgroundColor = paper; c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        web.addSubview(c); cover = c; guard logo else { return }
-        let spin = Medal(size: 56); spin.center = CGPoint(x: c.bounds.midX, y: c.bounds.midY - 24); spin.startAnimating(); spin.alpha = 0; c.addSubview(spin)
+        web.addSubview(c); cover = c; guard ring else { return }
+        let spin = Ring(size: 30); spin.center = CGPoint(x: c.bounds.midX, y: c.bounds.midY - 24); spin.startAnimating(); spin.alpha = 0; c.addSubview(spin)
         UIView.animate(withDuration: 0.2, delay: 0.5) { spin.alpha = 1 }
     }
     private func hideLater() { if let c = cover { Task { try? await Task.sleep(for: .seconds(4)); if self.cover === c { self.show() } } } }

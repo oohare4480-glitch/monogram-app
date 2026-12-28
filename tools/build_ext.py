@@ -114,6 +114,16 @@ yt += '\n' + H + K + '[data-nf-state="ok"]' + FADE + '\n'; ig += H + 'article[da
 for n, t in [('youtube', yt), ('instagram', ig), ('x', xx)]: (O / f'content-{n}.css').write_text(t, 'utf8')
 m['content_scripts'][0].pop('css'); m['content_scripts'] += [{'matches': [u for u in SITE if n in u.split('/')[2].split('.')], 'css': [f'content-{n}.css'], 'run_at': 'document_start'} for n in ['youtube', 'instagram', 'x']]
 (O / 'manifest.json').write_text(json.dumps(m, ensure_ascii=False, indent=1), 'utf8')
+# 8. 絵の文字を読む頼みは、返事が来なければ15秒ごとに頼み直す。拡張機能の裏のページは、30秒なにも届かないとiPhoneに閉じられ、そのとき待っていた返事は二度と来ない。
+# 最初の文字認識に30秒より長くかかると、読む枠が3つともふさがったままになり、そのあとの絵が1枚も読まれなかった(試験 #41・#51)。アプリは読み終えた分を覚えているので、頼み直すとすぐ返る
+c = sub(c, '      res = await chrome.runtime.sendMessage({ type: "classify", items: [item] });\n', '      res = await askRead(item);\n')
+c = sub(c, '  async function ocrOneJobInner(', '''  const askRead = (item) => new Promise((ok) => {
+    let left = 9, bad = 0, timer = 0; const end = (r) => { clearInterval(timer); left = 0; ok(r); };
+    const miss = () => { if (left > 0) ++bad > 3 ? end(null) : setTimeout(ask, 400 * bad); };   // すぐ断られたときは、少し待って3回まで
+    const ask = () => { if (left > 0) chrome.runtime.sendMessage({ type: "classify", items: [item] }).then((r) => (r ? left > 0 && end(r) : miss()), miss); };
+    timer = setInterval(() => (--left > 0 ? ask() : end(null)), 15000); ask();
+  });
+  async function ocrOneJobInner(''')
 # 3. 設定を、表示前フィルター(画面側で動く)にも伝える
 c = sub(c, '  function markAction() {\n', '  function markAction() {\n    try { const v = JSON.stringify(settings); if (localStorage.getItem("nf-settings") !== v) { localStorage.setItem("nf-settings", v); window.dispatchEvent(new Event("nf-settings")); } } catch {}\n')
 # 表示前フィルター: 辞書ごと1つの関数に閉じ込め、画面側に名前を漏らさない
@@ -126,6 +136,6 @@ if '--probe' in sys.argv: # 試験のときだけ、かかった時間を画面�
     c = sub(c, '  function localKeywordResult(item) {', '  function localKeywordResult(item) { const t = performance.now(), r = localKeyword0(item); PT("辞書", t); return r; }\n  function localKeyword0(item) {')
     c = sub(c, '    for (const entry of adapter.collect()) {', '    const t1 = performance.now(), found = adapter.collect(); PT("一覧調べ", t1);\n    for (const entry of found) {')
     c = sub(c, '    sweepStale();\n    for', '    { const t = performance.now(); sweepStale(); PT("片付け", t); }\n    for') if '    sweepStale();\n    for' in c else c
-    c = sub(c, 'res = await chrome.runtime.sendMessage({ type: "classify", items: [item] });', 'res = await chrome.runtime.sendMessage({ type: "classify", items: [item] }); document.documentElement.dataset.ocr = JSON.stringify(res).slice(0, 150);')
+    c = sub(c, 'res = await askRead(item);', 'res = await askRead(item); document.documentElement.dataset.ocr = JSON.stringify(res).slice(0, 150);')
 (O / 'content.js').write_text(c, 'utf8')
 print('App/ext', sum(f.stat().st_size for f in O.rglob('*') if f.is_file()) // 1024, 'KB')
