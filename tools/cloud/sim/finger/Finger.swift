@@ -62,8 +62,16 @@ final class Pad: XCTestCase {
         count += 1; let f = String(format: "%02d-%@-%@.jpg", count, way, n); note("写真 " + f)
         try? XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.75)?.write(to: URL(fileURLWithPath: (env["SHOTS"] ?? "/tmp") + "/" + f))
     }
-    /// ページの中のリンクを、名前で探して押す。見えていないページにも同じ名前があるので、押せるものを選ぶ
-    private func link(_ n: String) -> Bool { let q = app.links.matching(NSPredicate(format: "label == %@", n)); for i in 0..<min(4, q.count) { let e = q.element(boundBy: i); if e.exists, e.isHittable { e.tap(); return true } }; note("リンクが見つからない " + n); return false }
+    /// ページの中のリンクを、名前で探して押す。見えていないページにも同じ名前があるので、押せるものを選ぶ。次の画面の字(then)が出なければ、場所を記録に残して、もう一度押す(試験 #142 では、Xの1回目が効かなかった)
+    private func link(_ n: String, then: String) -> Bool {
+        let q = app.links.matching(NSPredicate(format: "label == %@", n)), came = { self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", then)).firstMatch.exists }
+        for i in 0..<min(4, q.count) {
+            let e = q.element(boundBy: i); guard e.exists, e.isHittable else { continue }; let f = e.frame; note("\(n) を押す \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"); e.tap()
+            for _ in 0..<8 { nap(0.4); if came() { return true } }
+            note("NG \(n) を押しても開かない"); shot("stuck"); at(f.midX, f.midY).tap(); nap(3); note(came() ? "もう一度押したら開いた" : "もう一度押しても開かない"); return true
+        }
+        note("リンクが見つからない " + n); return false
+    }
     /// 左から右へ引いて戻る。途中で止めて、前の画面が後ろに見えているところも撮る
     private func back(_ n: String, _ x: CGFloat) { note(n + " 途中まで"); drag((x, h / 2), (x + w * 0.2, h / 2), 300, hold: 0.4); nap(1.5); shot("kept"); note(n); drag((x, h / 2), (x + w * 0.55, h / 2), 1200); nap(2.5) }
     func testFake() {
@@ -73,9 +81,9 @@ final class Pad: XCTestCase {
             turn(n); let m: CGFloat = 30; shot("ig")
             drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("ig-margin-scroll")
             at(w / 2 - 157, h - 51).tap(); nap(5); note("ig 余白で引く"); drag((m, h * 0.3), (m, h * 0.3 + 240), 420, hold: 1.5); nap(4); shot("ig-pulled")
-            if link("user1") { nap(3); shot("ig-user"); back("ig 端から戻る", 2); shot("ig-back") }
+            if link("user1", then: "フォロワー") { nap(1.5); shot("ig-user"); back("ig 端から戻る", 2); shot("ig-back") }
             drag((w - 70, top), (60, top), 2600); nap(5); shot("x"); nap(6); shot("x-later")   // Macが忙しいと、休んでいたページが描かれるまで何秒もかかる。遅いだけか、描かれないままかを、2枚で見分ける
-            if link("なまえ1") { nap(3); shot("x-post"); back("x 余白から戻る", max(2, (w - 470 * 1.3) / 2 - 30)); shot("x-back") }
+            if link("なまえ1", then: "ポスト") { nap(1.5); shot("x-post"); back("x 余白から戻る", max(2, (w - 470 * 1.3) / 2 - 30)); shot("x-back") }
             drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("x-margin-scroll"); nap(5); shot("x-margin-later")
             for _ in 0..<3 { drag((w / 2, h * 0.75), (w / 2, h * 0.25), 3200); nap(0.3) }; note("x ホームを押す"); at(w / 2, h - 40).tap(); nap(5); shot("x-home")
             drag((60, top), (w - 70, top), 2600); nap(3); drag((60, top), (w - 70, top), 2600); nap(6); shot("yt")

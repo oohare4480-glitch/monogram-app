@@ -28,13 +28,14 @@ import WebKit
         touch.isAccessibilityElement = false; touch.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(grow)))
         let g = UIPanGestureRecognizer(target: self, action: #selector(panned)); g.delegate = self; g.maximumNumberOfTouches = 1; addGestureRecognizer(g)
         let d = Drag(); d.delegate = self; d.cancelsTouchesInView = false; d.delaysTouchesEnded = false; addGestureRecognizer(d)
-        d.may = { [weak self] q in guard let self else { return false }; return self.mode == .full && self.want.isEmpty && q.y > self.safe && q.y < self.pane.maxY - 16 && q.x < self.pane.maxX }
+        // 読み込んでいる最中でも、下へ払えば小窓になる(本物のYouTubeと同じ。小窓のまま再生が始まる)。下からせり上がっている途中だけは、つかませない
+        d.may = { [weak self] q in guard let self else { return false }; let rising = self.layer.animationKeys()?.contains { $0.hasPrefix("transform") } == true; return self.mode == .full && !rising && q.y > self.safe && q.y < self.pane.maxY - 16 && q.x < self.pane.maxX }
         d.on = { [weak self] in self?.pulled($0, $1, $2) }
     }
     required init?(coder: NSCoder) { fatalError() }
     /// 大きいときの、下への払い。指の位置をそのまま映す
     private func pulled(_ s: Drag.Step, _ y: CGFloat, _ v: CGFloat) {
-        guard mode == .full, want.isEmpty || s != .began else { return }
+        guard mode == .full else { web.scrollView.panGestureRecognizer.isEnabled = true; return }
         switch s {
         case .began: endEditing(true); layer.removeAllAnimations(); web.scrollView.panGestureRecognizer.isEnabled = false; touch.isHidden = false; touch.alpha = 0
         case .moved: place(min(1, max(0, y / max(1, small.minY)))); touch.alpha = p
