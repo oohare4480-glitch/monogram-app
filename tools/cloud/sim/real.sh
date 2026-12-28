@@ -5,7 +5,7 @@ set -uo pipefail
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "GitHubのMacの中だけで動かしてください"; exit 2; }
 cd "$(dirname "$0")/../../.."; W="$PWD/build/sim"; O="$W/out"; B=com.yoshihama.checkerapp; rm -rf "$W"; mkdir -p "$O/shots"
 printf '127.0.0.1 %s\n' "www.instagram.com instagram.com i.instagram.com" | sudo tee -a /etc/hosts >/dev/null   # 念のため、本物のインスタへの道をふさぐ
-python3 tools/build_ext.py
+python3 tools/build_ext.py --probe   # フィルターが何に時間を使ったかも測る
 U=$(xcrun simctl list devices available -j | python3 -c "
 import json,sys
 d=json.load(sys.stdin)['devices']; c=[(k.split('iOS-')[1].split('-'),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if v['name'].startswith('iPhone')]
@@ -21,9 +21,9 @@ for A in "-noig -site 2" "-noig -lockdown -site 2"; do
     kill -0 "$P" 2>/dev/null || { echo "NG $((k*2))秒で落ちました: $A"; BAD=1; break; }; done
   [ $BAD = 1 ] || echo "OK 44秒動いていた: $A"
 done | tee "$O/real.txt"
-# 本物のYouTube(ログインなしのホームには一覧が出ないので、「天気」を探した画面): 開いて、送って、ショートを払う(tools/dev/perf.js)。フィルターあり(1)・なし(2)を比べる。文字は読ませない(-noread。模擬機の文字認識はとても重く、数字がそれだけで埋まるため)
-D=$(xcrun simctl get_app_container "$U" $B data)/Documents; N=0
-for A in "" "-nofilter"; do
+# 本物のYouTube(ログインなしのホームには一覧が出ないので、「天気」を探した画面): 開いて、送って、ショートを払う(tools/dev/perf.js)。最初の1回は、模擬機そのものの用意で遅くなるので捨てる(0)。そのあと、あり・なし・なし・ありの順に測り、順番のせいの差を消す。文字は読ませない(-noread。模擬機の文字認識はとても重く、数字がそれだけで埋まるため)
+D=$(xcrun simctl get_app_container "$U" $B data)/Documents; N=-1
+for A in "" "" "-nofilter" "-nofilter" ""; do
   N=$((N+1)); rm -f "$D/site.txt" "$D/pages.txt" "$D/trail.txt"; python3 tools/cloud/sim/ps.py "$O/ps$N.txt" 75 & PS=$!
   xcrun simctl launch --terminate-running-process "$U" $B -noig -noread -site 0 -pages $A -sitejs "https://m.youtube.com/results?search_query=%E5%A4%A9%E6%B0%97" 20 "$PWD/tools/dev/perf.js" >/dev/null
   for k in 1 2 3 4 5 6; do sleep 11; xcrun simctl io "$U" screenshot --type=jpeg "$O/shots/yt$N-$k.jpg" >/dev/null 2>&1; done; wait $PS; for f in site pages trail; do cp "$D/$f.txt" "$O/$f$N.txt" 2>/dev/null; done
