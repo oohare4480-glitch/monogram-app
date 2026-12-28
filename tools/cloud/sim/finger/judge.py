@@ -1,8 +1,8 @@
 """指で引いたときの一覧の動き(アプリの pull.txt)を、数字で確かめる。
-  python3 judge.py pull.txt           … ○×を出す
+  python3 judge.py pull.txt [frames.txt]  … ○×を出す。frames.txt(録画の絵から測った位置)があれば、アプリの申告した位置と合っているかも見る
   python3 judge.py pull.txt --frames  … コマ送りで見たい所(離したところ・戻るところ)を、frames.swift に渡す形で出す
-1行 = 時刻 サイト 一覧の下がり 見えている一覧の下がり 印(指=触っている 流=流れて戻る 待=読み直し中 写=写しを出している) 指が動いた分
-数字は、アプリが「こう描いてと頼んだ値」。iPhoneが頼んだとおりに描いたかは、コマ送りの写真を目で見て確かめる(#63では、数字は合格なのに、一覧が元の位置へ戻されていた)"""
+1行 = 時刻 サイト 一覧の下がり 見えている一覧の下がり 印(指=触っている 流=流れて戻る 待=読み直し中 写=写しを出している) 指が動いた分 一覧の上の端
+数字は、アプリが「こう描いてと頼んだ値」。iPhoneが頼んだとおりに描いたかは、録画から測った位置とくらべる(#63では、数字は合格なのに、一覧が元の位置へ戻されていた)"""
 import re, sys
 sys.stdout.reconfigure(encoding='utf-8'); runs, bad = [], 0
 for l in open(sys.argv[1], encoding='utf8'):
@@ -10,18 +10,36 @@ for l in open(sys.argv[1], encoding='utf8'):
     if len(p) >= 4 and re.match(r'\d+\.\d+$', p[0]):
         t, y, v, f = float(p[0]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else ''
         if not runs or runs[-1]['host'] != p[1] or t - runs[-1]['a'][-1][0] > 0.4: runs.append({'host': p[1], 'a': []})
-        runs[-1]['a'].append((t, v, f, float(p[5]) if len(p) > 5 else 0))
+        runs[-1]['a'].append((t, v, f, float(p[5]) if len(p) > 5 else 0)); runs[-1]['top'] = float(p[6]) if len(p) > 6 else 115
 # 離したところ(指→待)と、読み直しが済んで戻るところ
 cut = []
 for i, r in enumerate(runs):
     a = r['a']; go = next((k for k in range(1, len(a)) if '待' in a[k][2] and '待' not in a[k - 1][2]), None); done = next((k for k in range(len(a) - 1, 0, -1) if a[k][1] > 50), None)
     r['go'], r['done'], r['n'] = go, done, '%d-%s' % (i + 1, r['host'].split('.')[-2])
 if '--frames' in sys.argv:
-    for r in runs:
-        a = r['a']
-        if r['go'] is None: print('%s-引いただけ|%.3f|1.2|0.033' % (r['n'], a[0][0])); continue
-        t = a[r['go']][0]; print('%s-離す|%.3f|1.2|0.024' % (r['n'], t - .5)); print('%s-戻る|%.3f|0.9|0.016' % (r['n'], a[r['done']][0] - .3))
+    # 最後の2つは、比べる絵(一覧が元の位置にあるとき)の時刻と、一覧の上の端
+    for i, r in enumerate(runs):
+        a = r['a']; still = a[0][0] - .06
+        if '流' in a[0][2]: still = runs[i - 1]['a'][-1][0] + .5 if i and runs[i - 1]['host'] == r['host'] else 0   # 下から流れて戻るときは、その前に一番上にいたとき
+        if r['go'] is None: print('%s-引いただけ|%.3f|1.2|0.033|%.3f|%.0f' % (r['n'], a[0][0], still, r['top'])); continue
+        t = a[r['go']][0]; print('%s-離す|%.3f|1.5|0.024|%.3f|%.0f' % (r['n'], t - .5, still, r['top'])); print('%s-戻る|%.3f|0.9|0.016|%.3f|%.0f' % (r['n'], a[r['done']][0] - .3, a[-1][0] + .4, r['top']))
     sys.exit()
+seen = {}   # 録画の絵から測った位置
+if len(sys.argv) > 2:
+    for l in open(sys.argv[2], encoding='utf8'):
+        p = l.split()
+        if len(p) == 6 and p[0] == '見た目': seen.setdefault(p[1], []).append(tuple(map(float, p[2:])))
+def look(r, part):
+    """録画に写っている位置が、アプリの申告どおりか。録画は少し遅れて届くので、いちばん合う遅れを探してからくらべる"""
+    n = r['n'] + '-' + part; s = [x for x in seen.get(n, []) if x[2] < 14]; a = r['a']
+    if not seen: return
+    if len(s) < 5: ok(n + ' 見た目: 録画から位置を測れる', len(seen.get(n, [])) == 0 and '流' in a[0][2], '測れたコマ%d/%d' % (len(s), len(seen.get(n, [])))); return
+    def off(x, late): return min((abs(x[1] - v) for v in [b[1] for b in a if abs(b[0] - (x[0] - late)) < .026] or [0]), default=0)
+    late = min((k * .01 for k in range(-4, 36)), key=lambda k: sum(min(20, off(x, k)) for x in s)); d = sorted(off(x, late) for x in s)
+    ok(n + ' 見た目: 申告した位置に描かれている', d[int(len(d) * .9)] < 4, '測れたコマ%d/%d 録画の遅れ%.2f秒 ずれ 真ん中%.1f 9割%.1f 最大%.1f' % (len(s), len(seen[n]), late, d[len(d) // 2], d[int(len(d) * .9)], d[-1]))
+    rest = [x[1] for x in s if any('待' in b[2] and abs(b[1] - 56) < .6 for b in a if abs(b[0] - (x[0] - late)) < .02)]
+    if part == '離す' and rest: ok(n + ' 見た目: 下がったまま待つ', all(abs(v - 56) < 4 for v in rest), '%.1f〜%.1f %dコマ' % (min(rest), max(rest), len(rest)))
+    ok(n + ' 見た目: 下のメニューが動かない', max(x[3] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[3] for x in s))
 def ok(n, c, more=''):
     global bad; bad += not c; print(('OK ' if c else 'NG ') + n, more)
 for r in runs:
@@ -30,6 +48,7 @@ for r in runs:
         # iPhoneの一覧は、端より先へ引くと、指の動きをこの式で縮めて付いてくる
         far = max(hand, key=lambda x: x[3]); want = (1 - 1 / (far[3] * .55 / 800 + 1)) * 800; ok(n + ' 引いているあいだ、指に付いてくる', want * .8 < far[1] < want * 1.25, '指%.0f 一覧%.0f ふつうは%.0f' % (far[3], far[1], want))
         slip = max((p[1] - q[1] for p, q in zip(hand, hand[1:]) if q[3] >= p[3]), default=0); ok(n + ' 引いているあいだ、勝手に戻らない', slip < 1.5, '戻った最大%.1f' % slip)
+    for part in ['引いただけ'] if go is None else ['離す', '戻る']: look(r, part)
     if go is None:
         up = max((b[1] - c[1] for c, b in zip(a, a[1:]) if '指' not in b[2]), default=0); ok(n + ' 少しだけ引いたら、そのまま戻る', a[-1][1] < 3 and up < 2, '一番下げた所%.0f 離したあとの逆もどり%.1f' % (top, up)); continue
     kind = '流れて戻る' if any('流' in x[2] for x in a) else '引いて離す'; after = a[go:]; t0 = after[0][0]

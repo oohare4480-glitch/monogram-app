@@ -13,6 +13,6 @@ TEST_RUNNER_OUT="$O/finger.txt" perl -e 'alarm 420; exec @ARGV' xcodebuild test-
 kill $PS 2>/dev/null; kill -INT $REC; wait $REC; D=$(xcrun simctl get_app_container "$U" $B data)/Documents; for f in pull sync pages trail; do cp "$D/$f.txt" "$O/$f.txt" 2>/dev/null; done; ls -la "$W/finger.mp4"; cat "$O/finger.txt"
 echo "== コマ送り"
 [ -f "$O/pull.txt" ] && [ -f "$O/sync.txt" ] || { echo "アプリの記録がありません"; tail -30 "$O/finger-run.log"; exit 1; }
-WANT=(); while IFS= read -r l; do WANT+=("$l"); done < <(python3 "$F/judge.py" "$O/pull.txt" --frames); mkdir -p "$O/frames"; "$W/frames" "$W/finger.mp4" "$O/frames" "$(cat "$O/sync.txt")" "${WANT[@]}"
+WANT=(); while IFS= read -r l; do WANT+=("$l"); done < <(python3 "$F/judge.py" "$O/pull.txt" --frames); mkdir -p "$O/frames"; "$W/frames" "$W/finger.mp4" "$O/frames" "$(cat "$O/sync.txt")" "${WANT[@]}" > "$O/frames.txt"; grep -v "^見た目" "$O/frames.txt"
 echo "== 計算の時間"; python3 "$H/ps.py" --sum "$O/ps.txt" "$O/pages.txt" | tee "$O/ps-sum.txt"
-echo "== 結果"; cat "$O/trail.txt"; echo; python3 "$F/judge.py" "$O/pull.txt" | tee "$O/judge.txt"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && exit 1; grep -q '^RESULT OK' "$O/judge.txt"
+echo "== 結果"; cat "$O/trail.txt"; echo; python3 "$F/judge.py" "$O/pull.txt" "$O/frames.txt" | tee "$O/judge.txt"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && exit 1; grep -q '^RESULT OK' "$O/judge.txt"

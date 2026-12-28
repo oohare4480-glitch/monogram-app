@@ -1,5 +1,7 @@
-// 録画から、見たいところを1コマずつ取り出し、時刻を付けて1枚に並べる。
-// 使い方: swiftc -O frames.swift -o frames; frames 録画.mp4 出す場所 合図の時刻 "名前|始まりの時刻|長さ|間隔" …
+// 録画から、見たいところを1コマずつ取り出し、時刻を付けて1枚に並べる。一覧が何pt下がって見えているかも、絵そのものから測る
+// (アプリの申告した数字だけでは、頼んだとおりに描かれたか分からない。#63では、数字は合格なのに、一覧が元の位置へ戻されていた)。
+// 使い方: swiftc -O frames.swift -o frames; frames 録画.mp4 出す場所 合図の時刻 "名前|始まりの時刻|長さ|間隔|比べる絵の時刻|一覧の上の端(pt)" …
+// 測った結果は、1コマ1行で「見た目 名前 時刻 下がり ずれの大きさ 下の段の変わり方」。judge.py が読む
 // 合図は、アプリが画面いっぱいに一瞬だけ出す桃色(App/Deck.swift の stamp)。録画の時計と本物の時計を、これで合わせる
 import AVFoundation
 import CoreGraphics
@@ -8,14 +10,27 @@ import ImageIO
 import UniformTypeIdentifiers
 // 1コマは、画面の上のほう(引いて動くところ)と、いちばん下(動いてはいけないメニュー)だけを、大きめに切り取る
 let a = CommandLine.arguments, W = 302, H = 656, upper = 290, lower = 76, sync = Double(a[3])!
-struct Want { let name: String, from, len, step: Double; var shots: [(Double, CGImage)] = [] }
-var wants = a.dropFirst(4).map { s -> Want in let p = s.split(separator: "|").map(String.init); return Want(name: p[0], from: Double(p[1])!, len: Double(p[2])!, step: Double(p[3])!) }
+struct Want { let name: String, from, len, step, still: Double, top: Int; var shots: [(Double, CGImage)] = [], rows: [(Double, [Float])] = [], base: [Float] = [] }
+let pt = 402.0 / Double(W)   // 1画素が何ptか
+var wants = a.dropFirst(4).map { s -> Want in let p = s.split(separator: "|").map(String.init); return Want(name: p[0], from: Double(p[1])!, len: Double(p[2])!, step: Double(p[3])!, still: p.count > 4 ? Double(p[4])! : 0, top: Int((p.count > 5 ? Double(p[5])! : 115) / pt)) }
+/// 横1行ごとの明るさ。左の端から75%まで(右上は動く印があることがあるので見ない)
+func rows(_ b: CVPixelBuffer) -> [Float] {
+    CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+    let q = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self), r = CVPixelBufferGetBytesPerRow(b), n = W * 3 / 4
+    return (0..<H).map { y in var s = 0; let o = y * r; for x in stride(from: 6, to: n, by: 2) { s += Int(q[o + x * 4 + 1]) }; return Float(s) / Float((n - 6) / 2) }
+}
+/// base とくらべて、top より下が何画素下がっているか。いちばん合う所を探し、両どなりの合い方から、1画素より細かく出す
+func drop(_ now: [Float], _ base: [Float], _ top: Int) -> (Double, Float) {
+    let end = H - 100; func gap(_ d: Int) -> Float { var s: Float = 0, k = 0; for y in top..<(end - max(0, d)) where y + d >= top { s += abs(now[y + d] - base[y]); k += 1 }; return s / Float(max(1, k)) }
+    var best = 0, low = Float.infinity, all: [Int: Float] = [:]; for d in -30...200 { let g = gap(d); all[d] = g; if g < low { low = g; best = d } }
+    let l = all[best - 1] ?? low, r = all[best + 1] ?? low, w = l + r - 2 * low; return ((Double(best) + (w > 0.001 ? Double((l - r) / (2 * w)) : 0)) * pt, low)
+}
 let asset = AVURLAsset(url: URL(fileURLWithPath: a[1])); let gate = DispatchSemaphore(value: 0); var track: AVAssetTrack?
 Task { track = try? await asset.loadTracks(withMediaType: .video).first; gate.signal() }; gate.wait(); guard let track else { print("録画を読めません"); exit(1) }
 let reader = try AVAssetReader(asset: asset), out = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
 out.alwaysCopiesSampleData = false; reader.add(out); reader.startReading()
 let rgb = CGColorSpaceCreateDeviceRGB(), info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-var zero: Double?, count = 0, last: (Double, CGImage)?
+var zero: Double?, count = 0, last: (Double, CGImage)?, prior: (Double, [Float])?
 func image(_ b: CVPixelBuffer) -> CGImage? {
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
     return CGContext(data: CVPixelBufferGetBaseAddress(b), width: W, height: H, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: rgb, bitmapInfo: info)?.makeImage()
@@ -29,6 +44,14 @@ while let s = out.copyNextSampleBuffer() {
     guard let b = CMSampleBufferGetImageBuffer(s) else { continue }; let t = CMSampleBufferGetPresentationTimeStamp(s).seconds; count += 1
     if zero == nil { if pink(b) { zero = t; print(String(format: "合図は録画の%.2f秒", t)) } else { continue } }
     let now = sync + t - zero!; var img: CGImage?
+    if wants.contains(where: { $0.still > 0 && now > min($0.still, $0.from) - 4 && now < max($0.still, $0.from + $0.len) + 4 }) {
+        let r = rows(b)
+        for i in wants.indices where wants[i].still > 0 {
+            if wants[i].base.isEmpty, now > wants[i].still { wants[i].base = prior?.1 ?? r }   // 動きがない間はコマが来ないので、その時刻より前の、いちばん新しい絵を使う
+            if now >= wants[i].from - 0.02, now <= wants[i].from + wants[i].len { wants[i].rows.append((now, r)) }
+        }
+        prior = (now, r)
+    }
     for i in wants.indices where now >= wants[i].from - 0.02 && now <= wants[i].from + wants[i].len {
         if let l = wants[i].shots.last, now - l.0 < wants[i].step - 0.004 { continue }
         if wants[i].shots.isEmpty, let l = last { wants[i].shots.append(l) }   // 動きがない間はコマが来ないので、直前の絵も入れる
@@ -37,6 +60,10 @@ while let s = out.copyNextSampleBuffer() {
     if wants.contains(where: { now < $0.from && now > $0.from - 3 }), let i = image(b) { last = (now, i) } else { last = nil }
 }
 print("コマ \(count)"); if zero == nil { print("合図が見つかりません"); exit(1) }
+for i in wants.indices where wants[i].still > 0 {
+    if wants[i].base.isEmpty { wants[i].base = prior?.1 ?? [] }; guard !wants[i].base.isEmpty else { print("比べる絵なし", wants[i].name); continue }; let b = wants[i].base
+    for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top); var s: Float = 0; for y in (H - 56)..<(H - 22) { s += abs(r[y] - b[y]) }; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f", wants[i].name, t, d, g, s / 34)) }
+}
 for w in wants {
     guard !w.shots.isEmpty else { print("コマなし", w.name); continue }; let n = min(w.shots.count, 60), cols = min(10, n), rows = (n + cols - 1) / cols, g = 4, top = 18, tall = upper + g + lower
     let c = CGContext(data: nil, width: cols * (W + g), height: rows * (tall + top + g), bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: info)!; c.setFillColor(CGColor(gray: 0.15, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))

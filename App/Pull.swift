@@ -75,8 +75,8 @@ import WebKit
     private func spy() { guard Self.spying, eye == nil else { return }; let l = CADisplayLink(target: self, selector: #selector(seen)); l.add(to: .main, forMode: .common); eye = l }
     @objc private func seen(_ l: CADisplayLink) {
         let s = web.scrollView, y = max(0, rest - s.contentOffset.y) + (bed.presentation()?.sublayerTransform.m42 ?? shift), v = leaf.map { leafY + ($0.layer.presentation()?.transform.m42 ?? 0) } ?? y
-        // 最後の数字は、指そのものが動いた分。一覧が指に付いてきているかを見る
-        lines.append(String(format: "%.4f %@ %.1f %.1f %@ %.0f", Date().timeIntervalSince1970, web.url?.host ?? "-", y, v, "・" + (s.isTracking ? "指" : "") + (busy ? "待" : "") + (rising ? "流" : "") + (leaf != nil ? "写" : ""), s.isTracking ? s.panGestureRecognizer.translation(in: web).y : 0))
+        // 最後の2つは、指そのものが動いた分(一覧が指に付いてきているかを見る)と、一覧の上の端が画面のどこか(録画から位置を測る)
+        lines.append(String(format: "%.4f %@ %.1f %.1f %@ %.0f %.0f", Date().timeIntervalSince1970, web.url?.host ?? "-", y, v, "・" + (s.isTracking ? "指" : "") + (busy ? "待" : "") + (rising ? "流" : "") + (leaf != nil ? "写" : ""), s.isTracking ? s.panGestureRecognizer.translation(in: web).y : 0, web.convert(CGPoint(x: 0, y: top), to: nil).y))
         guard !busy, !rising, !s.isTracking, y < 0.5 else { return }; eye?.invalidate(); eye = nil
         let u = URL.documentsDirectory.appending(path: "pull.txt"), old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""; try? (old + lines.joined(separator: "\n") + "\n").write(to: u, atomically: true, encoding: .utf8); lines = []
     }
