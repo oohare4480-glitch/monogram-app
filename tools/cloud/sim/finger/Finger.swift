@@ -45,7 +45,7 @@ final class Finger: XCTestCase {
     }
 }
 
-/// iPadの画面を、縦と横で順に開いて写真に撮る(tools/cloud/sim/pad.sh)。前半はにせのサイト、後半は本物のYouTubeとX(ログインなし)の並びを見る
+/// iPadの画面を、縦と横で順に開き、指と同じ触り方で送る・引く・戻る・切り替えるのを写真に撮る(tools/cloud/sim/pad.sh)。にせのサイトだけを使う
 final class Pad: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.yoshihama.checkerapp"), env = ProcessInfo.processInfo.environment
     private var w: CGFloat = 820, h: CGFloat = 1180, way = "p", count = 0
@@ -82,18 +82,5 @@ final class Pad: XCTestCase {
             drag((w - 70, top), (60, top), 2600); nap(3)
         }
         turn("p"); shot("ig-again"); note("END")
-    }
-    func testReal() {
-        continueAfterFailure = true; let js = env["JS"] ?? "", docs = env["DOCS"] ?? ""
-        func info() { let u = docs + "/site.txt"; note((try? String(contentsOfFile: u, encoding: .utf8)) ?? "数字が届いていない"); try? FileManager.default.removeItem(atPath: u) }
-        for n in ["p", "l"] {
-            let other = n == "p" ? "l" : "p"
-            app.launchArguments = ["-noig", "-noread", "-site", "0", "-sitejs", "https://m.youtube.com/results?search_query=%E5%A4%A9%E6%B0%97", "16", js]; app.launch(); nap(6); turn(n); nap(16); shot("yt-list"); info()
-            at(w * 0.3, 260).tap(); nap(10); shot("yt-film"); turn(other); nap(3); shot("yt-film-turned"); turn(n); nap(2)
-            drag((w * 0.3, 220), (w * 0.3, h * 0.85), 1500); nap(3); shot("yt-mini"); at(w / 2 - 75, h - 45).tap(); nap(14); shot("yt-shorts"); turn(other); nap(2); shot("yt-shorts-turned"); turn(n)
-            app.launchArguments = ["-noig", "-noread", "-site", "2", "-sitejs", "https://x.com/NASA", "12", js]; app.launch(); nap(6); turn(n); nap(14); shot("x-user"); info()
-            drag((30, h * 0.7), (30, h * 0.3), 1800); nap(2); shot("x-user-scroll")
-        }
-        note("END")
     }
 }
