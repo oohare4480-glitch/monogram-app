@@ -1,6 +1,6 @@
 #!/bin/bash
 # iPhoneの模擬機(シミュレータ)で、切り替え・読み直し・バックグラウンド再生を自動で試す。用意は setup.sh、中身の試験は App/Deck.swift の demo()
-source "$(dirname "$0")/setup.sh"
+LATE=1500; source "$(dirname "$0")/setup.sh"
 
 echo "== 動かす"
 ( while [ ! -f "$W/stop" ]; do xcrun simctl io "$U" screenshot --type=jpeg "$O/shots/$(python3 -c 'import time;print("%.2f"%time.time())').jpg" >/dev/null 2>&1; sleep 0.15; done ) & SHOOT=$!

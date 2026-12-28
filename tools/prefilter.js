@@ -190,13 +190,13 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     return false;
   };
   addEventListener("nf-heart", () => D.querySelector(".nf-heart")?.click());
-  // 最初の投稿の判定と絵がそろってから見せる(長くても1.2秒)
+  // 最初の投稿の判定と絵、それにアプリの段で隠す上の段がそろってから見せる(長くても1.2秒)
   let firstAt = 0, look2 = 0;
   const settled = () => {
     if (location.pathname !== "/") return true; const a = [...D.querySelectorAll("article")].slice(0, 2); if (!a.length) return true;
     firstAt ||= performance.now(); if (performance.now() - firstAt > 1200) return true;
-    const on = !!D.documentElement.dataset.nfActive, ok = a.every((e) => !on || (e.dataset.nfState && e.dataset.nfState !== "pending")) && [...a[0].querySelectorAll("img")].every((i) => i.complete);
-    if (!ok) { clearTimeout(look2); look2 = setTimeout(dock, 100); } return ok;
+    const on = !!D.documentElement.dataset.nfActive, ok = homed && a.every((e) => !on || (e.dataset.nfState && e.dataset.nfState !== "pending")) && [...a[0].querySelectorAll("img")].every((i) => i.complete);
+    if (!ok) { clearTimeout(look2); look2 = setTimeout(() => { head(); dock(); }, 100); } return ok;
   };
   // 読み直し: ページごとではなく、ホームの印をもう一度押したのと同じにする。新しい一覧が届いたかは、受け取ったデータで見る。
   // 押しても通信が始まらない・一覧が届かないときは、すぐ「だめ」と返す(アプリが、ページごと読み直す)
@@ -211,6 +211,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     }; setTimeout(look, 60);
   });
   let crowned = 0, crownEnd = 0;
+  addEventListener("pageshow", (e) => { if (!e.persisted) return; told = ""; head(); dock(); tell("nfslide", { done: true }); });   // iPhoneが取っておいたページに戻ったときは、作り直されないので、今の様子を伝え直す
   const checkCrown = () => { if (told && crown() !== JSON.parse(told).head) dock(); };
   const watchCrown = () => { crowned ||= setTimeout(() => { crowned = 0; checkCrown(); }, 60); clearTimeout(crownEnd); crownEnd = setTimeout(checkCrown, 450); };
   const inbox = () => /^\/direct\/inbox\/?$/.test(location.pathname);
@@ -575,10 +576,10 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   }
   window.visualViewport?.addEventListener("resize", chat); window.visualViewport?.addEventListener("scroll", chat);
   const tidy = () => {
-    timer = 0; hideLate(); warm(); dress(); dock(); head(); rows(); bars(); chat();
+    timer = 0; hideLate(); warm(); dress(); head(); dock(); rows(); bars(); chat();
     if (D.body) promo(D.body);
   };
-  new MutationObserver((ms) => { for (const m of ms) if (m.type === "characterData") promo(m.target); else for (const n of m.addedNodes) if (n.nodeType === 1 ? n.localName !== "script" && n.localName !== "style" : n.nodeType === 3) promo(n); if (!nav?.isConnected) dock(); if (location.pathname === "/") watchCrown(); sheet(); if (location.pathname.startsWith("/reel")) dressing ||= requestAnimationFrame(() => { dressing = 0; dress(); }); if (performance.now() - plusAt < 1200) menuLeft(); if (inbox() || (!D.querySelector(".nf-mine .nf-plus") && D.querySelector('a[href^="/accounts/settings"]'))) bars(); timer ||= setTimeout(tidy, 200); }).observe(D, { childList: true, subtree: true, characterData: true });
+  new MutationObserver((ms) => { for (const m of ms) if (m.type === "characterData") promo(m.target); else for (const n of m.addedNodes) if (n.nodeType === 1 ? n.localName !== "script" && n.localName !== "style" : n.nodeType === 3) promo(n); if (!nav?.isConnected) { head(); dock(); } if (location.pathname === "/") watchCrown(); sheet(); if (location.pathname.startsWith("/reel")) dressing ||= requestAnimationFrame(() => { dressing = 0; dress(); }); if (performance.now() - plusAt < 1200) menuLeft(); if (inbox() || (!D.querySelector(".nf-mine .nf-plus") && D.querySelector('a[href^="/accounts/settings"]'))) bars(); timer ||= setTimeout(tidy, 200); }).observe(D, { childList: true, subtree: true, characterData: true });
   // ホームかロゴを押したら、公式アプリのように一番上へ戻って読み直す(ホームにいるときだけ)
   addEventListener("click", (e) => {
     if (location.pathname !== "/" || !e.isTrusted || !e.target.closest?.('a[href="/"], svg[aria-label="Instagram"]')) return;

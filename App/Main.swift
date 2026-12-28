@@ -240,7 +240,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     @objc private func back() { if tabs[0]?.ready == true { prepare() } }
     #if DEBUG
     /// 自動の試験(Deck の demo)から見るところ
-    var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, !crown.isHidden, $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
+    var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, bared($0), $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
     var debugPages: [(String, WKWebView)] { all.map { ("ig" + ($0 === guest ? "(重ねる)" : "") + ($0.web.url?.path ?? "-"), $0.web) } + beside.map { ($0.root + ($0.web.url?.path ?? "-"), $0.web) } }
     /// 使っていない用意が残っていないか(この10分に見ていたメニューは、休ませて残す)
     var debugAlone: Bool { guest == nil && tabs.dropFirst().allSatisfy { t in t.map { $0.web.napping && CACurrentMediaTime() - $0.seen < 600 } ?? true } }
@@ -259,6 +259,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// 開いている設定の窓の大きさ(開いていなければ nil)
     var debugSheet: CGSize? { presentedViewController.flatMap { $0.isBeingDismissed ? nil : $0.viewIfLoaded?.bounds.size } }
     var debugPuller: Pull? { tabs[0]?.pull }
+    var debugBar: Bool { !bar.isHidden }
+    /// ロゴの段が、輪の画面にも隠れずに見えているか
+    private func bared(_ t: Tab) -> Bool { let s = t.web.subviews; guard !crown.isHidden else { return false }; guard t.spin.isAnimating, let a = s.firstIndex(of: crown), let b = s.firstIndex(of: t.spin) else { return true }; return a > b }
     var debugGuest: WKWebView? { host == nil ? nil : guest?.web }
     func debugClose() { close() }
     private var args: [String] { ProcessInfo.processInfo.arguments }
@@ -288,14 +291,14 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         w.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(w, belowSubview: bar)
         if i == 1 { w.scrollView.contentInsetAdjustmentBehavior = .never; w.scrollView.bounces = false; w.overrideUserInterfaceStyle = .dark }   // ショート動画は時計の後ろまで広げる
         else {
-            let p = Pull(w); t.pull = p; p.top = i == 0 ? Strip.height : 0; p.may = { [weak t] in t?.ready == true && t?.stale == nil }
+            let p = Pull(w); t.pull = p; p.paper = Self.paper; p.top = i == 0 ? Strip.height : 0; p.may = { [weak t] in t?.ready == true && t?.stale == nil }
             p.onPull = { [weak self, weak t] in if let t { self?.refresh(t, pulled: true) } }
         }
         t.spin.translatesAutoresizingMaskIntoConstraints = false; t.spin.backgroundColor = w.backgroundColor; w.addSubview(t.spin); t.spin.startAnimating()
         if i == 0 {
-            place(crown, w); w.bringSubviewToFront(t.spin); crown.isHidden = true
+            place(crown, w); w.bringSubviewToFront(t.spin); topped = false; crown.isHidden = true
             crown.onPlus = { [weak self] b in guard let self else { return }; self.ask(at: b.convert(CGPoint(x: b.bounds.midX, y: b.bounds.maxY - 8), to: self.view)) }
-            crown.onSift = { [weak self] in self?.settings() }; crown.onLogo = { [weak self, weak t] in if let t, t === self?.current { self?.refresh(t) } }
+            crown.onSift = { [weak self] in self?.settings() }; crown.onLogo = { [weak self, weak t] in if let t, t === self?.current, !t.spin.isAnimating { self?.refresh(t) } }
             crown.onHeart = { [weak t] in t?.web.evaluateJavaScript("dispatchEvent(new Event('nf-heart'));0") }
         }
         t.full = i == 1; t.top = w.topAnchor.constraint(equalTo: i == 1 ? view.topAnchor : view.safeAreaLayoutGuide.topAnchor)
@@ -327,7 +330,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         let old = current; if tabs[i] == nil { make(i) }
         if tabs[i]?.web.napping == true { bar.select(i); CATransaction.flush() }   // 休んでいるページを起こすのに0.1〜0.2秒かかるので、押した印だけ先に変えて見せる
         index = i; old?.seen = CACurrentMediaTime(); current?.seen = CACurrentMediaTime(); current?.web.wake()
-        if let t = current, t.dead { t.dead = false; t.spin.startAnimating(); t.web.reload() }
+        if let t = current, t.dead { t.dead = false; revive(t) }
         for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
         mat(); bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
         if known, let m = current?.menu { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
@@ -476,21 +479,26 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     private func uncover(_ t: Tab) {
         t.spin.stopAnimating(); t.spin.plain = true
-        guard let b = t.stale else { return }; t.stale = nil
+        guard let b = t.stale else { return }; t.stale = nil; crest(t)
         if let p = t.pull, p.busy { p.finish(b); return }
         UIView.animate(withDuration: 0.25, animations: { b.alpha = 0 }) { _ in b.removeFromSuperview() }
     }
     func settings(_ t: Tab? = nil) { if let t = t ?? current { context.performAction(for: t) } }
+    /// ホームの上の段(ロゴ)を出す・引っ込める。引っ込めるのは、ページの用意ができていて「ここには段がない」と言うときだけ。
+    /// 読み直したあとや、落ちて開き直しているあいだは、新しいページの組み立てが済むまで「まだ無い」と届く。前はそれで引っ込めていて、ロゴが消え、ページが元から持っている段が見えていた(試験 #128)
+    private var topped = false
+    private func crest(_ t: Tab) { guard t === tabs[0], topped || (t.ready && t.stale == nil), crown.isHidden == topped else { return }; crown.isHidden = !topped }
     /// 画面から届く、メニューの有無・プロフィールの場所・未読の印
     private func heard(_ d: [String: Any], _ t: Tab) {
-        let nav = d["nav"] as? Bool == true
+        let nav = d["nav"] as? Bool == true; defer { crest(t) }
         if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", whose, name: "@" + me.trimmingCharacters(in: ["/"])) } }
         t.menu = d["bar"] as? Bool == true
-        if t === current { if nav { known = true }; let hide = !(known && d["bar"] as? Bool == true && (t !== tabs[0] || t.ready || t.stale != nil || d["ready"] as? Bool == true)); if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
+        if t === current { if nav { known = true }; let on = known && d["bar"] as? Bool == true, still = t === tabs[0] && d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
+            let hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
         if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; gate = true; bar.isHidden = true }
         if t === tabs[0], nav, gate { gate = false; if t.ready { prepare() } }   // ログインできたら、ほかの画面の用意を始める
         if t === tabs[0] { pill.show(!nav && index == 0 && (d["login"] as? Bool == true || t.web.url?.path.hasPrefix("/accounts/login") == true)) }
-        if t === tabs[0] { let show = d["head"] as? Bool == true; if crown.isHidden == show { crown.isHidden = !show }; crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true }
+        if t === tabs[0] { topped = d["head"] as? Bool == true; if topped { crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true } }
         if let f = d["reels"] as? Bool { fit(t, full: f) }; defer { heads() }
         if nav { bar.unread = d["unread"] as? Bool == true }
         if let s = d["img"] as? String, s != avatarURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) {
@@ -583,8 +591,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         Trail.shared.note("インスタのページが落ちた")
         guard let t = all.first(where: { $0.web === w }) else { return }
         t.ready = false
-        if t === guest { drop() } else if t === current { t.spin.startAnimating(); w.reload() } else if t === tabs[0] || host.map({ tabs[$0] === t }) == true { t.dead = true } else if let i = tabs.firstIndex(where: { $0 === t }) { shut(i) }
+        if t === guest { drop() } else if t === current { revive(t) } else if t === tabs[0] || host.map({ tabs[$0] === t }) == true { t.dead = true } else if let i = tabs.firstIndex(where: { $0 === t }) { shut(i) }
     }
+    /// 落ちたページを、輪を出して開き直す。ホームのロゴの段は、輪の手前に残す(本物のアプリと同じように、上の段と下のメニューは消えない)
+    private func revive(_ t: Tab) { t.spin.startAnimating(); if t === tabs[0] { t.web.bringSubviewToFront(crown) }; t.web.reload() }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async { _ = await ask(m, cancel: false) }
     func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async -> Bool { await ask(m, cancel: true) }
     private func ask(_ m: String, cancel: Bool) async -> Bool {

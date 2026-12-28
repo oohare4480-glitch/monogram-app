@@ -15,6 +15,7 @@ import WebKit
     var top: CGFloat = 0 { didSet { if top != oldValue, !den.isHidden { well.frame.origin.y = top + hat } } }   // Web画面の上のうち、アプリの帯で隠れている高さ。輪はこの下に出す
     /// 帯のすぐ下で、いつも同じ場所に出ている段(Xの「おすすめ・フォロー中」)の高さ。本物のアプリと同じように、ここは動かさず、その下にすき間を空ける。ページの中の段は一覧と一緒に下がってしまうので、写しを置き、下がった分は地の色(paper)で隠す
     var hat: CGFloat = 0
+    /// すき間を埋める地の色。ページごと読み直すと、すき間からページの元の段や真っ白な画面がのぞくので、いつも埋めておく
     var paper: UIColor? { didSet { fill.backgroundColor = paper } }
     var foot: CGFloat = 0   // Web画面の下のうち、いつも同じ場所に出ている段(Xのメニュー)の高さ。一覧を下げても、ここは動かさない
     var frozen = true   // 読み直すあいだ、今の一覧の写しを出しておくか。中身だけが入れ替わるXでは出さない(そのまま触れるように)
@@ -53,7 +54,7 @@ import WebKit
     private func gap(_ y: CGFloat) { let x = web.bounds.midX; ring.center = CGPoint(x: x, y: y < Self.hold ? y - Self.hold / 2 : y / 2); if !fill.isHidden { fill.center = CGPoint(x: x, y: y - fill.bounds.height / 2) } }
     private func open() {
         if den.frame != web.bounds { den.frame = web.bounds }; let r = CGRect(x: 0, y: top + hat, width: web.bounds.width, height: Self.hold * 5); if well.frame != r { well.frame = r }; den.isHidden = false
-        fill.isHidden = hat == 0 || paper == nil; fill.bounds = CGRect(origin: .zero, size: r.size)
+        fill.isHidden = paper == nil; fill.bounds = CGRect(origin: .zero, size: r.size)
     }
     private func moved() {
         if hush { return }; let s = web.scrollView, y = rest - s.contentOffset.y

@@ -10,5 +10,8 @@ run() {   # 試験の名前 長くても何秒か
   cat "$O/$1.txt"; cp "$D/trail.txt" "$O/trail-$1.txt" 2>/dev/null; cat "$O/trail-$1.txt"; echo
 }
 echo "== 触る"; run testFake 1000
+# 途中から、どのページの通信も届かなくなったことがある(試験 #130)。止まったのが試験用のサーバーなのか、模擬機の側なのかを見分ける
+echo "-- 試験用のサーバーの返事: $(curl -s -o /dev/null -w '%{http_code} %{time_total}秒' --max-time 10 --cacert "$W/ca.pem" https://m.youtube.com/) つながっている数 $(sudo lsof -nP -iTCP:443 2>/dev/null | wc -l) 最後の要求 $(tail -1 "$O/server.log")"; date +%s
+perl -e 'alarm 100; exec @ARGV' xcrun simctl spawn "$U" log show --last 6m --style compact --predicate 'subsystem == "com.apple.WebKit" AND (messageType >= 16 OR category == "Process" OR category == "ProcessSuspension")' 2>/dev/null | tail -c 2500000 > "$O/webkit.log"
 ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && { cp ~/Library/Logs/DiagnosticReports/*hecker* "$O/"; echo "NG アプリが落ちました"; exit 1; }
 echo "写真 $(ls "$O/pad" | wc -l)枚"; grep -q ' END$' "$O/testFake.txt"

@@ -324,8 +324,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         func edges(_ n: String, _ w: WKWebView) { for x in [CGFloat(12), view.bounds.width - 12] { let v = view.hitTest(CGPoint(x: x, y: view.bounds.height * 0.5), with: nil), ok = v.map { $0 === w.scrollView || $0.isDescendant(of: w) } ?? false; say((ok ? "OK " : "NG ") + "\(n)の余白(\(Int(x)))に触れると、ページが受け取る") } }
         /// 引いて止めたところ・離して待っているところ
         func tall(_ w: WKWebView) async -> Double { (try? await w.callAsyncJavaScript("return visualViewport.height*visualViewport.scale", contentWorld: .page)) as? Double ?? -1 }
+        /// 読み直した新しいページに、まだ上の段がない(にせのサイトの LATE)
+        func bald(_ w: WKWebView) async -> Bool { (try? await w.callAsyncJavaScript("return location.pathname==='/'&&document.readyState==='complete'&&!document.querySelector('.top')", contentWorld: .page)) as? Bool ?? false }
         func pull(_ n: String, _ p: Pull?, _ w: WKWebView, _ rest: () -> Bool) async {
-            guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); Pull.debugStay = true; p.debugPull(64); await show(n + "-pull", 0.6); p.debugLet(); await show(n + "-wait", 0.9); let a = await tall(w); p.debugTell(); await nap(0.4); let b = await tall(w); Pull.debugStay = false; await until(n + "の読み直しが終わる", 40, rest); await show(n + "-after"); let c = await tall(w), all = Double(w.bounds.height)
+            guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); Pull.debugStay = true; let eye: Blink? = n == "ig" ? Blink({ self.home.debugHome?.crown == true && self.home.debugBar }) : nil; p.debugPull(64); await show(n + "-pull", 0.6); p.debugLet(); await show(n + "-wait", 0.9); let a = await tall(w); p.debugTell(); await nap(0.4); let b = await tall(w); if n == "ig" { let t = CACurrentMediaTime(); var hit = false; while !hit, CACurrentMediaTime() - t < 8 { hit = await bald(w); if !hit { await nap(0.1) } }; say("--- 組み立て中のページを見られた=\(hit)"); if hit { await show("ig-bald", 0.1) } }; Pull.debugStay = false; await until(n + "の読み直しが終わる", 40, rest); await show(n + "-after"); if let k = eye?.stop() { say((k == 0 ? "OK " : "NG ") + "読み直すあいだも、ロゴの段と下のメニューが消えない 消えた\(k)回") }; let c = await tall(w), all = Double(w.bounds.height)
             say((abs(c - all) < 4 ? "OK " : "NG ") + "\(n)の見えている高さが、読み直したあと元に戻る 待つあいだ\(Int(a)) 測り直すと\(Int(b)) 戻ったあと\(Int(c)) 本当は\(Int(all))"); if !p.debugClean { say("NG \(n)の動きの後片付けが残っている") }
         }
         func swipe(_ to: Int) async { lift(); let a = pos; for k in 1...12 { place(a + (CGFloat(to) - a) * 0.45 * CGFloat(k) / 12); await nap(0.016) }; if abs(CGFloat(to) - a) > 0.5 { await show("swipe\(to)", 0.4) }; settle(to, 2); await until("めくり終わる", 20) { !moving }; await nap(1.5) }
@@ -348,6 +350,11 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
                 }
                 window(was); await nap(2); way = "p"; await show("ig-wide-again")
             }
+            // ページが落ちたとき(メモリが足りないiPhoneで起きる): 開き直すあいだも、ロゴの段と下のメニューが残るか
+            if at == 1, let ig = home.debugHome?.web, let p = ig.value(forKey: "_webProcessIdentifier") as? Int32, p > 0 {
+                let eye = Blink({ self.home.debugHome?.crown == true && self.home.debugBar }); kill(p, SIGKILL); await until("ページが落ちたと分かる", 15) { home.debugHome?.ready == false }; await show("ig-killed", 1)
+                await until("落ちたページを開き直す", 60) { home.debugHome?.ready == true }; let k = eye.stop(); say((k == 0 ? "OK " : "NG ") + "開き直すあいだも、ロゴの段と下のメニューが残る 消えた\(k)回"); await show("ig-killed-after")
+            } else { say("NG 落とすページが見つからない") }
             say("END"); return
         }
         while !home.canHost { await nap(0.2) }; prepare(0); jump(0); guard let y = sites[0] else { say("END"); return }
@@ -414,7 +421,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; await paint("インスタ", ig); say("--- 起こしてから描かれるまで\(Int(roused * 1000))ms"); check("戻ったインスタのページは起きている", !ig.napping && ig.window != nil); gone = 0; await nap(300)
         await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
         for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
-        await roll(ig, 60, 50, see); await nap(300); await beat("インスタの読み直し") { await flow("インスタ", ig, { home.debugTap() }, { home.debugTrace }); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
+        await roll(ig, 60, 50, see); await nap(300); let eye2 = Blink({ self.home.debugHome?.crown == true && self.home.debugBar }); await beat("インスタの読み直し") { await flow("インスタ", ig, { home.debugTap() }, { home.debugTrace }); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; do { let k = eye2.stop(); check("読み直すあいだも、ロゴの段と下のメニューが消えない", k == 0, "消えた\(k)回") }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
 
         // メニューの切り替え: 隠れたホームは休み、戻すと、元の場所(下のメニューの後ろ)で起きる
         home.debugShow(3); await until("インスタの別のメニューが開く", 40) { home.debugTab(3)?.ready == true }; await nap(600); home.debugDoze(); check("隠れたホームのページは休んでいる", ig.napping && ig.window == nil); await nap(1500)
@@ -847,3 +854,13 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     }
     #endif
 }
+
+#if DEBUG
+/// 画面が描かれるたびに見張り、だめだった回数を数える(試験で使う)
+@MainActor final class Blink: NSObject {
+    private var link: CADisplayLink?, bad = 0; private let ok: () -> Bool
+    init(_ f: @escaping () -> Bool) { ok = f; super.init(); let l = CADisplayLink(target: self, selector: #selector(look)); l.add(to: .main, forMode: .common); link = l }
+    @objc private func look() { if !ok() { bad += 1 } }
+    func stop() -> Int { link?.invalidate(); link = nil; return bad }
+}
+#endif

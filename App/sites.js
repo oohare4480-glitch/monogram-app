@@ -50,7 +50,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (loud && on) { loud = false; try { const m = D.querySelector("#movie_player"); if (m?.isMuted?.()) m.unMute(); } catch {} }   // 自分で押して開いた動画なので、音を出す
     // 幅の広い画面(iPad)では、動画の枠が幅いっぱいとは限らないので、場所も伝える
     const q = innerWidth > 520 && D.querySelector("#movie_player")?.getBoundingClientRect(), box = q && q.width > 200 && q.top > -4 && q.top < 120 ? [q.x, q.y, q.width, q.height].map(Math.round) : undefined;
-    return { v: id, on: on && !stay(id), run: !!v && !v.paused, ctl: !!D.querySelector("#player-control-overlay.fadein"), box };
+    return { v: id, up: !!v || D.readyState === "complete", on: on && !stay(id), run: !!v && !v.paused, ctl: !!D.querySelector("#player-control-overlay.fadein"), box };
   };
   // 前の動画がまだ映っているあいだは「始まった」と言わない
   let lastId = "", lastSrc = ""; const stay = (id) => { const s = D.querySelector("video")?.src || ""; if (id !== lastId) { if (s === lastSrc && lastSrc) return true; lastId = id; } lastSrc = s; return false; };

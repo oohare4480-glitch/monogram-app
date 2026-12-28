@@ -9,7 +9,7 @@ import WebKit
     let web: WKWebView
     var onMode: ((Mode) -> Void)?, foot: CGFloat = 0, safe: CGFloat = 0
     private let stage = UIView(), lid = UIView(), fog = UIView(), poster = UIView(), sheet = UIView(), down = UIButton(type: .system), touch = UIView(), play = UIButton(type: .system), shut = UIButton(type: .system), wait = Ring(size: 34)
-    private var want = "", p: CGFloat = 0, slip: CGFloat = 0
+    private var want = "", met = false, no = 0, p: CGFloat = 0, slip: CGFloat = 0   // met: 動画のページが来ているか
     /// サイトの上の段の高さ。この分だけ上へずらし、時計の後ろに隠す
     private let head: CGFloat = 48
     init(_ w: WKWebView) {
@@ -72,23 +72,24 @@ import WebKit
     /// 動画を開く。再生が始まるまでは、押した絵をそのまま出しておく
     func open(_ id: String, thumb: UIView?) {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)   // アプリを閉じても、画面を消しても、音を止めない(App/sites.js の「流し続ける」と組み)
-        want = id; poster.subviews.forEach { $0.removeFromSuperview() }
+        want = id; met = false; no += 1; let n = no; poster.subviews.forEach { $0.removeFromSuperview() }
         for v in [poster, sheet] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; downOn = true
         if let thumb { thumb.frame = poster.bounds; thumb.autoresizingMask = [.flexibleWidth, .flexibleHeight]; poster.addSubview(thumb) }
         wait.startAnimating(); wait.alpha = 0; UIView.animate(withDuration: 0.2, delay: 0.7) { self.wait.alpha = 1 }   // すぐ始まる動画では出さない
         let was = mode; set(.full); slip = 0; touch.isHidden = true; isHidden = false
         if was == .closed { layer.removeAllAnimations(); alpha = 1; place(0); transform = .init(translationX: 0, y: room.height); spring { self.transform = .identity } } else { spring { self.place(0) } }
-        Task { try? await Task.sleep(for: .seconds(9)); if self.want == id { self.reveal() } }
+        // 9秒たっても始まらなければ、動画のページをそのまま見せる(押さないと始まらない動画や、見られない動画の知らせがある)。ページがまだ来ていなければ、輪を出したまま待つ。先に消すと、真っ黒な画面だけが残った(試験 #130)
+        Task { [weak self] in for k in 1...40 { try? await Task.sleep(for: .seconds(1)); guard let self, self.no == n, !self.want.isEmpty else { return }; if k == 40 || (k >= 9 && self.met) { self.reveal(); return } } }
     }
     private func reveal() {
         guard !want.isEmpty else { return }; want = ""; wait.stopAnimating()
         UIView.animate(withDuration: 0.22, animations: { self.poster.alpha = 0; self.sheet.alpha = 0 }) { [weak self] _ in guard let self, self.want.isEmpty else { return }; self.poster.isHidden = true; self.sheet.isHidden = true }
     }
     private var downOn = true
-    /// 動画のページから届く様子: v=動画の番号 on=再生が始まった run=再生中 ctl=操作ボタンが出ている
+    /// 動画のページから届く様子: v=動画の番号 up=ページが来ている on=再生が始まった run=再生中 ctl=操作ボタンが出ている
     func heard(_ d: [String: Any]) {
         if Pad.on, let b = d["box"] as? [Double], b.count == 4, b[2] > 200, b[3] > 100 { let r = CGRect(x: b[0], y: b[1], width: b[2], height: b[3]); if spot?.at != r || spot?.room != room.size { spot = (r, room.size); fit() } }
-        if !want.isEmpty, d["v"] as? String == want, d["on"] as? Bool == true { reveal() }
+        if !want.isEmpty, d["v"] as? String == want { if d["up"] as? Bool == true { met = true }; if d["on"] as? Bool == true { reveal() } }
         let run = d["run"] as? Bool == true; running = run; play.accessibilityLabel = run ? "一時停止" : "再生"
         play.setImage(UIImage(systemName: run ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
         let c = !want.isEmpty || d["ctl"] as? Bool == true || !run; if c != downOn { downOn = c; if mode == .full, p == 0 { UIView.animate(withDuration: 0.2) { self.down.alpha = c ? 1 : 0 } } }
