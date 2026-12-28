@@ -14,6 +14,8 @@ IG = HEAD + '''<style>body{margin:0;background:#fff;font:15px system-ui}@media(p
 <script>const G=%s,add=(k)=>{for(let i=0;i<k;i++){const n=list.childElementCount,a=document.createElement('article');a.innerHTML=`<header><a href="/user${n}/">user${n}</a></header><div class="p" style="background:hsl(${n*47%%360} 60%% 70%%)"></div><section><a href="/p/x${n}/"><time datetime="2026-12-26">1時間</time></a></section><div><span dir="auto">${G[n%%5]} ${n}</span></div>`;list.append(a)}};
 // 本物と同じく、起動の画面(まっ白)のあとに、少し遅れて一覧が出る
 setTimeout(()=>add(14),700);const t=document.getElementById('top');let l=0;addEventListener('scroll',()=>{if(Math.abs(scrollY-l)>4){t.classList.toggle('off',scrollY>l&&scrollY>60);l=scrollY}if(scrollY+innerHeight>document.body.scrollHeight-900)add(6)})</script></html>''' % GOOD
+# IG_SOFT を付けて動かすと、ホームの印をもう一度押したときに、ページごとではなく新しい一覧だけが届く(本物のインスタがどちらなのかは分からないので、finger.sh は届くほう、run.sh は届かないほうで試す)
+if os.environ.get('IG_SOFT'): IG = IG.replace('</html>', '''<script>document.querySelector('#nav a[href="/"]').addEventListener('click',(e)=>{e.preventDefault();const x=new XMLHttpRequest();x.open('GET','/graphql/query');x.onload=()=>{JSON.parse(x.responseText);list.replaceChildren();add(14);for(const s of list.querySelectorAll('[dir=auto]'))s.textContent='新しい投稿 '+s.textContent};x.send()})</script></html>''')
 X = HEAD + '''<meta name="theme-color" content="#FFFFFF"><style>body{margin:0;font:15px system-ui;background:#fff}</style><div id="react-root"><div id="top" style="position:fixed;top:0;left:0;right:0;background:#fff;z-index:3;transition:transform .2s"><div style="height:53px;display:flex;align-items:center;padding:0 16px"><div><button data-testid="DashButton_ProfileIcon_Link" style="width:32px;height:32px;padding:0;border:0"><div data-testid="UserAvatar-Container-me_test"><img src="https://pbs.twimg.com/profile_images/1/me_normal.jpg" width=32 height=32></div></button></div></div><nav><div role="tablist" style="height:53px;border-bottom:1px solid #ddd;padding:16px;box-sizing:border-box">おすすめ　　フォロー中</div></nav></div>
 <main style="padding-top:106px"><div id="feed" style="position:relative"></div></main><a data-testid="AppTabBar_Home_Link" href="/home" style="position:fixed;bottom:0;left:0;right:0;height:80px;background:#fff">ホーム</a></div><div id="layers"></div><script>
 const G=%s,feed=document.getElementById('feed'),H=300,cells=[];let gen=0;feed.style.height='90000px';
@@ -56,6 +58,7 @@ class S(http.server.BaseHTTPRequestHandler):
             if not r.startswith('bytes='): return self.out(MOVIE, 'video/mp4', more={'Accept-Ranges': 'bytes'})
             a, _, b = r[6:].partition('-'); a = int(a or 0); b = min(n - 1, int(b) if b else n - 1)
             return self.out(MOVIE[a:b + 1], 'video/mp4', 206, {'Accept-Ranges': 'bytes', 'Content-Range': f'bytes {a}-{b}/{n}'})
+        if u.path == '/graphql/query': time.sleep(0.5); return self.out(json.dumps({'data': {'xdt_api__v1__feed__timeline__connection': {'edges': []}}, 'pad': 'x' * 600}).encode(), 'application/json')
         if 'HomeTimeline' in u.path or '/browse' in u.path: time.sleep(0.6); return self.out(b'{}', 'application/json')
         time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else TUBE
         # アカウントの切り替えの試験: ログインの画面と、名前の違うホーム

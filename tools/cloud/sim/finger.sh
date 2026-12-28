@@ -1,7 +1,7 @@
 #!/bin/bash
 # 本物の指と同じ触り方で、引っ張って読み直すのを試す。動きは録画して、離したところと戻るところを1コマずつ並べた写真にする。
 # 用意は setup.sh、触り方は finger/Finger.swift、数字での確かめは finger/judge.py
-source "$(dirname "$0")/setup.sh"; F="$H/finger"
+IG_SOFT=1; source "$(dirname "$0")/setup.sh"; F="$H/finger"
 echo "== 触る道具を用意する"
 python3 "$F/make.py" "$W/finger"; swiftc -O "$F/frames.swift" -o "$W/frames" 2>"$O/frames-build.txt" & T=$!
 xcodebuild build-for-testing -project "$W/finger/Finger.xcodeproj" -scheme Finger -destination "id=$U" -derivedDataPath "$W/fd" > "$O/finger-build.log" 2>&1 || { grep -E "error:" "$O/finger-build.log" | sort -u | head -20; tail -15 "$O/finger-build.log"; exit 1; }
