@@ -131,11 +131,11 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   };
 
   const seen = (e) => { const r = e?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? r : null; };
-  // 見えている投稿の判定が済んでから、まとめて見せる(すき間だらけの一覧を見せない)。長くても1.2秒
+  // 見えている投稿の判定が済んでから、まとめて見せる(すき間だらけの一覧を見せない)。長くても2秒
   const CARD = YT ? "ytm-rich-item-renderer, ytm-video-with-context-renderer" : "article"; let since = 0, tall = 0, me = null;
   const judged = () => {
     if (!D.documentElement.dataset.nfActive) return true; const a = [...D.querySelectorAll(CARD)].slice(0, 3); if (!a.length) return true;
-    since ||= performance.now(); return performance.now() - since > 1200 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
+    since ||= performance.now(); return performance.now() - since > 2000 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
   };
   // Xのホームの、いちばん上の段(自分の絵・ロゴ)。ここはアプリの帯で隠すので、高さを一度だけ測る
   const crest = () => {

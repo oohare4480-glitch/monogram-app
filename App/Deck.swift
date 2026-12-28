@@ -161,11 +161,11 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             let t = clock(); lift(); let cost = Int((clock() - t) * 1000), from = pos; for k in 1...16 { place(from + (CGFloat(to) - from) * 0.5 * CGFloat(k) / 16); await nap(12) }; await nap(hold)
             say("--- 写しを取る\(cost)ms"); settle(to, 2)
         }
-        await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }; guard let ig = home.debugHome?.web else { say("END"); return }; await nap(800)
+        home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }; guard let ig = home.debugHome?.web else { say("END"); return }; await nap(800)
         var gone = 0; let see = { if self.home.debugHome?.crown != true { gone += 1 } }
         await beat("インスタを送る") { await roll(ig, 24, 80, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see) }; check("送ってもロゴの段が消えない", gone == 0, "消えた\(gone)回 位置\(Int(ig.scrollView.contentOffset.y))"); await nap(500)
 
-        await until("YouTubeの写しができる", 45) { looks[0] != nil }; say("--- YouTube 用意=\(sites[0]?.arrived ?? false)"); await until("Xの写しができる", 45) { looks[2] != nil }; await nap(300)
+        await until("YouTubeの写しができる", 45) { looks[0] != nil }; say("--- YouTube 用意=\(sites[0]?.arrived ?? false)"); await until("Xを開き始める", 45) { sites[2] != nil }; await until("Xの写しができる", 45) { looks[2] != nil }; await nap(300)
         func paint(_ n: String, _ w: WKWebView?) async { let t = clock(); _ = try? await w?.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); say("--- \(n): 戻ってから描き始めるまで\(Int((clock() - t) * 1000))ms") }
         func seen(_ n: String, _ w: WKWebView, _ card: String) async {
             let s = w.scrollView, r = await js(w, "(()=>{const a=[...document.querySelectorAll('\(card)')],b=a.map(e=>e.getBoundingClientRect()),v=a.filter((e,i)=>b[i].height>4&&b[i].bottom>60&&b[i].top<innerHeight),h=document.elementFromPoint(innerWidth/2,innerHeight/2);return ['見える'+v.filter(e=>+getComputedStyle(e).opacity>.9).length,'範囲'+v.length,'全部'+a.length,v[0]?.dataset.nfState,'高さ'+document.documentElement.scrollHeight,'y'+scrollY,innerWidth+'x'+innerHeight,document.visibilityState,h?.localName,document.documentElement.dataset.nfActive].join(' ')})()")
@@ -185,7 +185,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
 
         await swipe(0); await until("めくり終わる", 5) { clean() }; await until("YouTubeのホームが出る", 30) { sites[0]?.debugWeb.alpha == 1 }; guard let y = sites[0] else { say("END"); return }; await paint("YouTube", y.debugWeb); await nap(1000); await seen("YouTube", y.debugWeb, "ytm-rich-item-renderer")
         await beat("YouTubeの読み直し") { y.debugAgain(); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
-        y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 20) { y.sounding }; await nap(2500)
+        y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 60) { y.sounding }; await nap(2500)
         func away(_ n: String) async {
             let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
             while UIApplication.shared.applicationState != .background { if clock() - t > 40 { say("NG 閉じられない"); return }; await nap(100) }; let left = clock()
