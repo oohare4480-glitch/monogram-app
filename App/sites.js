@@ -186,23 +186,24 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   if (h && (film || !YT)) {
     const P = Document.prototype, real = Object.getOwnPropertyDescriptor(P, "visibilityState")?.get, M = HTMLMediaElement.prototype, play0 = M.play, pause0 = M.pause, now = () => performance.now();
     if (real) {
-      const gone = () => real.call(D) !== "visible"; let cur = null, ran = -1e9, left = -1e9, asked = -1e9, cut = -1e9, keep = false;
+      const gone = () => real.call(D) !== "visible"; let cur = null, ran = -1e9, left = -1e9, asked = -1e9, cut = -1e9, keep = false, shut = false;
       // 流し続けているあいだだけ、ページには「見えている」と伝える(ページ自身が止めてしまうため)
       Object.defineProperty(P, "visibilityState", { configurable: true, enumerable: true, get() { return keep ? "visible" : real.call(this); } });
       Object.defineProperty(P, "hidden", { configurable: true, enumerable: true, get() { return keep ? false : real.call(this) !== "visible"; } });
       const loud = (v) => !v.muted && v.volume > 0;
-      const back = () => { if (keep && gone() && cur?.isConnected && cur.paused && !cur.ended && now() - left < 6000) play0.call(cur).catch(() => {}); };   // iPhoneが止めた分だけを、続きから流す
+      const back = () => { if (keep && (gone() || shut) && cur?.isConnected && cur.paused && !cur.ended && now() - left < 6000) play0.call(cur).catch(() => {}); };   // iPhoneが止めた分だけを、続きから流す
       M.pause = function () { if (this === cur && !this.paused) { if (keep && gone() && now() - left < 1000) return; asked = now(); if (gone()) keep = false; } return pause0.apply(this, arguments); };
       M.play = function () { if (this === cur && gone()) { keep = true; } return play0.apply(this, arguments); };
       for (const n of ["playing", "timeupdate"]) D.addEventListener(n, (e) => { const v = e.target; if (v instanceof HTMLVideoElement && !v.paused && loud(v)) { cur = v; ran = now(); } }, true);
       // iPhoneは、アプリが閉じ始めたところで先に動画を止め、少したってから「画面が隠れた」と伝えてくる。だれも頼んでいないのに止まった時刻を覚えておく
       D.addEventListener("pause", (e) => { if (e.target !== cur) return; if (asked < ran) cut = now(); if (gone()) back(); }, true);
       addEventListener("visibilitychange", (e) => {
-        if (!gone()) { keep = false; return; }
+        shut = false; if (!gone()) { keep = false; return; }
         left = now(); keep = !!cur?.isConnected && !cur.ended && asked < ran && (left - ran < 1500 || (cut > ran - 1000 && left - cut < 8000)); if (!keep) return;
         e.stopImmediatePropagation(); for (const t of [0, 120, 400, 1000, 2000]) t ? setTimeout(back, t) : back();
       }, true);
-      addEventListener("nf-bg", back);   // アプリからの後押し
+      // アプリからの「閉じた」の知らせ。ページに「隠れた」と伝わるのを待たずに、続きを流し始める(音の途切れを短くする)
+      addEventListener("nf-bg", () => { if (!keep && !gone() && cur?.isConnected && !cur.ended && cur.paused && asked < ran && cut > ran - 1000 && now() - cut < 4000) { keep = shut = true; left = now(); } back(); });
     }
   }
 }

@@ -6,7 +6,7 @@ import WebKit
 final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private let home = Browser(), tick = UISelectionFeedbackGenerator()
     private let stage = UIView(), cap = UIView(), strip = Strip()   // 写しを並べる台と、そのあいだ上の段を覆う帯
-    private var sites: [Int: Site] = [:], at = 1, awake = 1, tight = false, start: CGFloat = 1, pos: CGFloat = 1, moving = false, turn = 0
+    private var sites: [Int: Site] = [:], at = 1, awake = 1, tight = false, start: CGFloat = 1, pos: CGFloat = 1, moving = false, turn = 0, spent: [Double] = []   // spent: 払い始めにかかった時間(試験で見る)
     private var cards: [Int: UIView] = [:], looks: [Int: UIView] = [:]   // looks: 最後に見たときの写し。次に戻るとき、めくっているあいだ見せる
     private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
     override func viewDidLoad() {
@@ -52,6 +52,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
                 try? await Task.sleep(for: .seconds(wait)); while let me = self, me.moving || me.home.rolling || UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(500)) }
                 guard let self, !self.tight else { return }; guard self.sites[i] == nil else { continue }; self.prepare(i); guard let s = self.sites[i] else { continue }; await self.peek(s, i)
             }
+            // 最初の1回は用意に時間がかかるので、指が止まっているあいだに一度だけ空で済ませておく
+            guard let self, !self.moving, !self.home.rolling, self.view.window != nil else { return }; _ = self.page(self.at)?.view.resizableSnapshotView(from: CGRect(x: 0, y: self.brim, width: self.view.bounds.width, height: self.view.bounds.height - self.brim), afterScreenUpdates: false, withCapInsets: .zero)
+            self.cap.layoutIfNeeded(); self.stage.layoutIfNeeded(); self.tick.prepare()
         }
     }
     /// 先に開いた隣の画面を、今の画面の後ろで描かせて写しを取る。最初にめくったときから、中身が見えるように
@@ -74,14 +77,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             let q = strip.shown; strip.halt(); for v in cards.values { v.layer.removeAllAnimations() }
             for v in [stage, cap] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; place(q); return
         }
-        moving = true; for k in [at - 1, at + 1] { page(k)?.view.isHidden = false }   // 隣の本物は、写しの裏で早めに描き始めさせる
+        moving = true; let t0 = CACurrentMediaTime(); for k in [at - 1, at + 1] { page(k)?.view.isHidden = false }   // 隣の本物は、写しの裏で早めに描き始めさせる
         let r = CGRect(x: 0, y: brim, width: view.bounds.width, height: view.bounds.height - brim)
         for i in 0...2 {
             let v: UIView
             if i == at, let s = page(i)?.view.resizableSnapshotView(from: r, afterScreenUpdates: false, withCapInsets: .zero) { v = frame(s, i) } else if i != at, let l = looks[i] { v = l } else { v = frame(nil, i) }
             v.layer.transform = CATransform3DIdentity; v.frame = stage.bounds; cards[i] = v; stage.addSubview(v)
         }
-        stage.isHidden = false; stage.alpha = 1; strip.isHidden = false; cap.isHidden = false; place(CGFloat(at))
+        let t1 = CACurrentMediaTime(); stage.isHidden = false; stage.alpha = 1; strip.isHidden = false; cap.isHidden = false; place(CGFloat(at)); spent = [t1 - t0, CACurrentMediaTime() - t1]
         cap.alpha = 0; UIView.animate(withDuration: 0.12, delay: 0, options: .allowUserInteraction) { self.cap.alpha = 1 }
     }
     /// 写しがまだない画面は、地の色にロゴを置いた札にする
@@ -159,7 +162,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         /// 指で引く動きのまね
         func swipe(_ to: Int, hold: Int = 0) async {
             let t = clock(); lift(); let cost = Int((clock() - t) * 1000), from = pos; for k in 1...16 { place(from + (CGFloat(to) - from) * 0.5 * CGFloat(k) / 16); await nap(12) }; await nap(hold)
-            say("--- 写しを取る\(cost)ms"); settle(to, 2)
+            say("--- 払い始め\(cost)ms \(spent.map { Int($0 * 1000) })"); settle(to, 2)
         }
         home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }; guard let ig = home.debugHome?.web else { say("END"); return }; await nap(800)
         var gone = 0; let see = { if self.home.debugHome?.crown != true { gone += 1 } }
