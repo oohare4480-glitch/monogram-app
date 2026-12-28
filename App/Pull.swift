@@ -127,7 +127,7 @@ import WebKit
     }
     private func land(_ ok: Bool) {
         link?.invalidate(); link = nil; sheet?.removeFromSuperview(); sheet = nil; shot = nil; rising = false
-        if ok, path.to < floor { busy = true; since = CACurrentMediaTime(); if frozen { picture(Self.hold) } }
+        if ok, path.to < floor { busy = true; since = CACurrentMediaTime(); if frozen { picture(Self.hold) }; Task { [weak self] in try? await Task.sleep(for: .milliseconds(300)); self?.recap() } }
         else if shift > 0 { glide(0) { [weak self] in guard let self, !self.busy, !self.rising else { return }; self.den.isHidden = true; self.ring.reset(); self.bare() } }
         landed?.resume(returning: ok); landed = nil
     }
@@ -163,6 +163,12 @@ import WebKit
         }
         if foot > 20, foot < 160, sole == nil, foot - on > 20 { sole = lay(h - foot + on, foot - on, at: h - foot, foot) }
         if hat > 20, hat < 90, cap == nil { cap = lay(top + on, hat, at: top, hat) }
+    }
+    /// 下から流れて戻ったときは、上の段(送っているあいだは引っ込んでいる)が、まだ出てくる途中の写しになっていることがある。出そろったころに撮り直して、上に重ねる。今の段は fill の下に隠れているので、一覧だけから撮る
+    private func recap() {
+        let s = web.scrollView; guard busy, !ending, let c = cap, abs(s.contentOffset.y - rest) < 1 else { return }; let r = CGRect(x: 0, y: s.contentOffset.y + top + shown, width: c.bounds.width, height: c.bounds.height)
+        guard let v = s.resizableSnapshotView(from: r, afterScreenUpdates: false, withCapInsets: .zero) else { return }
+        v.frame = c.bounds; v.alpha = 0; c.addSubview(v); UIView.animate(withDuration: 0.15, delay: 0, options: .allowUserInteraction) { v.alpha = 1 }
     }
     private func bare() { sole?.removeFromSuperview(); sole = nil; cap?.removeFromSuperview(); cap = nil }
     /// 読み直すあいだ見せておく、今の一覧の写し
