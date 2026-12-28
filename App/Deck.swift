@@ -191,9 +191,16 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         say("--- 前回の写し \(LastScreen.debugList)"); home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }
         for i in [1, 2, 0] {
             let s = Accounts.sides[i], t = Accounts.titles[s]!
-            func path() -> String { let u = i == 1 ? home.debugHome?.web.url : sites[i]?.debugWeb.url; return (u?.host ?? "") + (u?.path ?? "") }
-            func here() -> Bool { !pan.isEnabled ? false : i == 1 ? home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false : sites[i]?.arrived == true && ["x.com/home", "m.youtube.com/"].contains(path()) }
-            func login() -> Bool { pan.isEnabled && (i == 1 ? home.debugHome?.ready == true : sites[i]?.arrived == true) && ["www.instagram.com/accounts/login", "x.com/i/flow/login", "accounts.google.com/ServiceLogin"].contains(path().hasSuffix("/") ? String(path().dropLast()) : path()) }
+            func path() -> String {
+                let u: URL? = i == 1 ? home.debugHome?.web.url : sites[i]?.debugWeb.url; var p = (u?.host ?? "") + (u?.path ?? "")
+                if p.hasSuffix("/") { p.removeLast() }; return p
+            }
+            func open() -> Bool { guard pan.isEnabled else { return false }; if i == 1 { return home.debugHome?.ready == true }; return sites[i]?.arrived == true }
+            func here() -> Bool {
+                guard open() else { return false }; if i == 1 { guard let h = home.debugHome else { return false }; return h.crown && h.resting }
+                return path() == "x.com/home" || path() == "m.youtube.com"
+            }
+            func login() -> Bool { let p = path(); return open() && (p == "www.instagram.com/accounts/login" || p == "x.com/i/flow/login" || p == "accounts.google.com/ServiceLogin") }
             func pill() -> Bool { i == 1 ? home.debugPill : sites[i]?.debugPill == true }
             if i != 1 { prepare(i); jump(i) }; await until(t + "が開く", 40) { here() }; await until(t + "の1つ目の名前が分かる", 10) { Accounts.one(s).signed }; await nap(3200)   // 前回の画面を取り終わるのを待つ
             let first = names(s); _ = await js("localStorage.who='a'"); check(t + "は1つだけ、戻るボタンは出ない", first.count == 1 && !pill(), "\(first)")
@@ -277,7 +284,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); await away("BG2"); await nap(1000)
         // アプリを離れるときの写し。前の作り方(次に描くのを待つ)では、離れているあいだ返事が来ないことを、並べて確かめる
         ig.scrollView.contentOffset.y = 0; await nap(600); home.debugOld = 0; await away("BG3", film: false); say("--- 前の作り方の写しの返事 \(home.debugOld)秒(-1は、離れているあいだに来なかった)")
-        check("フィルターのボタンがXに出る", x.debugSift); say("--- 写し \(LastScreen.debugList)")
+        check("フィルターのボタンがXに出る", (sites[2] ?? x).debugSift); say("--- 写し \(LastScreen.debugList)")
         say("END")
     }
     #endif
@@ -362,7 +369,8 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         cover(); web.alpha = 0; home.adopt(page) { [weak self] in self?.heard($0) }; web.load(URLRequest(url: Accounts.start(side) ?? kind.url))
     }
     /// 用意ができるまでの覆い。前回の一番上の画面を、なければロゴを出す
-    private var ghost: UIImageView?, kept = false, side: String { kind == .x ? "x" : "yt" }
+    private var ghost: UIImageView?, kept = false
+    private var side: String { kind == .x ? "x" : "yt" }
     private let born = CACurrentMediaTime(); private var timed = false
     private func cover() {
         guard ghost == nil, let i = LastScreen.sides[side] else { if ghost == nil { medal.startAnimating() }; return }
