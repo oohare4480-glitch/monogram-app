@@ -29,6 +29,9 @@ import WebKit
         let s = web.scrollView, y = rest - s.contentOffset.y
         if busy || rising { if busy, y > 0.5, !s.isTracking, CACurrentMediaTime() - since < 0.2 { s.contentOffset.y = rest }; return }   // 離した直後のはね返りは、こちらの動きに任せる
         guard y > 0.5, may?() != false else { if !den.isHidden { den.isHidden = true; bare() }; armed = false; return }
+        #if DEBUG
+        spy()
+        #endif
         if den.isHidden { den.isHidden = false; ring.reset() }; if sole == nil, s.isTracking { shoe(y) }
         gap(y); ring.fill = (y - 16) / (Self.need - 16); guard s.isTracking else { return }
         if y > Self.need * 0.5, !armed { tap.prepare() }
@@ -43,6 +46,15 @@ import WebKit
     private var link: CADisplayLink?, path = (from: CGFloat(0), to: CGFloat(0), start: 0.0, time: 0.0), sheet: UIView?, shot: UIView?, landed: CheckedContinuation<Bool, Never>?, floor: CGFloat = 0
     #if DEBUG
     var trace: [CGFloat] = []   // 1コマごとの位置(試験で見る)
+    // -finger : 一覧がどれだけ下がって見えているかを、1コマごとに書類フォルダの pull.txt に残す(tools/cloud/sim/finger.sh)
+    private static let spying = ProcessInfo.processInfo.arguments.contains("-finger"); private var eye: CADisplayLink?, lines: [String] = []
+    private func spy() { guard Self.spying, eye == nil else { return }; let l = CADisplayLink(target: self, selector: #selector(seen)); l.add(to: .main, forMode: .common); eye = l }
+    @objc private func seen(_ l: CADisplayLink) {
+        let s = web.scrollView, y = max(0, rest - s.contentOffset.y) + (s.layer.presentation()?.transform.m42 ?? s.transform.ty), v = leaf.map { leafY + ($0.layer.presentation()?.transform.m42 ?? 0) } ?? y
+        lines.append(String(format: "%.4f %@ %.1f %.1f %@", Date().timeIntervalSince1970, web.url?.host ?? "-", y, v, (s.isTracking ? "指" : "") + (busy ? "待" : "") + (rising ? "流" : "") + (leaf != nil ? "写" : "")))
+        guard !busy, !rising, !s.isTracking, y < 0.5 else { return }; eye?.invalidate(); eye = nil
+        let u = URL.documentsDirectory.appending(path: "pull.txt"), old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""; try? (old + lines.joined(separator: "\n") + "\n").write(to: u, atomically: true, encoding: .utf8); lines = []
+    }
     /// 指で引いたまま止めたところ・離したところを、写真に撮る(試験で見る)
     func debugPull(_ y: CGFloat) { den.isHidden = false; ring.reset(); shoe(0); web.scrollView.contentOffset.y = rest - y; gap(y); ring.fill = (y - 16) / (Self.need - 16) }
     func debugLet() { settle(max(0, rest - web.scrollView.contentOffset.y), 0); onPull?() }
@@ -56,7 +68,7 @@ import WebKit
         guard s.contentOffset.y > goal + 4 else { if into { start() }; return true }
         s.stopScrollingAndZooming(); if calm { s.contentOffset.y = goal; if into { start() }; return true }; rising = true   // はずみで流れているなら、まず止める
         #if DEBUG
-        trace = [s.contentOffset.y]
+        trace = [s.contentOffset.y]; spy()
         #endif
         let h = max(1, web.bounds.height - top - foot), span = h * 2.6; var from = s.contentOffset.y
         if from - goal > span * 1.15 {
@@ -88,7 +100,12 @@ import WebKit
 
     // MARK: 下げて待つ・戻す
     /// 一番上で、一覧を少し下げて待つ
-    func start() { guard !busy, !rising else { return }; settle(0, 0) }
+    func start() {
+        guard !busy, !rising else { return }; settle(0, 0)
+        #if DEBUG
+        spy()
+        #endif
+    }
     /// 今 y だけ下がっている一覧を、待つ位置へ動かす。はね返りと別々に動かすと2つの動きが重なって見えるので、ここから先はこの動き1つだけにする
     private func settle(_ y: CGFloat, _ speed: CGFloat) {
         let s = web.scrollView, d = Self.hold - y; busy = true; armed = false; since = CACurrentMediaTime(); if sole == nil { shoe(y) }; if frozen { picture(y) }

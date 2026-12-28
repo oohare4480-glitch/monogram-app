@@ -207,6 +207,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     #if DEBUG
     /// 自動の試験(Deck の demo)から見るところ
     var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, !crown.isHidden, $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
+    var debugPages: [(String, WKWebView)] { all.map { ("ig" + ($0 === guest ? "(重ねる)" : "") + ($0.web.url?.path ?? "-"), $0.web) } + beside.map { ($0.root + ($0.web.url?.path ?? "-"), $0.web) } }
     var debugAlone: Bool { guest == nil && tabs.dropFirst().allSatisfy { $0 == nil } }
     func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true], t) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす

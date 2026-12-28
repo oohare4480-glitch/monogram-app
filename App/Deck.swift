@@ -16,13 +16,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         home.onAccount = { [weak self] in self?.account(1, $0) }
         home.onReady = { [weak self] in
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
-            self?.stock(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts"].contains($0) }) { Trail.shared.ask(on: me) }
+            self?.stock(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger"].contains($0) }) { Trail.shared.ask(on: me) }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(forget), name: UIApplication.didEnterBackgroundNotification, object: nil)
         for (n, y) in [(UIApplication.willResignActiveNotification, true), (UIApplication.didBecomeActiveNotification, false)] { NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { await TextReader.shared.sleep(y) } } }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Deck, _: UITraitCollection) in me.forget(); Task { await LastScreen.warm(dark: me.traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) } }
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments; if a.contains("-demo") { Task { await demo() } }; if a.contains("-accounts") { Task { await people() } }
+        if a.contains("-finger") { home.debugLean(); stamp() }; if a.contains("-finger") || a.contains("-pages") { Task { await pages() } }
         if let i = a.firstIndex(of: "-site"), let n = Int(a[i + 1]) { Task { while !home.canHost { try? await Task.sleep(for: .milliseconds(100)) }; prepare(n); jump(n)
             if a.contains("-reeltest"), let t = sites[n] { await t.reelTest(); return }   // ショートを自動で送り、次が始まるまでの時間を測る
             guard let k = a.firstIndex(of: "-sitejs"), let w = sites[n]?.debugWeb, let u = URL(string: a[k + 1]) else { return }   // -sitejs URL 秒 JSファイル : その画面で測る
@@ -179,6 +180,20 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         for (k, s) in sites where k != at && k != keep && !s.sounding { shut(k) }
     }
     #if DEBUG
+    /// -finger : 左上に今の時刻を1コマごとに出し、始めに一瞬だけ画面を桃色にする。録画のどのコマが、いつのものかを合わせるため(tools/cloud/sim/finger)
+    private func stamp() {
+        let l = watch; l.frame = CGRect(x: 14, y: 22, width: 76, height: 16); l.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold); l.textColor = .white; l.backgroundColor = .black; l.textAlignment = .center; l.layer.zPosition = 99; view.addSubview(l)
+        let d = CADisplayLink(target: self, selector: #selector(ticked)); d.add(to: .main, forMode: .common)
+        Task { try? await Task.sleep(for: .seconds(4)); let p = UIView(frame: view.bounds); p.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1); view.addSubview(p); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8); try? await Task.sleep(for: .milliseconds(300)); p.removeFromSuperview() }
+    }
+    private let watch = UILabel()
+    @objc private func ticked() { watch.text = String(format: "%.3f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000)) }
+    /// -pages : どの番号の係が、どのWebページを受け持っているかを、2秒ごとに pages.txt に書く(計算の時間を、ページごとに分けて見るため)
+    private func pages() async {
+        var lines: [String] = [], had = Set<String>()
+        while true { for (n, w) in home.debugPages { let s = "\(w.value(forKey: "_webProcessIdentifier") ?? "?") \(n)"; if had.insert(s).inserted { lines.append(String(format: "%.1f ", Date().timeIntervalSince1970) + s) } }
+            try? lines.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "pages.txt"), atomically: true, encoding: .utf8); try? await Task.sleep(for: .seconds(2)) }
+    }
     /// -accounts : にせのサイトで、アカウントの追加・切り替え・取り外しを自動で試し、書類フォルダの accounts.txt に書く(tools/cloud/sim)
     private func people() async {
         var lines: [String] = []; let out = URL.documentsDirectory.appending(path: "accounts.txt"), clock = CACurrentMediaTime

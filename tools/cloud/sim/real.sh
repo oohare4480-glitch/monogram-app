@@ -1,5 +1,5 @@
 #!/bin/bash
-# iPhoneの模擬機で、本物のX(ログインなし)を開き、アプリが落ちないかを見る。GitHubの使い捨てのMacの中だけで動かす。
+# iPhoneの模擬機で、本物のX(ログインなし)を開き、アプリが落ちないかを見る。本物のYouTube(ログインなし)では、ページごとの計算の時間とメモリ、送ったときのコマを、フィルターあり・なしで測る。GitHubの使い捨てのMacの中だけで動かす。
 # インスタへの通信は -noig で全部止める。いいね・投稿・ログインはしない。開いて、送って、切り替えるだけ
 set -uo pipefail
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "GitHubのMacの中だけで動かしてください"; exit 2; }
@@ -21,6 +21,14 @@ for A in "-noig -site 2" "-noig -lockdown -site 2"; do
     kill -0 "$P" 2>/dev/null || { echo "NG $((k*2))秒で落ちました: $A"; BAD=1; break; }; done
   [ $BAD = 1 ] || echo "OK 44秒動いていた: $A"
 done | tee "$O/real.txt"
+# 本物のYouTube: 開いて、送って、ショートを払う(tools/dev/perf.js)。フィルターあり(1)・なし(2)を比べる
+D=$(xcrun simctl get_app_container "$U" $B data)/Documents; N=0
+for A in "" "-nofilter"; do
+  N=$((N+1)); rm -f "$D/site.txt" "$D/pages.txt" "$D/trail.txt"; python3 tools/cloud/sim/ps.py "$O/ps$N.txt" 75 & PS=$!
+  xcrun simctl launch --terminate-running-process "$U" $B -noig -site 0 -pages $A -sitejs https://m.youtube.com/ 20 "$PWD/tools/dev/perf.js" >/dev/null
+  for k in 1 2 3 4 5 6; do sleep 11; xcrun simctl io "$U" screenshot --type=jpeg "$O/shots/yt$N-$k.jpg" >/dev/null 2>&1; done; wait $PS; for f in site pages trail; do cp "$D/$f.txt" "$O/$f$N.txt" 2>/dev/null; done
+  echo "=== YouTube ${A:-フィルターあり}"; cat "$O/site$N.txt"; echo; python3 tools/cloud/sim/ps.py --sum "$O/ps$N.txt" "$O/pages$N.txt"
+done 2>&1 | tee "$O/youtube.txt"
 xcrun simctl spawn "$U" log show --last 4m --style compact --predicate 'process == "Checker" AND messageType >= 16' 2>/dev/null | tail -150 > "$O/app-errors.txt"
 sleep 8; cp ~/Library/Logs/DiagnosticReports/*hecker* ~/Library/Logs/DiagnosticReports/*WebKit* "$O/" 2>/dev/null; ls ~/Library/Logs/DiagnosticReports 2>/dev/null
 sips -Z 700 "$O"/shots/*.jpg >/dev/null 2>&1; ! grep -q NG "$O/real.txt"
