@@ -441,13 +441,12 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             guard t.stale === mark else { return }
             var box = mark; if let p = t.pull { box = p.freeze() ?? mark } else if let v = t.web.snapshotView(afterScreenUpdates: false) { t.web.addSubview(v); box = v }
             t.stale = box; t.ready = false; t.turning = true; let since = CACurrentMediaTime()
-            // ホームは、まず中身だけを新しくしてみる(ページごと読み直すより、ずっと軽い)。この版で一度でも届かなければ、次からは試さない
-            let v = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "", k = "soft-ig"
-            if t === tabs[0], t.web.url?.path == "/", UserDefaults.standard.string(forKey: k) != v {
-                let ok = (try? await t.web.callAsyncJavaScript("return await new Promise(r=>{addEventListener('nf-fresh-end',e=>r(!!e.detail),{once:true});dispatchEvent(new Event('nf-fresh'));setTimeout(()=>r(false),9000)})", contentWorld: .page)) as? Bool == true
+            // ホームは、まず中身だけを新しくしてみる(ページごと読み直すより、ずっと軽い)。この版で2回続けて届かなければ、次からは試さない
+            let v = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "", k = "soft-ig", lost = UserDefaults.standard.string(forKey: k)?.split(separator: " ").map(String.init) ?? [], miss = lost.first == v ? Int(lost.last ?? "") ?? 0 : 0
+            if t === tabs[0], t.web.url?.path == "/", miss < 2 {
+                let ok = (try? await t.web.callAsyncJavaScript("return await new Promise(r=>{addEventListener('nf-fresh-end',e=>r(!!e.detail),{once:true});dispatchEvent(new Event('nf-fresh'));setTimeout(()=>r(false),10000)})", contentWorld: .page)) as? Bool == true
                 Trail.shared.note(String(format: "インスタの読み直し 中身だけ=%@ %.1f秒", ok ? "できた" : "だめ", CACurrentMediaTime() - since))
-                guard t.stale === box else { return }; if ok { t.turning = false; t.ready = true; uncover(t); return }
-                UserDefaults.standard.set(v, forKey: k)
+                UserDefaults.standard.set(ok ? nil : "\(v) \(miss + 1)", forKey: k); guard t.stale === box else { return }; if ok { t.turning = false; t.ready = true; uncover(t); return }
             }
             if t.root == "/reels/" { go(t) } else { t.web.reload() }
             try? await Task.sleep(for: .seconds(10)); if t.stale === box { uncover(t) }

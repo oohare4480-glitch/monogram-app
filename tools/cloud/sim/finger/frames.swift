@@ -1,8 +1,8 @@
 // 録画から、見たいところを1コマずつ取り出し、時刻を付けて1枚に並べる。一覧が何pt下がって見えているかも、絵そのものから測る
 // (アプリの申告した数字だけでは、頼んだとおりに描かれたか分からない。#63では、数字は合格なのに、一覧が元の位置へ戻されていた)。
-// 使い方: swiftc -O frames.swift -o frames; frames 録画.mp4 出す場所 合図の時刻 "名前|始まりの時刻|長さ|間隔|比べる絵の時刻|一覧の上の端(pt)" …
+// 使い方: swiftc -O frames.swift -o frames; frames 録画.mp4 出す場所 録画中のどこかの時刻 "名前|始まりの時刻|長さ|間隔|比べる絵の時刻|一覧の上の端(pt)" …
 // 測った結果は、1コマ1行で「見た目 名前 時刻 下がり ずれの大きさ 下の段の変わり方 上の段の変わり方」。judge.py が読む
-// 合図は、アプリが画面いっぱいに一瞬だけ出す桃色(App/Deck.swift の stamp)。録画の時計と本物の時計を、これで合わせる
+// コマの時刻は、アプリが画面の上の端に1コマごとに出している白黒24マス(App/Deck.swift の ticked)を読んで決める。録画の時計は、忙しいMacでは0.3秒ほどずれることがあった(#87)
 import AVFoundation
 import CoreGraphics
 import CoreText
@@ -31,7 +31,7 @@ func drop(_ now: [Float], _ base: [Float], _ from: Double) -> (Double, Float) {
 let asset = AVURLAsset(url: URL(fileURLWithPath: a[1])); let gate = DispatchSemaphore(value: 0); var track: AVAssetTrack?
 Task { track = try? await asset.loadTracks(withMediaType: .video).first; gate.signal() }; gate.wait(); guard let track else { print("録画を読めません"); exit(1) }
 let rgb = CGColorSpaceCreateDeviceRGB(), info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-var zero: Double?, count = 0, last: (Double, CGImage)?, prior: (Double, [Float])?
+var count = 0, last: (Double, CGImage)?, prior: (Double, [Float])?
 /// 1コマのうち、上の部分と下の部分だけを、並べる大きさの1枚にする(全部のコマを大きいまま持つと、メモリが足りなくなる)
 func image(_ b: CVPixelBuffer) -> CGImage? {
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
@@ -42,19 +42,33 @@ func image(_ b: CVPixelBuffer) -> CGImage? {
     if let d = all.cropping(to: CGRect(x: 0, y: h - lo, width: w, height: lo)) { c.draw(d, in: CGRect(x: 0, y: 0, width: dw, height: lower)) }
     return c.makeImage()
 }
-func pink(_ b: CVPixelBuffer) -> Bool {
+/// 白黒24マスの時計を読む。1マス10pt、左の端は120pt、上の端は2pt
+func clock(_ b: CVPixelBuffer) -> Double? {
     CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
-    let q = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self), r = CVPixelBufferGetBytesPerRow(b)
-    return [(0.5, 0.3), (0.3, 0.5), (0.7, 0.7)].allSatisfy { x, y in let o = Int(Double(H) * y) * r + Int(Double(W) * x) * 4; return q[o] > 200 && q[o + 1] < 70 && q[o + 2] > 200 }
+    let q = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self), r = CVPixelBufferGetBytesPerRow(b), y = Int(7 / pt); var v: [Int] = []
+    for i in 0..<24 { let x = Int((125 + Double(i) * 10) / pt); var s = 0; for dy in -1...1 { for dx in -1...1 { s += Int(q[(y + dy) * r + (x + dx) * 4 + 1]) } }; s /= 9; if s >= 100, s <= 155 { return nil }; v.append(s) }
+    guard v[0] > 155, v[1] < 100, v[23] > 155 else { return nil }; var c = 0; for i in 2..<22 { c = c << 1 | (v[i] > 128 ? 1 : 0) }
+    guard (c.nonzeroBitCount & 1 == 1) == (v[22] > 128) else { return nil }; let s = Int(sync * 1000); var d = (c - (s & 0xFFFFF)) & 0xFFFFF; if d > 0x80000 { d -= 0x100000 }; return Double(s + d) / 1000
 }
-/// 録画を頭から読む。読み切れたら true
+/// 1回目: コマごとの時刻だけを読む。アプリが忙しくて時計が止まっているコマは、録画の時計で進める
+var times: [Double] = []
+func tell(_ track: AVAssetTrack) -> Bool {
+guard let reader = try? AVAssetReader(asset: asset) else { return false }; let out = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
+out.alwaysCopiesSampleData = false; reader.add(out); reader.startReading(); times = []; var had = 0.0, at = 0.0, read = 0, far = 0.0
+while let s = out.copyNextSampleBuffer() {
+    guard let b = CMSampleBufferGetImageBuffer(s) else { continue }; let t = CMSampleBufferGetPresentationTimeStamp(s).seconds
+    if let c = clock(b) { read += 1; if c != had, had == 0 || abs(c - (had + t - at)) < 3 { if had > 0 { far = max(far, abs(c - (had + t - at))) }; had = c; at = t } }
+    times.append(had > 0 ? had + t - at : 0)
+}
+print("\(W)×\(H) 時計が読めたコマ \(read)/\(times.count)", String(format: "録画の時計のずれ 最大%.2f秒", far)); return reader.status == .completed && times.count > 100 && read > times.count / 5
+}
+/// 2回目: 見たいコマを取り出す。読み切れたら true
 func scan(_ track: AVAssetTrack) -> Bool {
 guard let reader = try? AVAssetReader(asset: asset) else { return false }; let out = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H])
-out.alwaysCopiesSampleData = false; reader.add(out); reader.startReading(); wants = asked; zero = nil; count = 0; last = nil; prior = nil
+out.alwaysCopiesSampleData = false; reader.add(out); reader.startReading(); wants = asked; count = 0; last = nil; prior = nil
 while let s = out.copyNextSampleBuffer() {
-    guard let b = CMSampleBufferGetImageBuffer(s) else { continue }; let t = CMSampleBufferGetPresentationTimeStamp(s).seconds; count += 1
-    if zero == nil { if pink(b) { zero = t; print(String(format: "合図は録画の%.2f秒", t)) } else { continue } }
-    let now = sync + t - zero!; var img: CGImage?
+    guard let b = CMSampleBufferGetImageBuffer(s) else { continue }; count += 1
+    guard count <= times.count, times[count - 1] > 0 else { continue }; let now = times[count - 1]; var img: CGImage?
     if wants.contains(where: { $0.still > 0 && now > min($0.still, $0.from) - 4 && now < max($0.still, $0.from + $0.len) + 4 }) {
         let r = rows(b)
         for i in wants.indices where wants[i].still > 0 {
@@ -72,8 +86,8 @@ while let s = out.copyNextSampleBuffer() {
 }
 print("\(W)×\(H) コマ \(count) \(reader.status == .completed ? "読み切れた" : "途中で止まった \(reader.error?.localizedDescription ?? "")")"); return reader.status == .completed && count > 100
 }
-for (w, h) in [(432, 940), (216, 470), (402, 874)] { W = w; H = h; if scan(track) { break } }
-if zero == nil { print("合図が見つかりません"); exit(1) }
+for (w, h) in [(432, 940), (216, 470), (402, 874)] { W = w; H = h; if tell(track), scan(track) { break }; count = 0 }
+if count == 0 { print("録画の時計を読めません"); exit(1) }
 for i in wants.indices where wants[i].still > 0 {
     if wants[i].base.isEmpty { wants[i].base = prior?.1 ?? [] }; guard !wants[i].base.isEmpty else { print("比べる絵なし", wants[i].name); continue }; let b = wants[i].base
     // 動いてはいけない所: いちばん下のメニューと、一覧のすぐ上の段(Xでは「おすすめ・フォロー中」、ほかはアプリの帯)

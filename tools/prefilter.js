@@ -206,7 +206,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     const stop = (e) => e.preventDefault(); due = true; askAt = feedAt = 0; scrollTo(0, 0); addEventListener("click", stop); b.click(); removeEventListener("click", stop);
     const look = () => {
       const n = performance.now(); if (feedAt) { if (n - feedAt < 150) firstAt = 0; else if (settled() || n - feedAt > 1500) return end(true); }
-      else if (n - t0 > 3000 || (!askAt && n - t0 > 400)) return end(false);
+      else if (n - t0 > 8000 || (!askAt && n - t0 > 1200)) return end(false);   // 通信が始まっているなら、遅くても待つ(ページごと読み直すほうが、もっと重い)
       setTimeout(look, 60);
     }; setTimeout(look, 60);
   });

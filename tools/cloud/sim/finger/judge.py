@@ -4,12 +4,14 @@
 1行 = 時刻 サイト 一覧の下がり 見えている一覧の下がり 印(指=触っている 流=流れて戻る 待=読み直し中 写=写しを出している) 指が動いた分 一覧の上の端
 数字は、アプリが「こう描いてと頼んだ値」。iPhoneが頼んだとおりに描いたかは、録画から測った位置とくらべる(#63では、数字は合格なのに、一覧が元の位置へ戻されていた)"""
 import re, sys
-sys.stdout.reconfigure(encoding='utf-8'); runs, bad = [], 0
+sys.stdout.reconfigure(encoding='utf-8'); runs, bad, undone, cut_ = [], 0, [], True
 for l in open(sys.argv[1], encoding='utf8'):
     p = l.split()
+    if p and p[0] == '--': cut_ = True   # アプリが1回分を書き終えた印。途中で0.4秒より長く間があいても、忙しくて止まっていただけなので、分けない
+    if p and p[0] == '戻された': undone.append(l.strip()[5:])
     if len(p) >= 4 and re.match(r'\d+\.\d+$', p[0]):
         t, y, v, f = float(p[0]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else ''
-        if not runs or runs[-1]['host'] != p[1] or t - runs[-1]['a'][-1][0] > 0.4: runs.append({'host': p[1], 'a': []})
+        if cut_ or runs[-1]['host'] != p[1]: runs.append({'host': p[1], 'a': []}); cut_ = False
         runs[-1]['a'].append((t, v, f, float(p[5]) if len(p) > 5 else 0)); runs[-1]['top'] = float(p[6]) if len(p) > 6 else 115
 # 離したところ(指→待)と、読み直しが済んで戻るところ
 cut = []
@@ -22,7 +24,7 @@ if '--frames' in sys.argv:
         a = r['a']; still = a[0][0] - .06
         if '流' in a[0][2]: still = runs[i - 1]['a'][-1][0] + .5 if i and runs[i - 1]['host'] == r['host'] else 0   # 下から流れて戻るときは、その前に一番上にいたとき
         if r['go'] is None: print('%s-引いただけ|%.3f|1.2|0.033|%.3f|%.0f' % (r['n'], a[0][0], still, r['top'])); continue
-        t = a[r['go']][0]; print('%s-離す|%.3f|1.5|0.024|%.3f|%.0f' % (r['n'], t - .5, still, r['top'])); print('%s-戻る|%.3f|0.9|0.016|%.3f|%.0f' % (r['n'], a[r['done']][0] - .3, a[-1][0] + .4, r['top']))
+        t = a[r['go']][0]; print('%s-離す|%.3f|1.5|0.024|%.3f|%.0f' % (r['n'], t - .5, still, r['top'])); print('%s-戻る|%.3f|0.9|0.016|%.3f|%.0f' % (r['n'], a[r['done']][0] - .3, a[-1][0] + .5, r['top']))   # 中身が新しくなっているので、戻りきったあとの絵とくらべる
     sys.exit()
 seen = {}   # 録画の絵から測った位置
 if len(sys.argv) > 2:
@@ -30,12 +32,13 @@ if len(sys.argv) > 2:
         p = l.split()
         if len(p) in (6, 7) and p[0] == '見た目': seen.setdefault(p[1], []).append(tuple(map(float, p[2:])))
 def look(r, part):
-    """録画に写っている位置が、アプリの申告どおりか。録画は少し遅れて届くので、いちばん合う遅れを探してからくらべる"""
+    """録画に写っている位置が、アプリの申告どおりか。描かれるまでに1〜2コマかかるので、いちばん合う遅れを探してからくらべる"""
     n = r['n'] + '-' + part; s = [x for x in seen.get(n, []) if x[2] < 14]; a = r['a']
     if not seen: return
     if len(s) < 5: ok(n + ' 見た目: 録画から位置を測れる', len(seen.get(n, [])) == 0 and '流' in a[0][2], '測れたコマ%d/%d' % (len(s), len(seen.get(n, [])))); return
-    def off(x, late): return min((abs(x[1] - v) for v in [b[1] for b in a if abs(b[0] - (x[0] - late)) < .026] or [0]), default=0)
-    late = min((k * .01 for k in range(-4, 36)), key=lambda k: sum(min(20, off(x, k)) for x in s)); d = sorted(off(x, late) for x in s)
+    def off(late):   # 記録のない時刻のコマは、くらべない
+        d = [min(q) for q in ([abs(x[1] - b[1]) for b in a if abs(b[0] - (x[0] - late)) < .026] for x in s) if q]; return sorted(d) if len(d) >= max(5, len(s) * .3) else [99] * 5
+    late = min((k * .01 for k in range(-6, 7)), key=lambda k: sum(min(20, v) for v in off(k)) / len(off(k))); d = off(late)
     ok(n + ' 見た目: 申告した位置に描かれている', d[int(len(d) * .9)] < 4, '測れたコマ%d/%d 録画の遅れ%.2f秒 ずれ 真ん中%.1f 9割%.1f 最大%.1f' % (len(s), len(seen[n]), late, d[len(d) // 2], d[int(len(d) * .9)], d[-1]))
     rest = [x[1] for x in s if any('待' in b[2] and abs(b[1] - 56) < .6 for b in a if abs(b[0] - (x[0] - late)) < .02)]
     if part == '離す' and rest: ok(n + ' 見た目: 下がったまま待つ', all(abs(v - 56) < 4 for v in rest), '%.1f〜%.1f %dコマ' % (min(rest), max(rest), len(rest)))
@@ -59,5 +62,6 @@ for r in runs:
     leave = next((k for k in range(len(after) - 1, hit, -1) if after[k][1] > 54.5), hit); stay = [x[1] for x in after[hit:leave + 1]]; ok(f'{n} {kind}: 待つあいだ動かない', all(abs(v - 56) < 3 for v in stay), '%.1f〜%.1f %.1f秒' % (min(stay), max(stay), after[leave][0] - after[hit][0]))
     end = [x[1] for x in after[leave:]]; up = max((q - p for p, q in zip(end, end[1:])), default=0); ok(f'{n} {kind}: 済んだら1つの動きで戻る', end[-1] < 2 and up < 2, '戻りきるまで%dms 逆もどり%.1f 1コマの最大%.0f' % ((after[-1][0] - after[leave][0]) * 1000, up, max((p - q for p, q in zip(end, end[1:])), default=0)))
     gaps = [q[0] - p[0] for p, q in zip(a, a[1:])]; ok(f'{n} {kind}: コマが落ちない', sum(g > .05 for g in gaps) <= 2, '50ms超え%d回 最大%dms' % (sum(g > .05 for g in gaps), max(gaps) * 1000))
+ok('引いている途中で、一覧が元の位置へ戻されない', not undone, '%d回 %s' % (len(undone), undone[0] if undone else ''))
 if len(sys.argv) > 3: way = re.findall(r'画面(\d)を開く', open(sys.argv[3], encoding='utf8').read()); ok('払うたびに、隣の画面へ行く', way == ['2', '1', '0'], '開いた順 %s(2=X 1=インスタ 0=YouTube)' % way)
 ok('3つのSNSで、3回ずつ読み直した', len([r for r in runs if r['go'] is not None]) >= 9, str([r['n'] for r in runs if r['go'] is not None])); print('RESULT', 'NG %d' % bad if bad else 'OK'); sys.exit(bool(bad))

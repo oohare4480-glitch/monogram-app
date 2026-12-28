@@ -6,12 +6,13 @@ import WebKit
 @MainActor final class Pull: NSObject {
     static let hold: CGFloat = 56, need: CGFloat = 70
     private let web: WKWebView   // 片付ける順番で先に消えていることがないよう、しっかり持っておく(Web画面からこちらへは弱くつながるだけなので、輪にはならない)
-    // den: 一覧の上に空くすき間を見せる窓。輪はこの中だけに見える。大きさは途中で変えない。
-    // Web画面のすぐ下にある部品の大きさを変えると、iPhoneがWeb画面を並べ直し、引いている一覧の位置を毎コマ詰めてしまう(指に半分も付いてこず、離すと一番上へ飛んだ。試験 #61・#63)
-    private let den = UIView(), fill = UIView(), ring = Ring(), tap = UIImpactFeedbackGenerator(style: .light)
+    // den: 一覧の上に重ねておく、見えない大きな板。輪・すき間の地の色・動かさない段の写しは、ぜんぶこの中に置く。well: その中の、一覧の上に空くすき間を見せる窓(輪はここだけに見える)。
+    // 引いているあいだは、Web画面のすぐ下にある部品を、足さない・外さない・大きさを変えない。すると、iPhoneがWeb画面を並べ直し、引いている一覧を毎コマ元の位置へ戻してしまう
+    // (大きさを変えたときは、指に半分も付いてこなかった。試験 #61・#63。段の写しを差し込んだときは、Xの一覧がまったく下がらなかった。#87)
+    private let den = UIView(), well = UIView(), fill = UIView(), ring = Ring(), tap = UIImpactFeedbackGenerator(style: .light)
     private var look: NSKeyValueObservation?, armed = false, primed = false, ending = false, since = 0.0, leaf: UIView?, leafY: CGFloat = 0, sole: UIView?, cap: UIView?
     private(set) var busy = false
-    var top: CGFloat = 0 { didSet { if top != oldValue, !den.isHidden { den.frame.origin.y = top + hat } } }   // Web画面の上のうち、アプリの帯で隠れている高さ。輪はこの下に出す
+    var top: CGFloat = 0 { didSet { if top != oldValue, !den.isHidden { well.frame.origin.y = top + hat } } }   // Web画面の上のうち、アプリの帯で隠れている高さ。輪はこの下に出す
     /// 帯のすぐ下で、いつも同じ場所に出ている段(Xの「おすすめ・フォロー中」)の高さ。本物のアプリと同じように、ここは動かさず、その下にすき間を空ける。ページの中の段は一覧と一緒に下がってしまうので、写しを置き、下がった分は地の色(paper)で隠す
     var hat: CGFloat = 0
     var paper: UIColor? { didSet { fill.backgroundColor = paper } }
@@ -20,7 +21,7 @@ import WebKit
     var onPull: (() -> Void)?, may: (() -> Bool)?
     init(_ w: WKWebView) {
         web = w; super.init(); w.scrollView.alwaysBounceVertical = true
-        den.clipsToBounds = true; den.isUserInteractionEnabled = false; den.isHidden = true; fill.isHidden = true; den.addSubview(fill); den.addSubview(ring); w.insertSubview(den, aboveSubview: w.scrollView)
+        den.frame = w.bounds; den.autoresizingMask = [.flexibleWidth, .flexibleHeight]; den.isUserInteractionEnabled = false; den.isHidden = true; well.clipsToBounds = true; fill.isHidden = true; well.addSubview(fill); well.addSubview(ring); den.addSubview(well); w.insertSubview(den, aboveSubview: w.scrollView)
         look = w.scrollView.observe(\.contentOffset) { [weak self] _, _ in MainActor.assumeIsolated { self?.moved() } }
         w.scrollView.panGestureRecognizer.addTarget(self, action: #selector(panned))
     }
@@ -48,11 +49,15 @@ import WebKit
     /// 一覧の下がりに合わせて、輪の場所を決める。輪は一覧のすぐ上に付いて下りてきて、開ききったら真ん中に残る
     private func gap(_ y: CGFloat) { let x = web.bounds.midX; ring.center = CGPoint(x: x, y: y < Self.hold ? y - Self.hold / 2 : y / 2); if !fill.isHidden { fill.center = CGPoint(x: x, y: y - fill.bounds.height / 2) } }
     private func open() {
-        let r = CGRect(x: 0, y: top + hat, width: web.bounds.width, height: Self.hold * 5); if den.frame != r { den.frame = r }; den.isHidden = false
+        if den.frame != web.bounds { den.frame = web.bounds }; let r = CGRect(x: 0, y: top + hat, width: web.bounds.width, height: Self.hold * 5); if well.frame != r { well.frame = r }; den.isHidden = false
         fill.isHidden = hat == 0 || paper == nil; fill.bounds = CGRect(origin: .zero, size: r.size)
     }
     private func moved() {
         let s = web.scrollView, y = rest - s.contentOffset.y
+        #if DEBUG
+        // 指で引いている途中なのに、だれかが一覧を元の位置へ戻した: だれなのかを残す
+        if Self.spying, !busy, !rising { if s.isTracking, was > 6, y < 0.5 { undone += 1; if undone < 3 { lines.append("戻された " + Thread.callStackSymbols.dropFirst(2).prefix(26).map { $0.split(separator: " ").dropFirst(3).prefix(3).joined(separator: " ") }.joined(separator: " < ")) } else { lines.append("戻された") } }; was = s.isTracking ? y : 0 }
+        #endif
         if busy || rising {
             if busy, y > 0.5, !s.isTracking, CACurrentMediaTime() - since < 0.2 { s.contentOffset.y = rest }   // 離した直後のはね返りは、こちらの動きに任せる
             else if busy, !ending {   // 待っているあいだに送られたら、輪も一覧と一緒に上へ行く
@@ -80,14 +85,14 @@ import WebKit
     #if DEBUG
     var trace: [CGFloat] = []   // 1コマごとの位置(試験で見る)
     // -finger : 一覧がどれだけ下がって見えているかを、1コマごとに書類フォルダの pull.txt に残す(tools/cloud/sim/finger.sh)
-    private static let spying = ProcessInfo.processInfo.arguments.contains("-finger"); private var eye: CADisplayLink?, lines: [String] = []
+    private static let spying = ProcessInfo.processInfo.arguments.contains("-finger"); private var eye: CADisplayLink?, lines: [String] = [], was: CGFloat = 0, undone = 0
     private func spy() { guard Self.spying, eye == nil else { return }; let l = CADisplayLink(target: self, selector: #selector(seen)); l.add(to: .main, forMode: .common); eye = l }
     @objc private func seen(_ l: CADisplayLink) {
         let s = web.scrollView, y = shown, v = leaf.map { leafY + ($0.layer.presentation()?.transform.m42 ?? 0) } ?? y
         // 最後の2つは、指そのものが動いた分(一覧が指に付いてきているかを見る)と、下がる所の上の端が画面のどこか(録画から位置を測る)
         lines.append(String(format: "%.4f %@ %.1f %.1f %@ %.0f %.0f", Date().timeIntervalSince1970, web.url?.host ?? "-", y, v, "・" + (s.isTracking ? "指" : "") + (busy ? "待" : "") + (rising ? "流" : "") + (leaf != nil ? "写" : ""), s.isTracking ? s.panGestureRecognizer.translation(in: web).y : 0, web.convert(CGPoint(x: 0, y: top + hat), to: nil).y))
         guard !busy, !rising, !s.isTracking, y < 0.5 else { return }; eye?.invalidate(); eye = nil
-        let u = URL.documentsDirectory.appending(path: "pull.txt"), old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""; try? (old + lines.joined(separator: "\n") + "\n").write(to: u, atomically: true, encoding: .utf8); lines = []
+        let u = URL.documentsDirectory.appending(path: "pull.txt"), old = (try? String(contentsOf: u, encoding: .utf8)) ?? ""; try? (old + lines.joined(separator: "\n") + "\n--\n").write(to: u, atomically: true, encoding: .utf8); lines = []
     }
     /// 指で引いたまま止めたところ・離したところを、写真に撮る(試験で見る)
     func debugPull(_ y: CGFloat) { open(); ring.reset(); shoe(); web.scrollView.contentOffset.y = rest - y; gap(y); ring.fill = (y - 16) / (Self.need - 16) }
@@ -159,7 +164,7 @@ import WebKit
         /// 画面の from から tall の分を写し、いつもの場所(y から high の分)に置く。段そのものが少し透けていることがあるので、地の色を敷く
         func lay(_ from: CGFloat, _ tall: CGFloat, at y: CGFloat, _ high: CGFloat) -> UIView? {
             guard let v = web.resizableSnapshotView(from: CGRect(x: 0, y: from, width: w, height: tall), afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
-            let b = UIView(frame: CGRect(x: 0, y: y, width: w, height: high)); b.isUserInteractionEnabled = false; b.clipsToBounds = true; b.backgroundColor = paper; v.frame = CGRect(x: 0, y: 0, width: w, height: tall); b.addSubview(v); web.insertSubview(b, aboveSubview: den); return b
+            let b = UIView(frame: CGRect(x: 0, y: y, width: w, height: high)); b.isUserInteractionEnabled = false; b.clipsToBounds = true; b.backgroundColor = paper; v.frame = CGRect(x: 0, y: 0, width: w, height: tall); b.addSubview(v); den.addSubview(b); return b
         }
         if foot > 20, foot < 160, sole == nil, foot - on > 20 { sole = lay(h - foot + on, foot - on, at: h - foot, foot) }
         if hat > 20, hat < 90, cap == nil { cap = lay(top + on, hat, at: top, hat) }

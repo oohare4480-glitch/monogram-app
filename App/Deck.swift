@@ -218,14 +218,23 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         for (k, s) in sites where k != at && k != keep && !s.sounding { shut(k) }
     }
     #if DEBUG
-    /// -finger : 左上に今の時刻を1コマごとに出し、始めに一瞬だけ画面を桃色にする。録画のどのコマが、いつのものかを合わせるため(tools/cloud/sim/finger)
+    /// -finger : 上の端に、今の時刻を1コマごとに出す。字と、録画から機械で読むための白黒24マス。録画のどのコマが、いつのものかを合わせるため(tools/cloud/sim/finger)。3つのSNSが開いて落ち着いたら、触り始めてよい合図に sync.txt を書く
     private func stamp() {
         let l = watch; l.frame = CGRect(x: 40, y: 3, width: 76, height: 14); l.font = .monospacedDigitSystemFont(ofSize: 11, weight: .bold); l.textColor = .white; l.backgroundColor = .black; l.textAlignment = .center; l.layer.zPosition = 99; view.addSubview(l)
         let d = CADisplayLink(target: self, selector: #selector(ticked)); d.add(to: .main, forMode: .common)
-        Task { try? await Task.sleep(for: .seconds(4)); let p = UIView(frame: view.bounds); p.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1); view.addSubview(p); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8); try? await Task.sleep(for: .milliseconds(300)); p.removeFromSuperview() }
+        code.frame = CGRect(x: 120, y: 2, width: 240, height: 10); code.layer.magnificationFilter = .nearest; code.layer.zPosition = 99; view.addSubview(code)
+        Task {
+            for _ in 0..<180 { if home.debugHome?.ready == true, sites[0]?.arrived == true, sites[2]?.arrived == true { break }; try? await Task.sleep(for: .milliseconds(500)) }
+            try? await Task.sleep(for: .seconds(5)); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8)
+        }
     }
-    private let watch = UILabel()
-    @objc private func ticked() { watch.text = String(format: "%.3f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000)) }
+    private let watch = UILabel(), code = UIView()
+    @objc private func ticked() {
+        let t = Date().timeIntervalSince1970, c = Int(t * 1000) & 0xFFFFF; watch.text = String(format: "%.3f", t.truncatingRemainder(dividingBy: 1000))
+        // 1マス10pt。左から 白・黒・時刻(ミリ秒)の20けた(白が1)・数が合っているかを見る1けた・白。frames.swift の clock が読む
+        var on: [UInt8] = [255, 0]; for i in 0..<20 { on.append((c >> (19 - i)) & 1 == 1 ? 255 : 0) }; on.append(c.nonzeroBitCount & 1 == 1 ? 255 : 0); on.append(255)
+        if let d = CGDataProvider(data: Data(on) as CFData) { code.layer.contents = CGImage(width: 24, height: 1, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 24, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0), provider: d, decode: nil, shouldInterpolate: false, intent: .defaultIntent) }
+    }
     /// -pages : どの番号の係が、どのWebページを受け持っているかを、2秒ごとに pages.txt に書く(計算の時間を、ページごとに分けて見るため)
     private func pages() async {
         var lines: [String] = [], had = Set<String>()
@@ -359,6 +368,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
 }
 
 /// YouTube か X の画面1枚。中のメニューはWeb版のものをそのまま使い、フィルターはインスタと同じものが効く
+/// 見えない板。on のあいだだけ指を受け取り、ふだんは下のページへそのまま通す
+private final class Lid: UIView { var on: (() -> Bool)?; override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { super.point(inside: p, with: e) && on?() == true } }
 final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDelegate, WKUIDelegate {
     enum Kind { case youtube, x
         var url: URL { URL(string: self == .youtube ? "https://m.youtube.com/" : "https://x.com/home")! }
@@ -407,7 +418,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         low = web.bottomAnchor.constraint(equalTo: kind == .youtube ? dock.topAnchor : view.bottomAnchor); dock.isHidden = kind == .x; dock.backgroundColor = Browser.paper; dock.onTap = { [weak self] in self?.tapped($0) }
         aback.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal); aback.tintColor = .label; aback.accessibilityLabel = "戻る"; aback.isHidden = true; aback.addAction(UIAction { [weak self] _ in guard let self else { return }; if self.reels.isOpen { self.hideReels() } else { self.back() } }, for: .touchUpInside)
         let e = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(turned)); e.edges = .left; e.delegate = self; web.addGestureRecognizer(e); web.scrollView.panGestureRecognizer.require(toFail: e)
-        if kind == .x { let t = UITapGestureRecognizer(target: self, action: #selector(footed)); t.name = "foot"; t.delegate = self; web.addGestureRecognizer(t) }
+        if kind == .x { lid.on = { [weak self] in self.map { $0.web.scrollView.isDecelerating && !$0.pull.rising && !$0.pull.busy } ?? false }; lid.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]; lid.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(footed))); view.insertSubview(lid, aboveSubview: web) }
         NSLayoutConstraint.activate([dock.leadingAnchor.constraint(equalTo: view.leadingAnchor), dock.trailingAnchor.constraint(equalTo: view.trailingAnchor), dock.bottomAnchor.constraint(equalTo: view.bottomAnchor), dock.topAnchor.constraint(equalTo: g.bottomAnchor, constant: -Dock.height),
             aback.centerXAnchor.constraint(equalTo: view.leadingAnchor, constant: 28), aback.centerYAnchor.constraint(equalTo: sift.centerYAnchor), aback.widthAnchor.constraint(equalToConstant: 44), aback.heightAnchor.constraint(equalToConstant: 44)])
         NSLayoutConstraint.activate([top, low, web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -455,7 +466,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func heard(_ d: [String: Any]) {
         if d["done"] as? Bool == true { slide.show(); return }
         if let k = d["slide"] as? String { slid(k, d); return }
-        if kind == .x, let y = d["top"] as? Double, y > 0 { foot = max(0, web.bounds.height - web.scrollView.adjustedContentInset.top - y); pull.foot = foot }
+        if kind == .x, let y = d["top"] as? Double, y > 0 { foot = max(0, web.bounds.height - web.scrollView.adjustedContentInset.top - y); pull.foot = foot; lid.frame = foot > 20 && foot < 160 ? CGRect(x: 0, y: web.frame.maxY - foot, width: view.bounds.width, height: foot) : .zero }
         if d["home"] as? Bool == true { climb(); return }
         if let o = d["open"] as? String { play(o, d); return }
         if let id = d["short"] as? String { showReels(id); return }
@@ -488,16 +499,12 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if b { if !page.past.isEmpty { page.past.removeLast() } } else if let s = slide.shot, let f = d["from"] as? String { page.past.append((f, s)); if page.past.count > 5 { page.past.removeFirst() } }
     }
     private func back() { web.evaluateJavaScript("dispatchEvent(new Event('nf-turn'));0") }
-    /// Xの下のメニューはページの中にあるので、一覧がまだ滑っているときに押すと、iPhoneは「止めるために触った」と受け取り、押したことにならない。本物のアプリは1回で効くので、そのときだけ、こちらから押す
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
-        guard g.name == "foot" else { return true }; let y = t.location(in: web).y; return foot > 20 && foot < 160 && web.scrollView.isDecelerating && y > web.bounds.height - foot && !pull.rising && !pull.busy
-    }
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { g.name == "foot" || o.name == "foot" }
+    /// Xの下のメニューはページの中にあるので、一覧がまだ滑っているときに押すと、iPhoneは「止めるために触った」と受け取り、押したことにならない。本物のアプリは1回で効くので、そのときだけ、上に重ねた板で受け取り、こちらから押す
+    private let lid = Lid()
     @objc private func footed(_ g: UITapGestureRecognizer) {
         let p = g.location(in: web); web.evaluateJavaScript("dispatchEvent(new CustomEvent('nf-tap',{detail:[\(Int(p.x)),\(Int(p.y - web.scrollView.adjustedContentInset.top))]}));0")
     }
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        if g.name == "foot" { return true }
         guard g is UIScreenEdgePanGestureRecognizer, stale == nil, let b = web.backForwardList.backItem?.url.path else { return false }
         while let l = page.past.last, l.path != b { page.past.removeLast() }
         return !page.past.isEmpty
