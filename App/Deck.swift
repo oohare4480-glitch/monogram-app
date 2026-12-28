@@ -379,10 +379,10 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         guard ghost == nil, let i = LastScreen.sides[side] else { if ghost == nil { medal.startAnimating() }; return }
         let v = UIImageView(image: i); v.contentMode = .top; v.clipsToBounds = true; v.isUserInteractionEnabled = true; v.translatesAutoresizingMaskIntoConstraints = false
         if let c = UserDefaults.standard.array(forKey: "tone-" + side) as? [Double], c.count == 3 { shade(UIColor(red: c[0], green: c[1], blue: c[2], alpha: 1)) }
-        v.backgroundColor = view.backgroundColor; view.insertSubview(v, belowSubview: bar); ghost = v
+        v.backgroundColor = view.backgroundColor; view.insertSubview(v, belowSubview: bar); ghost = v; dress()   // 前回の画面といっしょに、自分の絵も出しておく
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: bar.bottomAnchor), v.bottomAnchor.constraint(equalTo: web.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
     }
-    private func uncover() { guard let g = ghost else { return }; ghost = nil; UIView.animate(withDuration: 0.25, animations: { g.alpha = 0 }) { _ in g.removeFromSuperview() } }
+    private func uncover() { guard let g = ghost else { return }; ghost = nil; dress(); UIView.animate(withDuration: 0.25, animations: { g.alpha = 0 }) { _ in g.removeFromSuperview() } }
     /// 一番上を見ているとき、その画面を取っておく(次に開いたとき、すぐ出すため)
     func keep() {
         guard web.alpha == 1, ghost == nil, stale == nil, !turning, !pull.busy, !pull.rising, path == (kind == .x ? "/home" : "/"), !reels.isOpen, cinema?.mode ?? .closed == .closed, state["mode"] as? String == "bar", (state["n"] as? Double ?? 0) > 0 || state["feed"] as? Bool == true, web.scrollView.contentOffset.y < 60, view.window != nil, !view.isHidden else { return }
@@ -406,7 +406,8 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     /// アプリを閉じたとき、流れていた動画の続きを流してもらう(流すかどうかは App/sites.js が決める)
     @objc private func left() {
         keep()
-        guard let w = sounding ? film?.web : kind == .x && shown ? web : nil else { return }
+        // 「流れているか」では決めない。iPhoneが先に動画を止めて、その知らせが先に届くと、流れていなかったことになる(試験 #49)。自分で止めた動画は、ページのほうで流さない
+        guard let w = cinema.map({ $0.mode != .closed }) == true ? film?.web : kind == .x && shown ? web : nil else { return }
         // 必ず終わりを告げる。ページが止まると返事が来ないことがあり、返事を待ったままだと、iPhoneがアプリごと終わらせてしまう
         let end = UIApplication.shared.brief(8)
         Task { for _ in 0..<12 { w.evaluateJavaScript("dispatchEvent(new Event('nf-bg'));0", completionHandler: nil); try? await Task.sleep(for: .milliseconds(300)) }; end() }
@@ -521,7 +522,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if let a = awayFrom, !reels.isOpen { if path != a { went = true } else if went { awayFrom = nil; showReels(nil); return } }
         let host = web.url?.host ?? "", mine = kind.inside.prefix(2).contains { host == $0 || host.hasSuffix("." + $0) } || host.isEmpty
         let m = reels.isOpen ? "none" : mine ? state["mode"] as? String ?? "bar" : "none", n = CGFloat(truncating: state["n"] as? NSNumber ?? 0)
-        strip.isHidden = m != "bar"; bar.isHidden = m != "bar"; sift.isHidden = m != "bar"; find.isHidden = kind == .x || m != "bar"; face.isHidden = kind != .x || m != "bar" || (n == 0 && state["feed"] as? Bool != true); face.showsMenuAsPrimaryAction = n == 0; find.alpha = state["find"] as? Bool == true ? 1 : 0
+        strip.isHidden = m != "bar"; bar.isHidden = m != "bar"; sift.isHidden = m != "bar"; find.isHidden = kind == .x || m != "bar"; face.isHidden = kind != .x || m != "bar" || (n == 0 && state["feed"] as? Bool != true && ghost == nil); face.showsMenuAsPrimaryAction = n == 0; find.alpha = state["find"] as? Bool == true ? 1 : 0
         pill.show(!host.isEmpty && !reels.isOpen && (!mine || (kind == .x && signing)))
         page.free = !mine; if !mine { LastScreen.clear(side: side, id: whose); uncover() }; if web.isOpaque == mine { web.isOpaque = !mine; web.backgroundColor = mine ? .clear : .white; web.scrollView.backgroundColor = web.backgroundColor; web.overrideUserInterfaceStyle = mine ? .unspecified : .light }   // AppleやGoogleのログイン画面は地の色を持たないことがあり、黒い地に黒い字になる
         if kind == .youtube {

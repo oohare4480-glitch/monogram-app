@@ -223,7 +223,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
         e.stopImmediatePropagation(); for (const t of [0, 120, 400, 1000, 2000]) t ? setTimeout(back, t) : back();
       }, true);
       // アプリからの「閉じた」の知らせ。ページに「隠れた」と伝わるのを待たずに、続きを流し始める(音の途切れを短くする)
-      addEventListener("nf-bg", () => { if (!keep && !gone() && cur?.isConnected && !cur.ended && cur.paused && asked < ran && cut > ran - 1000 && now() - cut < 4000) { keep = shut = true; left = now(); } back(); });
+      addEventListener("nf-bg", () => { if (!keep && !gone() && cur?.isConnected && !cur.ended && cur.paused && asked < ran && cut > ran - 1000 && now() - cut < 8000) { keep = shut = true; left = now(); } back(); });
     }
   }
 }

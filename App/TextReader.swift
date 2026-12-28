@@ -46,6 +46,12 @@ actor TextReader {
     func half(_ url: URL) -> Bool { (1...2).contains(short[Self.key(url)] ?? 0) }
     /// 記録に残すひとこと(用意にかかった秒数)
     static var log: ((String) -> Void)?
+    private static var told: [String: Int] = [:], tell = NSLock()
+    /// 1枚にかかった秒数。最初の3枚と、3秒より長くかかったときだけ残す(記録があふれないように、12回まで)
+    static func took(_ n: String, _ t: Date, _ more: String = "") {
+        let s = Date().timeIntervalSince(t); tell.lock(); let k = told[n, default: 0], yes = k < 3 || (s > 3 && k < 12); if yes { told[n] = k + 1 }; tell.unlock()
+        if yes { log?(String(format: "%@ %.1f秒%@", n, s, more)) }
+    }
 
     /// 文字認識は、専用の1本の列で順に行う。ふつうの Task の中でいくつも同時に動かすと、文字認識どうしが待ち合って止まり、
     /// 同じ場所で動く「このページを開いてよいか」の返事まで止まって、XもYouTubeも開かなくなることがあった
@@ -117,7 +123,7 @@ actor TextReader {
         try recognize(try open(data, most))
     }
     private static func recognize(_ img: CGImage) throws -> [[String: Any]] {
-        let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
+        let t = Date(); defer { took("文字を読む", t) }; let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
         try VNImageRequestHandler(cgImage: img).perform([q])
         return (q.results ?? []).compactMap { l in l.topCandidates(1).first.map { ["text": $0.string, "confidence": Double($0.confidence)] } }
     }
@@ -145,7 +151,7 @@ actor TextReader {
         if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
         defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }
         guard Date() >= quiet else { return nil }
-        let t = Date(), r = await once(img, 12)
+        let t = Date(), r = await once(img, 12); TextReader.took("縦書きも読む", t, r == nil ? " 時間切れ" : "")
         #if DEBUG
         debugTimes.append(String(format: "%.1f", Date().timeIntervalSince(t)) + (r == nil ? "x" : ""))
         #endif
