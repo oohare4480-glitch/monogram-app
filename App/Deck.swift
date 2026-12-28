@@ -41,7 +41,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
     /// iPadの向きや窓の大きさが変わるとき。前の大きさの写しは使えないので捨て、めくっている途中なら、そこで終える
     override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) {
-        super.viewWillTransition(to: s, with: c); looks = [:]; guard moving else { return }
+        super.viewWillTransition(to: s, with: c); reshape()
+    }
+    private func reshape() {
+        looks = [:]; guard moving else { return }
         turn += 1; strip.halt(); cards.values.forEach { $0.removeFromSuperview() }; cards = [:]; stage.isHidden = true; cap.isHidden = true; moving = false; drawn = true; jump(at)
     }
     override var childForStatusBarStyle: UIViewController? { page(at) }
@@ -299,15 +302,23 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         /// 画面が落ち着くまで少し待ってから、写真に撮ってもらう
         func show(_ n: String, _ s: Double = 2) async { await nap(s); await snap(n) }
         func until(_ n: String, _ most: Double, _ f: () -> Bool) async { let t = CACurrentMediaTime(); while !f() { if CACurrentMediaTime() - t > most { say("NG \(n) 待っても来ない"); return }; await nap(0.2) } }
+        /// 窓の大きさを変える。画面より横に長いときは、縮めて画面に収める
+        func window(_ s: CGSize) {
+            guard let win = view.window, win.bounds.size != s else { return }; let b = win.screen.bounds.size, k = min(1, b.width / s.width)
+            reshape(); home.reshape(); sites.values.forEach { $0.reshape() }
+            win.transform = .identity; win.frame = CGRect(origin: .zero, size: s); if k < 1 { win.transform = CGAffineTransform(scaleX: k, y: k); win.center = CGPoint(x: b.width / 2, y: b.height / 2) }
+            win.layoutIfNeeded(); home.reshaped(); sites.values.forEach { $0.reshaped() }
+        }
+        /// 向きを変える。iPadは、アプリの側からは向きを変えられないので、窓を横長にしてまねる(本当に向きを変える試験は pad.sh)
         func turn(_ land: Bool) async {
-            way = land ? "l" : "p"; view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: land ? .landscapeRight : .portrait)) { e in say("向きを変えられない \(e.localizedDescription)") }; await nap(3)
-            let i = view.safeAreaInsets; say("--- \(way) 画面\(Int(view.bounds.width))x\(Int(view.bounds.height)) 余白 上\(i.top) 下\(i.bottom) 左\(i.left)"); if Pad.on, land != (view.bounds.width > view.bounds.height) { say("NG 向きが変わっていない") }
+            way = land ? "l" : "p"; guard let b = view.window?.screen.bounds.size else { return }; window(land ? CGSize(width: b.height, height: b.width) : b); await nap(3)
+            let i = view.safeAreaInsets; say("--- \(way) 画面\(Int(view.bounds.width))x\(Int(view.bounds.height)) 余白 上\(i.top) 下\(i.bottom) 左\(i.left)"); if land != (view.bounds.width > view.bounds.height) { say("NG 向きが変わっていない") }
         }
         /// ページに伝わっている大きさと、画面の中での場所
         func size(_ n: String, _ w: WKWebView?) async {
             guard let w else { say("NG \(n)のページがない"); return }
-            let r = (try? await w.callAsyncJavaScript("const r=e=>{const q=e?.getBoundingClientRect();return q?[q.x,q.y,q.width,q.height].map(Math.round).join(','):'-'},C='ytm-rich-item-renderer, ytm-video-with-context-renderer, article',c=[...document.querySelectorAll(C)].map(e=>e.getBoundingClientRect()).filter(q=>q.height>40);return JSON.stringify({ua:navigator.userAgent.slice(12,60),on:navigator.platform,inner:innerWidth+'x'+innerHeight,wide:document.documentElement.scrollWidth,scale:visualViewport.scale,path:location.pathname,cards:c.length,columns:new Set(c.map(q=>Math.round(q.x))).size,first:r(document.querySelector(C)),player:r(document.querySelector('#movie_player')),video:r(document.querySelector('video'))})", contentWorld: .page)) as? String ?? "失敗"
-            let f = w.convert(w.bounds, to: view); say("--- \(n) \(r) 画面での場所 \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) 大きく\(w.pageZoom)")
+            let r = (try? await w.callAsyncJavaScript("const r=e=>{const q=e?.getBoundingClientRect();return q?[q.x,q.y,q.width,q.height].map(Math.round).join(','):'-'},C='ytm-rich-item-renderer, ytm-video-with-context-renderer, article',c=[...document.querySelectorAll(C)].map(e=>e.getBoundingClientRect()).filter(q=>q.height>40);const v=visualViewport,lane=Math.round(v.width*v.scale),all=document.documentElement.scrollWidth,due=\(Pad.on)&&!/youtube/.test(location.hostname)?Math.min(470,lane):innerWidth;return JSON.stringify({bad:innerWidth!==due||all>innerWidth+2,ua:navigator.userAgent.slice(12,60),on:navigator.platform,inner:innerWidth+'x'+innerHeight,wide:all,lane,scale:v.scale,path:location.pathname,cards:c.length,columns:new Set(c.map(q=>Math.round(q.x))).size,first:r(document.querySelector(C)),player:r(document.querySelector('#movie_player')),video:r(document.querySelector('video'))})", contentWorld: .page)) as? String ?? "失敗"
+            let f = w.convert(w.bounds, to: view); say("--- \(n) \(r) 画面での場所 \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) 大きく\(w.scrollView.zoomScale)"); if r.hasPrefix("{\"bad\":true") { say("NG \(n)の並ぶ幅がおかしい(右がはみ出す)") }
         }
         /// 左右の余白に触れても、真ん中のページが受け取るか
         func edges(_ n: String, _ w: WKWebView) { for x in [CGFloat(12), view.bounds.width - 12] { let v = view.hitTest(CGPoint(x: x, y: view.bounds.height * 0.5), with: nil), ok = v.map { $0 === w.scrollView || $0.isDescendant(of: w) } ?? false; say((ok ? "OK " : "NG ") + "\(n)の余白(\(Int(x)))に触れると、ページが受け取る") } }
@@ -328,12 +339,12 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             }
             await turn(false); await swipe(1); await show("ig-again")
             // ほかのアプリと並べた細い窓のまね(iPadだけ)。窓の幅を変えて、3つとも見る
-            if Pad.on, let win = view.window { let was = win.frame
+            if Pad.on, let was = view.window?.bounds.size {
                 for (n, w) in [("n", CGFloat(400)), ("m", 600)] {
-                    way = n; win.frame = CGRect(x: 0, y: 0, width: w, height: was.height); await nap(2.5); say("--- 細い窓 画面\(Int(view.bounds.width))x\(Int(view.bounds.height))"); await show("ig"); await size("インスタ", home.debugHome?.web)
+                    way = n; window(CGSize(width: w, height: was.height)); await nap(2.5); say("--- 細い窓 画面\(Int(view.bounds.width))x\(Int(view.bounds.height))"); await show("ig"); await size("インスタ", home.debugHome?.web)
                     await swipe(2); await show("x"); await size("X", sites[2]?.debugWeb); await swipe(1); await swipe(0); await show("yt"); await size("YouTube", sites[0]?.debugWeb); await swipe(1)
                 }
-                win.frame = was; await nap(2); way = "p"; await show("ig-wide-again")
+                window(was); await nap(2); way = "p"; await show("ig-wide-again")
             }
             say("END"); return
         }
@@ -466,10 +477,12 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private var look: [NSKeyValueObservation] = [], dead = false, shown = true
     private let lane = Lane(), rails = [UIView(), UIView()]; private var zoom: CGFloat = 1   // iPadのX: 真ん中の柱と、その両わきの細い線(App/Pad.swift)。YouTubeは画面いっぱい
     override func loadView() { let v = Side(frame: UIScreen.main.bounds); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; if kind == .x { v.page = { [weak self] in self?.web } }; view = v }
-    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); let z = lane.fit(view.bounds.size); if z != zoom { zoom = z; web.pageZoom = z } }
+    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); zoom = lane.fit(view.bounds.size) }
     override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) {
-        super.viewWillTransition(to: s, with: c); for l in page.past { Slide.blank(l.shot, view.backgroundColor ?? Browser.paper) }; lid.frame = .zero; pull.turned(); c.animate(alongsideTransition: nil) { [weak self] _ in self?.pull.fitted() }
+        super.viewWillTransition(to: s, with: c); reshape(); c.animate(alongsideTransition: nil) { [weak self] _ in self?.reshaped() }
     }
+    func reshape() { for l in page.past { Slide.blank(l.shot, view.backgroundColor ?? Browser.paper) }; lid.frame = .zero; pull.turned() }
+    func reshaped() { pull.fitted() }
     /// iPadのXで、写真や動画を大きく見ているあいだは、左右の余白も黒くする
     private func mat() {
         guard Pad.on, kind == .x else { return }; let big = path.range(of: "/(photo|video)/[0-9]", options: .regularExpression) != nil

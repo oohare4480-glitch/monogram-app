@@ -3,7 +3,7 @@ import WebKit
 
 /// iPadでの並べ方。
 /// インスタとXのWeb版は、幅が広いとパソコン用の並び(左に縦のメニュー)に替わり、下のメニューもフィルターの効き方もiPhoneと違ってしまう。
-/// そこで、ページには「スマホの幅」と伝えて真ん中に置き、iPadの大きさに合わせて字と絵を大きくする。
+/// そこで、ページには「スマホの幅」と伝えて真ん中に置き、iPadの大きさに合わせて字と絵を大きくする(幅の伝え方は App/wide.js)。
 /// YouTubeのスマホ版は、タブレット用の並び(一覧は2〜4列、横向きの動画は右に次の動画)を元から持っているので、画面いっぱいに出す
 @MainActor enum Pad {
     static let on = UIDevice.current.userInterfaceIdiom == .pad
@@ -14,11 +14,11 @@ import WebKit
     /// 窓の大きさから、ページの幅と、字と絵を大きくする割合を決める。縦向きは大きめに、横向きは写真が縦に収まるように。細い窓(ほかのアプリと並べたとき)では、iPhoneと同じに画面いっぱい
     static func column(_ s: CGSize) -> (wide: CGFloat, zoom: CGFloat) {
         guard on, s.width > phone else { return (s.width, 1) }
-        let z = min(s.width / phone, max(1, min(1.35, (s.height / 45).rounded(.down) / 20)))
-        return ((phone * z).rounded(), z)
+        let w = (phone * min(s.width / phone, max(1, min(1.35, (s.height / 45).rounded(.down) / 20)))).rounded()
+        return (w, w / phone)
     }
-    /// 名乗りと、字と絵の大きさを決める(iPadだけ)
-    static func wear(_ w: WKWebView, _ zoom: CGFloat = 1) { guard on else { return }; w.customUserAgent = name; w.pageZoom = zoom }
+    /// 名乗りを決める(iPadだけ)
+    static func wear(_ w: WKWebView) { if on { w.customUserAgent = name } }
     /// 左上のボタンの場所。ふつうは、帯の左端から28。iPadの窓の左上に「閉じる・広げる」のボタンが出ているときは、その右へずらす(iPadOS 26から)
     static func corner(_ b: UIView, _ edge: NSLayoutXAxisAnchor, in v: UIView) -> [NSLayoutConstraint] {
         let a = b.centerXAnchor.constraint(equalTo: edge, constant: 28); guard on else { return [a] }; a.priority = .init(999)
@@ -49,7 +49,7 @@ import WebKit
         guard column, Pad.on else { NSLayoutConstraint.activate([leadingAnchor.constraint(equalTo: v.leadingAnchor), trailingAnchor.constraint(equalTo: v.trailingAnchor)]); return }
         let w = widthAnchor.constraint(equalToConstant: Pad.column(v.bounds.size).wide); wide = w; NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: v.centerXAnchor), w])
     }
-    /// 窓の大きさに合わせ直し、ページをどれだけ大きく見せるかを返す
+    /// 窓の大きさに合わせ直し、ページがどれだけ大きく見えるか(ページの中の1が、画面のいくつか)を返す
     func fit(_ s: CGSize) -> CGFloat { guard let wide else { return 1 }; let c = Pad.column(s); if wide.constant != c.wide { wide.constant = c.wide }; return c.zoom }
 }
 

@@ -1,0 +1,22 @@
+// iPadだけで動かす(App/Pad.swift)。インスタとXのページを、いつも「スマホの幅(470)」で並べさせ、帯の幅いっぱいまで、字も絵もくっきり大きくして見せる。
+// アプリの側から大きくするやり方(pageZoom)は、大きくするだけで並べ直さない。帯が611だとページも611で並び、右がはみ出したうえ、Xはパソコン用の並びに替わってしまう。
+// そこで、ページの <meta name="viewport"> を書き換える。
+//   width         並べる幅。ここだけで決まるので、iPadの向きを変えている途中も、並びは変わらない(大きさだけが帯に合う)
+//   minimum-scale 帯の幅÷並べる幅。横へはみ出す部品があるページが、全体に縮んでしまうのを防ぐ
+// initial-scale や maximum-scale は書かない。書くと、向きを変えた瞬間に帯の幅で並べ直されて、Xの並びが替わる
+if (/(^|\.)(instagram|x|twitter)\.com$/.test(location.hostname)) {
+  const PHONE = 470, V = window.visualViewport; let had = null;
+  const want = (m) => {
+    // 帯の幅 = ページの見えている幅 × 見せている倍率
+    const w = Math.round(V.width * V.scale), n = w > 200 ? Math.min(w, PHONE) : PHONE, fit = /viewport-fit\s*=\s*\w+/.exec(m.content)?.[0];
+    return `width=${n}, ${w > 200 ? `minimum-scale=${Math.floor(w / n * 1e4) / 1e4}, ` : ""}user-scalable=no${fit ? ", " + fit : ""}`;
+  };
+  const eye = new MutationObserver(() => look());
+  const look = () => {
+    const m = [...document.querySelectorAll('meta[name="viewport"]')].pop(); if (!m) return;
+    if (m !== had) { had = m; eye.disconnect(); eye.observe(m.parentNode, { childList: true }); eye.observe(m, { attributes: true, attributeFilter: ["content"] }); }   // サイトが後から書き換えても、すぐ戻す
+    const c = want(m); if (m.content !== c) m.content = c;
+  };
+  eye.observe(document, { childList: true, subtree: true }); look();
+  addEventListener("resize", look); V.addEventListener("resize", look);
+}

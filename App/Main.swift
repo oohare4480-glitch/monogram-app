@@ -87,11 +87,14 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private let controller = WKWebExtensionController(configuration: .default())
     private let cover = UILabel(), wait = Medal(), photos = PhotoPicker(), slide = Slide()
     private let reelHead = UIView()   // ショート動画の上の段(「+」と見出し)
-    private let lane = Lane(); private var zoom: CGFloat = 1   // ページを置く帯と、字と絵を大きくする割合(iPad。App/Pad.swift)
+    private let lane = Lane(); private var zoom: CGFloat = 1   // ページを置く帯と、ページの中の1が画面のいくつに見えるか(iPad。App/Pad.swift)
 
     override func loadView() { let v = Side(frame: UIScreen.main.bounds); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.page = { [weak self] in self?.current?.web }; view = v }
-    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); let z = lane.fit(view.bounds.size); if z != zoom { zoom = z; for t in all { t.web.pageZoom = z } } }
-    override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) { super.viewWillTransition(to: s, with: c); for t in all { for l in t.past { Slide.blank(l.shot, Self.paper) }; t.pull?.turned() }; c.animate(alongsideTransition: nil) { [weak self] _ in self?.all.forEach { $0.pull?.fitted() } } }   // 前の向きの写しは、大きさが合わない
+    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); zoom = lane.fit(view.bounds.size) }
+    override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) { super.viewWillTransition(to: s, with: c); reshape(); c.animate(alongsideTransition: nil) { [weak self] _ in self?.reshaped() } }
+    /// iPadの向きや窓の大きさが変わる前と後。前の大きさの写しは使えない
+    func reshape() { for t in all { for l in t.past { Slide.blank(l.shot, Self.paper) }; t.pull?.turned() } }
+    func reshaped() { all.forEach { $0.pull?.fitted() } }
     override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if Pad.on { crown.lead = Pad.over(view, lane.layoutFrame.minX) } }
     /// ページの後ろと左右の色。ストーリーズは黒い画面なので、iPadの左右の余白も黒くする
     private func mat() { view.backgroundColor = current?.full == true || (Pad.on && current?.web.url?.path.hasPrefix("/stories/") == true) ? .black : Self.paper }
@@ -142,6 +145,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         conf.mediaTypesRequiringUserActionForPlayback = []   // 動画は公式アプリのように自動で再生する
         conf.applicationNameForUserAgent = "Version/18.4 Mobile/15E148 Safari/604.1"   // 変えない。ログイン中に名乗りが変わると、インスタに不正アクセスを疑われるおそれがある
         if Pad.on { conf.defaultWebpagePreferences.preferredContentMode = .mobile }   // iPadは、何も言わないとパソコン用のページを開く
+        if Pad.on, let u = Bundle.main.url(forResource: "wide", withExtension: "js"), let s = try? String(contentsOf: u, encoding: .utf8) { conf.userContentController.addUserScript(WKUserScript(source: "(() => {" + s + "})()", injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)) }   // インスタとXを、スマホの幅で並べる
         // 投稿が画面に組み立てられる前に見るフィルター
         #if DEBUG
         let pre = !ProcessInfo.processInfo.arguments.contains("-nofilter")
@@ -276,7 +280,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         w.isInspectable = true
         if args.contains("-desktop") { w.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15" }
         #endif
-        Pad.wear(w, zoom)
+        Pad.wear(w)
         w.navigationDelegate = self; w.uiDelegate = self; w.allowsBackForwardNavigationGestures = true; w.allowsLinkPreview = false
         w.isOpaque = false; w.backgroundColor = i == 1 ? .black : Self.paper; w.isHidden = true
         w.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(w, belowSubview: bar)
