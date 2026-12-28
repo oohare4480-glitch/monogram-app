@@ -136,6 +136,7 @@ final class Drag: UIGestureRecognizer {
     private let line = UIView(), icons = [("house", "ホーム"), ("play.rectangle.on.rectangle", "ショート"), ("play.square.stack", "登録チャンネル"), ("person.crop.circle", "マイページ")]
     private var items: [UIButton] = []
     static let height: CGFloat = 50
+    var hold: UIMenu? { didSet { items[3].menu = hold } }   // マイページを長押ししたときのメニュー(アカウントの切り替え)
     var selected = 0 { didSet { if selected != oldValue { paint() } } }
     override init(frame: CGRect) {
         super.init(frame: frame); line.backgroundColor = .separator; addSubview(line)
@@ -144,7 +145,7 @@ final class Drag: UIGestureRecognizer {
     required init?(coder: NSCoder) { fatalError() }
     private func paint() {
         for (i, b) in items.enumerated() {
-            var c = UIButton.Configuration.plain(); c.image = UIImage(systemName: icons[i].0 + (i == selected ? ".fill" : ""), withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)); c.imagePlacement = .top; c.imagePadding = 4; c.contentInsets = .zero; c.baseForegroundColor = .label
+            var c = UIButton.Configuration.plain(); c.image = UIImage(systemName: icons[i].0 + (i == selected ? ".fill" : ""), withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)); c.imagePlacement = .top; c.imagePadding = 4; c.contentInsets = .zero; c.baseForegroundColor = .label; c.indicator = .none
             c.attributedTitle = AttributedString(icons[i].1, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10, weight: i == selected ? .semibold : .regular)])); c.titleLineBreakMode = .byClipping
             b.configuration = c; b.accessibilityLabel = icons[i].1; b.accessibilityTraits = i == selected ? [.button, .selected] : .button
         }

@@ -14,7 +14,7 @@ IG = HEAD + '''<style>body{margin:0;background:#fff;font:15px system-ui}@media(p
 <script>const G=%s,add=(k)=>{for(let i=0;i<k;i++){const n=list.childElementCount,a=document.createElement('article');a.innerHTML=`<header><a href="/user${n}/">user${n}</a></header><div class="p" style="background:hsl(${n*47%%360} 60%% 70%%)"></div><section><a href="/p/x${n}/"><time datetime="2026-12-26">1時間</time></a></section><div><span dir="auto">${G[n%%5]} ${n}</span></div>`;list.append(a)}};
 // 本物と同じく、起動の画面(まっ白)のあとに、少し遅れて一覧が出る
 setTimeout(()=>add(14),700);const t=document.getElementById('top');let l=0;addEventListener('scroll',()=>{if(Math.abs(scrollY-l)>4){t.classList.toggle('off',scrollY>l&&scrollY>60);l=scrollY}if(scrollY+innerHeight>document.body.scrollHeight-900)add(6)})</script></html>''' % GOOD
-X = HEAD + '''<meta name="theme-color" content="#FFFFFF"><style>body{margin:0;font:15px system-ui;background:#fff}</style><div id="react-root"><div id="top" style="position:fixed;top:0;left:0;right:0;background:#fff;z-index:3;transition:transform .2s"><div style="height:53px;display:flex;align-items:center;padding:0 16px"><div><button data-testid="DashButton_ProfileIcon_Link" style="width:32px;height:32px;padding:0;border:0"><img src="https://pbs.twimg.com/profile_images/1/me_normal.jpg" width=32 height=32></button></div></div><div style="height:53px;border-bottom:1px solid #ddd;padding:16px;box-sizing:border-box">おすすめ　　フォロー中</div></div>
+X = HEAD + '''<meta name="theme-color" content="#FFFFFF"><style>body{margin:0;font:15px system-ui;background:#fff}</style><div id="react-root"><div id="top" style="position:fixed;top:0;left:0;right:0;background:#fff;z-index:3;transition:transform .2s"><div style="height:53px;display:flex;align-items:center;padding:0 16px"><div><button data-testid="DashButton_ProfileIcon_Link" style="width:32px;height:32px;padding:0;border:0"><div data-testid="UserAvatar-Container-me_test"><img src="https://pbs.twimg.com/profile_images/1/me_normal.jpg" width=32 height=32></div></button></div></div><div style="height:53px;border-bottom:1px solid #ddd;padding:16px;box-sizing:border-box">おすすめ　　フォロー中</div></div>
 <main style="padding-top:106px"><div id="feed" style="position:relative"></div></main><a data-testid="AppTabBar_Home_Link" href="/home" style="position:fixed;bottom:0;left:0;right:0;height:80px;background:#fff">ホーム</a></div><div id="layers"></div><script>
 const G=%s,feed=document.getElementById('feed'),H=300,cells=[];let gen=0;feed.style.height='90000px';
 const html=(n)=>`<article data-testid="tweet" role="article"><div style="padding:12px 16px;border-bottom:1px solid #ddd;height:275px;background:hsl(${(n*31+gen*90)%%360} 70%% 95%%)"><a href="/u${n}">なまえ${n}</a> <a href="/u${n}/status/${n}"><time datetime="2026-12-28">${n}分</time></a><div data-testid="tweetText" lang="ja" dir="auto"><span>${gen?'新しい投稿 ':''}${G[n%%5]} #${n}</span></div><div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/${n==1?'BAD':'OK'}${n}?format=jpg&name=small" style="width:240px;height:135px;display:block;margin-top:8px"></div></div></article>`;
@@ -32,7 +32,9 @@ document.addEventListener('visibilitychange',()=>{fetch('/tick?page-saw='+docume
 document.addEventListener('click',(e)=>{const a=e.target.closest('a[href]');if(a){e.preventDefault();history.pushState({},'',a.href);go()}});
 setInterval(()=>fetch('/tick?t='+v.currentTime.toFixed(1)+'&paused='+v.paused+'&vis='+document.visibilityState,{keepalive:true}).catch(()=>{}),1000)</script>'''
 # 動画の画面は、住所の最後が #nfplayer(サーバーからは見えない)なので、ページの中で選ぶ
-TUBE = HEAD + '<body style="margin:0;background:#fff"><script>const P=%s;document.write(P[+(location.pathname==="/watch"||location.hash==="#nfplayer")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
+TUBE = HEAD + '<body style="margin:0;background:#fff"><script>window.ytcfg={get:(k)=>k==="LOGGED_IN"};const P=%s;document.write(P[+(location.pathname==="/watch"||location.hash==="#nfplayer")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
+# ログインの画面。押すと2つ目のアカウント(me_two)になる
+LOGIN = HEAD + '''<body style="margin:0;font:15px system-ui;background:#fff"><form style="padding:90px 30px"><h2>ログイン(試験)</h2><input name="username" placeholder="ユーザーネーム" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><input %s name="pw" placeholder="パスワード" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><button type="button" id="in">ログイン</button><p>これは試験のためのにせの画面です。本物のサイトではありません。</p></form><script>document.getElementById('in').onclick=()=>{document.cookie='acc=two;path=/;max-age=99999';location.href='%s'}</script></html>'''
 class S(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -52,7 +54,10 @@ class S(http.server.BaseHTTPRequestHandler):
             return self.out(MOVIE[a:b + 1], 'video/mp4', 206, {'Accept-Ranges': 'bytes', 'Content-Range': f'bytes {a}-{b}/{n}'})
         if 'HomeTimeline' in u.path: time.sleep(0.4); return self.out(b'{}', 'application/json')
         time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else TUBE
-        self.out(page.encode())
+        # アカウントの切り替えの試験: ログインの画面と、名前の違うホーム
+        two = 'acc=two' in self.headers.get('Cookie', ''); to = 'https://m.youtube.com/' if 'google' in host else '/home' if page is X else '/'
+        if 'google' in host or u.path.startswith(('/accounts/login', '/i/flow/login')): page = LOGIN % ('type="password"', to)
+        self.out((page.replace('me_test', 'me_two') if two else page).encode())
     do_POST = do_GET
 class V(http.server.ThreadingHTTPServer):
     address_family = socket.AF_INET6

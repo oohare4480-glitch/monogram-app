@@ -152,21 +152,29 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   };
   // 自分のメニューや共有など、上にかぶさる窓が出ているか。出ているあいだは、アプリの帯を引っ込める
   const lid = () => !!D.querySelector('#layers :is([data-testid="mask"], [data-testid="sheetDialog"], [aria-modal="true"])');
+  // 自分の名前(@…)と絵。アカウントの切り替えの一覧に出すためだけに使う(App/Accounts.swift)
+  let kin = "";
+  const own = () => {
+    if (!YT) { kin ||= me?.querySelector('[data-testid^="UserAvatar-Container-"]')?.dataset.testid.slice(21) || ""; return { signed: true, who: kin && "@" + kin }; }
+    let on = false; try { on = !!window.ytcfg?.get?.("LOGGED_IN"); } catch {} if (!on) return {};
+    if (!kin && /^\/feed\/(you|library)/.test(location.pathname)) kin = /(?:^|\s)(@[^\s•·]{3,40})/.exec((D.querySelector(".page-container")?.innerText || "").slice(0, 300))?.[1] || "";
+    return { signed: true, who: kin, me: D.querySelector('ytm-pivot-bar-renderer img[src^="https://yt3"], ytm-mobile-topbar-renderer img[src^="https://yt3"]')?.src || "" };
+  };
   const state = () => {
     if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
     if (film) return movie(); if (reel) return reelState();
     const p = location.pathname;
-    ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > 40 && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
+    ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > (!YT && /^\/(login|i\/flow)/.test(p) && D.querySelector("input") ? 0 : 40) && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
     if (YT) {
       if (loud && /^\/shorts\//.test(p)) { const v = D.querySelector("#movie_player video"), m = D.querySelector("#movie_player"); if (v?.currentTime > 0 && !v.paused) { loud = false; try { if (m.isMuted?.()) m.unMute(); } catch {} } }   // 自分で開いたショートは、音を出す
       if (/^\/shorts\//.test(p)) return { mode: "none", ready };   // ショートの最中は、位置を測らない(払っている途中の引っかかりになる)
       const b = D.querySelector("ytm-mobile-topbar-renderer"), r = seen(b);
       if (/^\/(watch|shorts|live|results)/.test(p) || seen(D.querySelector('yt-top-bar-view-model[data-mode="shorts"]')) || (b && [...b.querySelectorAll("input, .search-mode")].some(seen))) return { mode: "none", ready };
       if (r) tall = Math.round(r.height);   // 一瞬測れないだけで画面の位置を動かさない
-      return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready };
+      return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready, ...own() };
     }
     // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
-    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", ready } : { mode: "bar", n: 0, ready, feed: !!D.querySelector("article") };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
+    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/flow)/.test(p) ? "bar" : "none", n: 0, ready };
   };
   const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };

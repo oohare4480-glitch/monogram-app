@@ -3,6 +3,9 @@ import UIKit
 /// 公式アプリと同じ並びの、浮いたガラスのメニュー。選んだ印は横に滑る
 final class TabBar: UIView {
     var onTap: ((Int) -> Void)?, onHold: (() -> Void)?
+    var people: UIMenu? { didSet { items[4].menu = people } }   // プロフィールの絵を長押ししたときのメニュー(アカウントの切り替え)
+    /// プロフィールの絵の長押しは、アカウントのメニューにゆずる
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !(g is UILongPressGestureRecognizer) || people == nil || !items[4].frame.contains(g.location(in: items[4].superview)) }
     private let mark = UIView(), icons = [("house", "ホーム"), ("play.square", "リール"), ("paperplane", "メッセージ"), ("magnifyingglass", "検索"), ("person.crop.circle", "プロフィール")]
     private var items: [UIButton] = [], dot = UIView()
     private(set) var selected = 0

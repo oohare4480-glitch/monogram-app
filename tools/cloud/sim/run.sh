@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../.."; H="$PWD/tools/cloud/sim"; W="$PWD/build/sim"; O="
 python3 tools/build_ext.py
 
 echo "== にせのサイト"
-NAMES="www.instagram.com instagram.com i.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com"
+NAMES="www.instagram.com instagram.com i.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com accounts.google.com"
 ( cd "$W"
   openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Monogram Test CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2>/dev/null
   openssl req -newkey rsa:2048 -nodes -keyout key.pem -out leaf.csr -subj "/CN=www.instagram.com" 2>/dev/null
@@ -43,11 +43,14 @@ while [ $SECONDS -lt $end ]; do
 done
 # もう一度、Xから開く。用意ができるまで、前回のXの画面が出ているかを写真で見る
 mkdir -p "$O/again"; xcrun simctl launch --terminate-running-process "$U" $B -site 2 >/dev/null; for i in $(seq 1 24); do xcrun simctl io "$U" screenshot --type=jpeg "$O/again/$(printf %02d $i).jpg" >/dev/null 2>&1; sleep 0.2; done; sips -Z 700 "$O"/again/*.jpg >/dev/null 2>&1
+# アカウントの追加・切り替え・取り外し(App/Deck.swift の people())
+A="${D%demo.txt}accounts.txt"; xcrun simctl launch --terminate-running-process "$U" $B -accounts >/dev/null; end=$((SECONDS + 420)); while [ $SECONDS -lt $end ]; do sleep 1; grep -q ' END$' "$A" 2>/dev/null && break; done; cp "$A" "$O/accounts.txt" 2>/dev/null
 touch "$W/stop"; wait $SHOOT; cp "$D" "$O/demo.txt" 2>/dev/null || echo "結果がありません"
-xcrun simctl spawn "$U" log show --last 14m --style compact --predicate 'process == "Checker" AND messageType >= 16' 2>/dev/null | tail -60 > "$O/app-errors.txt"
+xcrun simctl spawn "$U" log show --last 20m --style compact --predicate 'process == "Checker" AND messageType >= 16' 2>/dev/null | tail -60 > "$O/app-errors.txt"
 ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && cp ~/Library/Logs/DiagnosticReports/*hecker* "$O/" 2>/dev/null
 # 写真は多いので、小さくして残す
 sips -Z 700 "$O"/shots/*.jpg >/dev/null 2>&1; echo "写真 $(ls "$O/shots" | wc -l)枚"
-echo "== 結果"; cat "$O/demo.txt"; cat "$O/extra.txt" 2>/dev/null
+echo "== 結果"; cat "$O/demo.txt"; cat "$O/extra.txt" 2>/dev/null; echo "== アカウント"; cat "$O/accounts.txt"
 grep -q ' END$' "$O/demo.txt" || { echo "最後まで進みませんでした"; exit 1; }
-! grep -q ' NG ' "$O/demo.txt" && [ ! -f "$O/extra.txt" ]
+grep -q ' END$' "$O/accounts.txt" || { echo "アカウントの試験が最後まで進みませんでした"; exit 1; }
+! grep -q ' NG ' "$O/demo.txt" "$O/accounts.txt" && [ ! -f "$O/extra.txt" ]

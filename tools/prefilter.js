@@ -227,6 +227,14 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     } else D.documentElement.classList.remove("nf-list");
     if (!inbox()) for (const x of D.querySelectorAll(".nf-noback")) x.classList.remove("nf-noback");
   }
+  // ログインの画面: 押したときに画面が拡大されない大きさにし、iPhoneが覚えているパスワードや届いた確認コードを出せるように、欄の種類を書いておく。中身は読まない
+  function gate() {
+    for (const i of D.querySelectorAll("input:not([data-nf-in])")) {
+      i.dataset.nfIn = ""; if (parseFloat(getComputedStyle(i).fontSize) < 16) i.style.setProperty("font-size", "16px", "important");
+      if (/^(checkbox|radio|hidden|submit)$/.test(i.type)) continue; const n = `${i.name} ${i.id}`, k = i.type === "password" ? "current-password" : /code|otp|pin/i.test(n) ? "one-time-code" : /user|email|login/i.test(n) ? "username" : "";
+      if (k && !i.getAttribute("autocomplete")) i.setAttribute("autocomplete", k); if (k !== "") { i.setAttribute("autocapitalize", "none"); i.setAttribute("autocorrect", "off"); }
+    }
+  }
   function dock() {
     if (!nav?.isConnected) {
       nav = null; let e = D.querySelector('a[href^="/direct/inbox"]');
@@ -237,6 +245,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]');
     const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: !!D.querySelector('input[type="password"]'), reels: /^\/reels?(\/|$)/.test(location.pathname), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !covered()) && !D.querySelector('input[type="password"]') && !/^\/(accounts|challenge|stories|create|direct\/(?!inbox\/?$))/.test(location.pathname), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
       ready: !D.getElementById("splash-screen") && !!nav && !!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || /^\/(accounts|challenge)/.test(location.pathname) || (/^\/direct/.test(location.pathname) && !D.getElementById("splash-screen") && !!D.querySelector('[role="button"], [role="textbox"], input')) || !!D.querySelector('input[type="password"]') };
+    if (v.login || /^\/(accounts|challenge)/.test(location.pathname)) gate();
     const s = JSON.stringify(v); if (s !== told) { told = s; tell("nfnav", v); setTimeout(() => D.documentElement.classList.toggle("nf-own", !!window.webkit?.messageHandlers?.nfsite && JSON.parse(told).head), v.head ? 60 : 0); }
   }
   // ホームの上の段: 「+」を左、ロゴを真ん中へ。空いた所にフィルターのボタンを置く

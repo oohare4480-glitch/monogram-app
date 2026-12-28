@@ -4,7 +4,7 @@ import WebKit
 @main final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        Trail.shared.begin(); window = UIWindow(frame: UIScreen.main.bounds)
+        Trail.shared.begin(); Accounts.sweep(); window = UIWindow(frame: UIScreen.main.bounds)
         window?.rootViewController = Deck(); window?.makeKeyAndVisible()
         return true
     }
@@ -37,6 +37,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private var beside: [Tab] = [], hears: [ObjectIdentifier: ([String: Any]) -> Void] = [:]
     private let crown = Crown()   // 上の段。ホームのWeb画面に載せ、Web側の段は見えなくする
     var strip: Strip { crown.strip }
+    /// SNSごとの作り。今のアカウントの保存場所を使う
+    func made(_ side: String) -> WKWebViewConfiguration { let c = conf.copy() as! WKWebViewConfiguration; c.websiteDataStore = Accounts.store(side); return c }
+    var onAccount: ((Accounts.Pick) -> Void)?
+    private lazy var pill = BackPill("ig", in: view) { [weak self] in self?.onAccount?($0) }
     /// 指で送っている最中か(重い用意は、止まってから始める)
     var rolling: Bool { guard let s = current?.web.scrollView else { return false }; return s.isTracking || s.isDragging || s.isDecelerating }
     var front: Tab? { didSet { if front !== oldValue, let t = front ?? current { controller.didActivateTab(t, previousActiveTab: oldValue ?? current) } } }
@@ -141,7 +145,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         for n in ["nfocr", "nfhome", "nfnav", "nfpop", "nflike", "nffail", "nfpick", "nfslide", "nfopen", "nfdepth", "nfplus", "nfsite"] { conf.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: n) }
         NotificationCenter.default.addObserver(self, selector: #selector(leave), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
-        makeHead(); bar.onTap = { [weak self] i in self?.tapped(i) }; bar.onHold = { [weak self] in self?.settings() }
+        makeHead(); bar.onTap = { [weak self] i in self?.tapped(i) }; bar.onHold = { [weak self] in self?.settings() }; bar.people = Accounts.menu("ig") { [weak self] in self?.onAccount?($0) }
         controller.didOpenWindow(self); controller.didFocusWindow(self); make(0, load: false); show(0); wait.stopAnimating(); wait.isHidden = true
         #if DEBUG
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-mock") {
@@ -156,7 +160,14 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             if tabs[t] == nil { make(t, load: false) }; show(t); web.load(URLRequest(url: u)); Task { await probe(Double(args[i + 2])!, args[i + 3]) }; return
         }
         #endif
-        web.load(URLRequest(url: Self.home)); remember()
+        web.load(URLRequest(url: Accounts.start("ig") ?? Self.home)); remember()
+    }
+    /// アカウントを替えたとき: 画面をぜんぶ閉じて、選んだアカウントの保存場所で作り直す
+    func renew() {
+        if let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }; host = nil; depth = 0; origin = nil
+        for i in tabs.indices { shut(i) }
+        roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
+        ghost(); make(0, load: false); show(0); web.load(URLRequest(url: Accounts.start("ig") ?? Self.home)); remember()
     }
     /// 前回のホームの画面を先に出しておく。新しい投稿が届いたら入れ替わる
     private var first: UIView?
@@ -165,8 +176,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         #if DEBUG
         if args.contains("-mock") || args.contains("-probe") { return }
         #endif
+        if tabs[0] == nil { ghost() }
+    }
+    private func ghost() {
         let k = view.window?.screen.scale ?? 3
-        guard first == nil, tabs[0] == nil, let i = LastScreen.load(dark: traitCollection.userInterfaceStyle == .dark, scale: k) else { return }
+        guard first == nil, let i = LastScreen.load(dark: traitCollection.userInterfaceStyle == .dark, scale: k) else { return }
         let v = UIImageView(image: i), y = view.safeAreaInsets.top; v.contentMode = .top; v.clipsToBounds = true; v.backgroundColor = Self.paper; v.isUserInteractionEnabled = true
         v.frame = CGRect(x: 0, y: y, width: view.bounds.width, height: view.bounds.height - y)
         place(Crown(), v); view.insertSubview(v, belowSubview: bar); first = v; bar.isHidden = false; bar.avatar = LastScreen.me(scale: k); cover.isHidden = true; wait.stopAnimating()
@@ -182,8 +196,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
     @objc private func leave() {
         guard index == 0, host == nil, let t = tabs[0], t.ready, t.stale == nil, !bar.isHidden, t.web.url?.path == "/", t.web.scrollView.contentOffset.y < 60 else { return }
-        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
-        t.web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, dark: dark, me: me) }; end() }
+        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), id = Accounts.now("ig"), c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
+        t.web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: "ig", dark: dark, id: id, me: me) }; end() }
         #if DEBUG
         if args.contains("-demo") { let t0 = Date(); debugOld = -1; t.web.takeSnapshot(with: nil) { [weak self] _, _ in self?.debugOld = Date().timeIntervalSince(t0) } }   // 前の作り方だと、裏にいるあいだに返事が来るか
         #endif
@@ -195,6 +209,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugRefresh() { if let t = tabs[0] { refresh(t) } }
     func debugTap() { tapped(0) }
+    var debugPill: Bool { !pill.isHidden }
     var debugOld = 0.0
     var debugTrace: [CGFloat] { tabs[0]?.pull?.trace ?? [] }
     private var args: [String] { ProcessInfo.processInfo.arguments }
@@ -213,7 +228,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
 
     // MARK: メニューごとの画面
     private func make(_ i: Int, load: Bool = true) {   // i が 5 なら、重ねて開くための画面
-        let w = WKWebView(frame: view.bounds, configuration: conf), t = Tab(w, i == 5 ? roots[4] : roots[i], self); if i == 5 { guest = t } else { tabs[i] = t }
+        let w = WKWebView(frame: view.bounds, configuration: made("ig")), t = Tab(w, i == 5 ? roots[4] : roots[i], self); if i == 5 { guest = t } else { tabs[i] = t }
         #if DEBUG
         w.isInspectable = true
         if args.contains("-desktop") { w.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15" }
@@ -380,7 +395,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func drop() {
         guard let g = guest else { return }
         if host == index { host = nil; show(index) }; host = nil; g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil
-        Task { try? await Task.sleep(for: .seconds(2)); if guest == nil { make(5) } }
+        Task { try? await Task.sleep(for: .seconds(2)); if guest == nil, !roots[4].isEmpty { make(5) } }
     }
     /// 今の投稿を見せたまま、裏で読み直す
     private func refresh(_ t: Tab, pulled: Bool = false) {
@@ -410,18 +425,19 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// 画面から届く、メニューの有無・プロフィールの場所・未読の印
     private func heard(_ d: [String: Any], _ t: Tab) {
         let nav = d["nav"] as? Bool == true
-        if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me }
+        if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", name: "@" + me.trimmingCharacters(in: ["/"])) } }
         t.menu = d["bar"] as? Bool == true
         if t === current { if nav { known = true }; let hide = !(known && d["bar"] as? Bool == true && (t !== tabs[0] || t.ready || t.stale != nil || d["ready"] as? Bool == true)); if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
-        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(); uncover(t); known = false; bar.isHidden = true }
+        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig"); uncover(t); known = false; bar.isHidden = true }
+        if t === tabs[0] { pill.show(!nav && index == 0 && (d["login"] as? Bool == true || t.web.url?.path.hasPrefix("/accounts/login") == true)) }
         if t === tabs[0] { let show = d["head"] as? Bool == true; if crown.isHidden == show { crown.isHidden = !show }; crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true }
         if let f = d["reels"] as? Bool { fit(t, full: f) }; defer { heads() }
         if nav { bar.unread = d["unread"] as? Bool == true }
         if let s = d["img"] as? String, s != avatarURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) {
-            avatarURL = s
+            avatarURL = s; let id = Accounts.now("ig")
             Task {
-                guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data) else { return }
-                bar.avatar = UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in let r = CGRect(x: 0, y: 0, width: 26, height: 26); UIBezierPath(ovalIn: r).addClip(); img.draw(in: r) }.withRenderingMode(.alwaysOriginal)
+                guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data), id == Accounts.now("ig") else { return }
+                bar.avatar = Accounts.round(img, 26, "ig", id)
             }
         }
         guard d["ready"] as? Bool == true, !t.ready, !t.turning else { return }
