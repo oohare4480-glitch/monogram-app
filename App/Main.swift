@@ -47,6 +47,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func adopt(_ t: Tab, _ f: @escaping ([String: Any]) -> Void) { beside.append(t); hears[ObjectIdentifier(t)] = f; controller.didOpenTab(t) }
     func release(_ t: Tab) { hears[ObjectIdentifier(t)] = nil; beside.removeAll { $0 === t }; controller.didCloseTab(t) }
     func pause(_ yes: Bool) { away = yes; if let t = current { quiet(t, yes) }; if !yes, tabs[0]?.ready == true { prepare() } }
+    var hold = false   // 隣のSNSを先に開いているあいだは、ショート以外のメニューの用意を待つ
     private var away = false   // YouTubeかXを見ているあいだは、裏で新しい画面を開かない
     private var tabs: [Tab?] = [nil, nil, nil, nil, nil], roots = ["/", "/reels/", "/direct/inbox/", "/explore/", ""], index = 0, avatarURL = "", known = false
     // 重ねて開く画面。アカウントや投稿はここで開き、元の画面(host 番目)はそのまま残す
@@ -190,6 +191,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, !crown.isHidden, $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugRefresh() { if let t = tabs[0] { refresh(t) } }
+    func debugTap() { tapped(0) }
+    var debugTrace: [CGFloat] { tabs[0]?.pull?.trace ?? [] }
     private var args: [String] { ProcessInfo.processInfo.arguments }
     /// 起動からの経過(ms)。どこで待たせているかを見る
     private var marks: [String] = []
@@ -216,7 +219,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         w.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(w, belowSubview: bar)
         if i == 1 { w.scrollView.contentInsetAdjustmentBehavior = .never; w.scrollView.bounces = false; w.overrideUserInterfaceStyle = .dark }   // ショート動画は時計の後ろまで広げる
         else {
-            let p = Pull(w); t.pull = p; p.top = i == 0 ? Strip.height : 0; p.may = { [weak t] in t?.ready == true && t?.stale == nil }
+            let p = Pull(w, plain: true); t.pull = p; p.top = i == 0 ? Strip.height : 0; p.may = { [weak t] in t?.ready == true && t?.stale == nil }
             p.onPull = { [weak self, weak t] in if let t { self?.refresh(t, pulled: true) } }
         }
         t.spin.translatesAutoresizingMaskIntoConstraints = false; t.spin.backgroundColor = w.backgroundColor; w.addSubview(t.spin); t.spin.startAnimating()
@@ -381,7 +384,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if !pulled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         let s = t.web.scrollView, far = !pulled && s.contentOffset.y > 1
         Task {
-            if far { s.setContentOffset(.zero, animated: true); try? await Task.sleep(for: .milliseconds(380)) }
+            if far {
+                if let p = t.pull { guard await p.rise() else { if t.stale === mark { t.stale = nil }; return } }   // 途中で指が触れたら、読み直さない
+                else { s.setContentOffset(.zero, animated: true); try? await Task.sleep(for: .milliseconds(380)) }
+            }
             if !pulled { t.pull?.start() }
             if t.pull != nil { try? await Task.sleep(for: .milliseconds(430)) }   // 下がりきってから写しを取る
             guard t.stale === mark else { return }
@@ -391,7 +397,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         }
     }
     private func uncover(_ t: Tab) {
-        t.spin.stopAnimating()
+        t.spin.stopAnimating(); t.spin.plain = true
         guard let b = t.stale else { return }; t.stale = nil
         if let p = t.pull, p.busy { p.finish(b); return }
         UIView.animate(withDuration: 0.25, animations: { b.alpha = 0 }) { _ in b.removeFromSuperview() }
@@ -429,7 +435,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             defer { preparing = false }
             for (i, wait) in lean ? [(1, 1.0), (5, 3)] : [(1, 1.0), (5, 2), (2, 2), (3, 3), (4, 4)] {
                 if i == 5 ? guest != nil : tabs[i] != nil { continue }
-                try? await Task.sleep(for: .seconds(wait)); while rolling { try? await Task.sleep(for: .milliseconds(400)) }   // 送っている最中に画面を作ると引っかかる
+                try? await Task.sleep(for: .seconds(wait)); while rolling || (hold && i != 1) { try? await Task.sleep(for: .milliseconds(400)) }   // 送っている最中に画面を作ると引っかかる
                 guard UIApplication.shared.applicationState == .active, !away else { return }
                 if i == 5 { if guest == nil, !roots[4].isEmpty { make(5) } } else if tabs[i] == nil, !roots[i].isEmpty { make(i) }
             }

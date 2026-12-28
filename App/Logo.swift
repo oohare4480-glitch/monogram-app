@@ -28,17 +28,28 @@ final class Medal: UIView {
     }
 }
 
+/// 読み込み中の印。ロゴ(Medal)か、ふつうの灰色の輪(Ring)
+@MainActor protocol Spinner: UIView { func startAnimating(); func stopAnimating() }
+extension Medal: Spinner {}
+/// インスタとYouTubeの読み直しで出す、ふつうの灰色の輪
+final class Ring: UIActivityIndicatorView, Spinner {
+    init() { super.init(style: .medium); hidesWhenStopped = false; isHidden = true; color = .systemGray; isUserInteractionEnabled = false; accessibilityLabel = "読み込み中" }
+    required init(coder: NSCoder) { fatalError() }
+    override func startAnimating() { isHidden = false; alpha = 1; super.startAnimating() }
+}
+
 /// 読み込み中の覆い。中身がそろうまで、サイト側の起動画面(ほかのロゴ)を見せない
 final class Plate: UIView {
-    private let medal = Medal(); private(set) var isAnimating = false
-    override init(frame: CGRect) { super.init(frame: frame); isHidden = true; addSubview(medal) }
+    private let medal = Medal(), ring = Ring(); private(set) var isAnimating = false
+    var plain = false   // 一度開いたあとの読み直しでは、ロゴではなく灰色の輪を出す
+    override init(frame: CGRect) { super.init(frame: frame); isHidden = true; addSubview(medal); addSubview(ring) }
     required init?(coder: NSCoder) { fatalError() }
-    override func layoutSubviews() { super.layoutSubviews(); let y = window.map { convert(CGPoint(x: 0, y: $0.bounds.midY), from: $0).y } ?? bounds.midY; medal.center = CGPoint(x: bounds.midX, y: y) }
+    override func layoutSubviews() { super.layoutSubviews(); let y = window.map { convert(CGPoint(x: 0, y: $0.bounds.midY), from: $0).y } ?? bounds.midY; medal.center = CGPoint(x: bounds.midX, y: y); ring.center = medal.center }
     override func didMoveToWindow() { super.didMoveToWindow(); setNeedsLayout() }
-    func startAnimating() { isAnimating = true; isHidden = false; alpha = 1; superview?.bringSubviewToFront(self); medal.startAnimating() }
+    func startAnimating() { isAnimating = true; isHidden = false; alpha = 1; superview?.bringSubviewToFront(self); if plain { medal.isHidden = true; ring.startAnimating() } else { ring.isHidden = true; medal.startAnimating() } }
     func stopAnimating() {
         guard isAnimating else { return }; isAnimating = false
-        UIView.animate(withDuration: 0.25, animations: { self.alpha = 0 }) { _ in if !self.isAnimating { self.isHidden = true; self.medal.stopAnimating() } }
+        UIView.animate(withDuration: 0.25, animations: { self.alpha = 0 }) { _ in if !self.isAnimating { self.isHidden = true; self.medal.stopAnimating(); self.ring.stopAnimating() } }
     }
 }
 

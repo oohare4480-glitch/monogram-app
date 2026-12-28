@@ -169,6 +169,11 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   if (h) { new MutationObserver(soon).observe(D, YT ? { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] } : { childList: true, subtree: true }); for (const n of YT ? ["scroll", "popstate", "resize", "load", "transitionend"] : ["popstate", "resize", "load"]) addEventListener(n, after, { passive: true, capture: true }); }
   if (!YT) {
     addEventListener("nf-me", () => me?.click());
+    // ホームをもう一度押したとき: Xは一瞬で一番上へ飛ぶ。それを止めて、アプリの側で流れるように戻してから読み直す
+    addEventListener("click", (e) => {
+      const a = e.isTrusted && h && ready && location.pathname === "/home" && e.target.closest?.('[data-testid="AppTabBar_Home_Link"]'); if (!a) return;
+      e.preventDefault(); e.stopImmediatePropagation(); say({ home: true, top: Math.round((a.closest('[data-testid="BottomBar"]') || a).getBoundingClientRect().top) });
+    }, true);
     // 読み直し: ページごと読み直さず、ホームの印をもう一度押したのと同じにする(新しい投稿だけが届く)。届いたかどうかは、通信の記録で見る
     addEventListener("nf-fresh", () => {
       const b = D.querySelector('[data-testid="AppTabBar_Home_Link"]'), t0 = performance.now(); let over = false, late = 0, eye = null;

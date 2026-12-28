@@ -118,7 +118,7 @@ m['content_scripts'][0].pop('css'); m['content_scripts'] += [{'matches': [u for 
 c = sub(c, '  function markAction() {\n', '  function markAction() {\n    try { const v = JSON.stringify(settings); if (localStorage.getItem("nf-settings") !== v) { localStorage.setItem("nf-settings", v); window.dispatchEvent(new Event("nf-settings")); } } catch {}\n')
 # 表示前フィルター: 辞書ごと1つの関数に閉じ込め、画面側に名前を漏らさない
 pre = ''.join((O / f).read_text('utf8') + '\n' for f in ['lexicon_words.js', 'lexicon.js'])
-(R / 'App' / 'pre.js').write_text('(() => {\n' + pre + (R / 'tools' / 'prefilter.js').read_text('utf8') + '})();\n', 'utf8')
+(R / 'App' / 'pre.js').write_text('(() => {\nif (!/(^|\\.)instagram\\.com$/.test(location.hostname)) return;   // ほかのサイトでは、辞書の用意に時間を使わない\n' + pre + (R / 'tools' / 'prefilter.js').read_text('utf8') + '})();\n', 'utf8')
 if '--probe' in sys.argv: # 試験のときだけ、かかった時間を画面側に渡す
     c = sub(c, '  function scan() {', '''  const PB = {}, PT = (n, t) => { const d = performance.now() - t, o = PB[n] || (PB[n] = [0, 0, 0]); o[0]++; o[1] += d; o[2] = Math.max(o[2], d); document.documentElement.dataset.probe = Object.entries(PB).map(([k, v]) => `${k}:${v[0]}回 計${v[1].toFixed(0)} 最大${v[2].toFixed(1)}`).join("\\n"); };
   function scan() { const t = performance.now(); scan0(); PT("scan", t); }
