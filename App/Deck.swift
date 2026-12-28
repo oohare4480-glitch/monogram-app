@@ -205,7 +205,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             func pill() -> Bool { i == 1 ? home.debugPill : sites[i]?.debugPill == true }
             if i != 1 { prepare(i); jump(i) }; await until(t + "が開く", 40) { here() }; await until(t + "の1つ目の名前が分かる", 10) { Accounts.one(s).signed }; await nap(3200)   // 前回の画面を取り終わるのを待つ
             let first = names(s); _ = await js("localStorage.who='a'"); check(t + "は1つだけ、戻るボタンは出ない", first.count == 1 && !pill(), "\(first)")
-            account(i, .add); await until(t + "に追加: ログインの画面が出る", 40) { login() }; await until(t + "の戻るボタンが出る", 5) { pill() }; check(t + "の保存場所が分かれている", await js("localStorage.who") == "undefined"); let wide = await js("Math.min(...[...document.querySelectorAll('input')].map(e=>parseFloat(getComputedStyle(e).fontSize)))>=16"); if i == 1 { check(t + "の入力欄は、押しても画面が拡大されない大きさ", wide == "true", wide) }; await nap(1200)
+            account(i, .add); if i == 1 { home.debugEcho() } else { sites[i]?.heard(["signed": true, "who": "@me_test"]) }   // 作り直す前の画面から、名前が遅れて届いたことにする
+            await until(t + "に追加: ログインの画面が出る", 40) { login() }; await until(t + "の戻るボタンが出る", 5) { pill() }; check(t + "の保存場所が分かれている", await js("localStorage.who") == "undefined"); let wide = await js("Math.min(...[...document.querySelectorAll('input')].map(e=>parseFloat(getComputedStyle(e).fontSize)))>=16"); if i == 1 { check(t + "の入力欄は、押しても画面が拡大されない大きさ", wide == "true", wide) }; await nap(1200)
             account(i, .back); await until(t + "でログインをやめて戻る", 40) { here() }; check(t + "は元のまま", await js("localStorage.who") == "a" && names(s) == first, "\(names(s))"); await gone(t + "の作りかけの場所が消える")
             account(i, .add); await until(t + "にもう一度追加", 40) { login() }; await nap(300); _ = await js("(document.querySelector('#in').click(),1)"); await until(t + "にログインできた", 40) { here() }; await until(t + "の2つ目が覚えられる", 10) { Accounts.one(s).signed }; await nap(3200); let two = Accounts.now(s)
             check(t + "の名前が2つ、戻るボタンは消える", names(s).count == 2 && !pill(), "\(names(s))"); _ = await js("localStorage.who='b'")
@@ -304,6 +305,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         // この画面の中で開くもの(本体とログインに要るもの)。ほかのリンクはSafariへ
         var inside: [String] { (self == .youtube ? ["youtube.com", "youtu.be"] : ["x.com", "twitter.com"]) + ["accounts.google.com", "accounts.google.co.jp", "appleid.apple.com"] }
     }
+    private let whose: String   // この画面が、どのアカウントのものか
     private let kind: Kind, home: Browser, medal = Plate(), web: WKWebView
     let strip: Strip
     private let bar = UIView(), find = UIButton(type: .system), sift = UIButton(type: .system), face = UIButton(type: .custom); private var faceURL = "", turning = false, whole = false, rough = false; private lazy var pull = Pull(web, plain: kind == .youtube); private var top: NSLayoutConstraint!, state = ["mode": "bar"] as [String: Any]
@@ -321,7 +323,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var onAccount: ((Accounts.Pick) -> Void)?
     private lazy var pill = BackPill(side, in: view) { [weak self] in self?.onAccount?($0) }
     private var look: [NSKeyValueObservation] = [], dead = false, shown = true
-    init(_ k: Kind, _ h: Browser) { kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(k == .youtube ? "yt" : "x")); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
+    init(_ k: Kind, _ h: Browser) { whose = Accounts.now(k == .youtube ? "yt" : "x"); kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(k == .youtube ? "yt" : "x")); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = Browser.paper
@@ -337,7 +339,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         face.setImage(UIImage(systemName: "person.crop.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)), for: .normal); face.tintColor = .label; face.accessibilityLabel = "プロフィールのメニュー"; face.isHidden = true
         face.addAction(UIAction { [weak self] _ in self?.web.evaluateJavaScript("dispatchEvent(new Event('nf-me'));0") }, for: .touchUpInside)
         // 長押しでアカウントを切り替える(Xは左上の絵、YouTubeはマイページ)
-        let people = Accounts.menu(side) { [weak self] in self?.onAccount?($0) }; if kind == .x { face.menu = people; if let i = Accounts.face(side, Accounts.now(side)) { face.setImage(i, for: .normal) } } else { dock.hold = people }
+        let people = Accounts.menu(side) { [weak self] in self?.onAccount?($0) }; if kind == .x { face.menu = people; if let i = Accounts.face(side, whose) { face.setImage(i, for: .normal) } } else { dock.hold = people }
         bar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(crested)))
         reels.translatesAutoresizingMaskIntoConstraints = false
         for v in [web, reels, bar, medal, strip, sift, find, face, aback, dock] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
@@ -386,7 +388,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         guard web.alpha == 1, ghost == nil, stale == nil, !turning, !pull.busy, !pull.rising, path == (kind == .x ? "/home" : "/"), !reels.isOpen, cinema?.mode ?? .closed == .closed, state["mode"] as? String == "bar", (state["n"] as? Double ?? 0) > 0 || state["feed"] as? Bool == true, web.scrollView.contentOffset.y < 60, view.window != nil, !view.isHidden else { return }
         let c = WKSnapshotConfiguration(), y = pull.top, dark = traitCollection.userInterfaceStyle == .dark; c.rect = CGRect(x: 0, y: y, width: web.bounds.width, height: web.bounds.height - y); c.afterScreenUpdates = false; kept = true
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0; if (bar.backgroundColor ?? Browser.paper).resolvedColor(with: traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a) { UserDefaults.standard.set([Double(r), Double(g), Double(b)], forKey: "tone-" + side) }
-        let end = UIApplication.shared.brief(), n = side, id = Accounts.now(side); web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: n, dark: dark, id: id) }; end() }
+        let end = UIApplication.shared.brief(), n = side, id = whose; web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: n, dark: dark, id: id) }; end() }
     }
     /// 画面から届く、上の段の様子(App/sites.js)。bar=こちらの帯でサイトの帯を隠す veil=上に窓が出ているので、位置はそのままで帯だけ引っ込める none=出さない
     func heard(_ d: [String: Any]) {
@@ -396,7 +398,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if let o = d["open"] as? String { play(o, d); return }
         if let id = d["short"] as? String { showReels(id); return }
         if let ok = d["fresh"] as? Bool { guard turning else { return }; if ok { turning = false; pull.finish { [weak self] in self?.dress() } } else { rough = true; hard() }; return }
-        if fresh { return }; if d["ready"] as? Bool == true { reveal() }; state = d; dress(); if d["signed"] as? Bool == true { Accounts.seen(side, name: d["who"] as? String) }; if let u = d["me"] as? String { portrait(u) }; if kind == .x, signing { LastScreen.clear(side: side); uncover() }
+        if fresh { return }; if d["ready"] as? Bool == true { reveal() }; state = d; dress(); if d["signed"] as? Bool == true { Accounts.seen(side, whose, name: d["who"] as? String) }; if let u = d["me"] as? String { portrait(u) }; if kind == .x, signing { LastScreen.clear(side: side, id: whose); uncover() }
     }
     private var path: String { web.url?.path ?? "/" }
     /// Xの、ログインしていないときの画面か
@@ -460,9 +462,9 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         UIImpactFeedbackGenerator(style: .light).impactOccurred(); Task { if await pull.rise(foot: kind == .x ? foot : 0), load { again(felt: true) } }
     }
     private func portrait(_ s: String) {
-        guard s != faceURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) || [".ggpht.com", ".googleusercontent.com"].contains(where: { u.host?.hasSuffix($0) == true }) else { return }; faceURL = s; let id = Accounts.now(side)
+        guard s != faceURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) || [".ggpht.com", ".googleusercontent.com"].contains(where: { u.host?.hasSuffix($0) == true }) else { return }; faceURL = s; let id = whose
         Task {
-            guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data), id == Accounts.now(side) else { return }; face.setImage(Accounts.round(img, 30, side, id), for: .normal)
+            guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data), Accounts.list(side).contains(where: { $0.id == id }) else { return }; face.setImage(Accounts.round(img, 30, side, id), for: .normal)
         }
     }
     // MARK: YouTubeの下のメニューと動画
@@ -521,7 +523,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         let m = reels.isOpen ? "none" : mine ? state["mode"] as? String ?? "bar" : "none", n = CGFloat(truncating: state["n"] as? NSNumber ?? 0)
         strip.isHidden = m != "bar"; bar.isHidden = m != "bar"; sift.isHidden = m != "bar"; find.isHidden = kind == .x || m != "bar"; face.isHidden = kind != .x || m != "bar" || (n == 0 && state["feed"] as? Bool != true); face.showsMenuAsPrimaryAction = n == 0; find.alpha = state["find"] as? Bool == true ? 1 : 0
         pill.show(!host.isEmpty && !reels.isOpen && (!mine || (kind == .x && signing)))
-        page.free = !mine; if !mine { LastScreen.clear(side: side); uncover() }; if web.isOpaque == mine { web.isOpaque = !mine; web.backgroundColor = mine ? .clear : .white; web.scrollView.backgroundColor = web.backgroundColor; web.overrideUserInterfaceStyle = mine ? .unspecified : .light }   // AppleやGoogleのログイン画面は地の色を持たないことがあり、黒い地に黒い字になる
+        page.free = !mine; if !mine { LastScreen.clear(side: side, id: whose); uncover() }; if web.isOpaque == mine { web.isOpaque = !mine; web.backgroundColor = mine ? .clear : .white; web.scrollView.backgroundColor = web.backgroundColor; web.overrideUserInterfaceStyle = mine ? .unspecified : .light }   // AppleやGoogleのログイン画面は地の色を持たないことがあり、黒い地に黒い字になる
         if kind == .youtube {
             let p = path, deep = (m == "bar" || p == "/results") && mine && !Self.roots.contains(p) && p != "/feed/library" && !p.hasPrefix("/shorts") && web.canGoBack; aback.isHidden = !deep && !(reels.isOpen && reels.fromList); if deep { sift.isHidden = true }
             if reels.isOpen { dock.selected = 1 } else if let i = p == "/" ? 0 : p.hasPrefix("/shorts") ? 1 : p == Self.roots[2] ? 2 : ["/feed/you", "/feed/library", "/feed/history", "/account"].contains(p) ? 3 : nil { dock.selected = i }

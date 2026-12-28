@@ -25,10 +25,10 @@ enum Accounts {
     }
     /// ログインをやめたときに戻る先
     static func other(_ s: String) -> One? { let n = now(s), was = box.string(forKey: "accountWas-" + s), l = list(s).filter { $0.id != n && ($0.signed || $0.id.isEmpty) }; return l.first { $0.id == was } ?? l.first }
-    /// ログインした画面が見えたとき
-    static func seen(_ s: String, name: String?) {
-        var l = list(s); let n = now(s); if !l.contains(where: { $0.id == n }) { l.append(One(id: n)) }
-        guard let i = l.firstIndex(where: { $0.id == n }) else { return }; l[i].signed = true; if let name, name.count > 1 { l[i].name = name }; keep(l, s)
+    /// ログインした画面が見えたとき。id は、その画面を作ったときのアカウント。
+    /// 今のアカウント(now)に付けると、切り替えてから画面を作り直すまでの間に前の画面から届いた名前が、新しいほうに付いてしまう(試験 #43)
+    static func seen(_ s: String, _ id: String, name: String?) {
+        var l = list(s); guard let i = l.firstIndex(where: { $0.id == id }) else { return }; l[i].signed = true; if let name, name.count > 1 { l[i].name = name }; keep(l, s)
     }
     /// 足したばかりのアカウントは、ログインの画面から開く
     static func start(_ s: String) -> URL? {

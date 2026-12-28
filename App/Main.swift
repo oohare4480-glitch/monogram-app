@@ -39,6 +39,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var strip: Strip { crown.strip }
     /// SNSごとの作り。今のアカウントの保存場所を使う
     func made(_ side: String) -> WKWebViewConfiguration { let c = conf.copy() as! WKWebViewConfiguration; c.websiteDataStore = Accounts.store(side); return c }
+    private var whose = Accounts.now("ig")   // 今ある画面が、どのアカウントのものか
     var onAccount: ((Accounts.Pick) -> Void)?
     private lazy var pill = BackPill("ig", in: view) { [weak self] in self?.onAccount?($0) }
     /// 指で送っている最中か(重い用意は、止まってから始める)
@@ -166,7 +167,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func renew() {
         if let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }; host = nil; depth = 0; origin = nil
         for i in tabs.indices { shut(i) }
-        roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
+        whose = Accounts.now("ig"); roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
         ghost(); make(0, load: false); show(0); web.load(URLRequest(url: Accounts.start("ig") ?? Self.home)); remember()
     }
     /// 前回のホームの画面を先に出しておく。新しい投稿が届いたら入れ替わる
@@ -196,7 +197,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
     @objc func leave() {
         guard index == 0, host == nil, let t = tabs[0], t.ready, t.stale == nil, !bar.isHidden, t.web.url?.path == "/", t.web.scrollView.contentOffset.y < 60 else { return }
-        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), id = Accounts.now("ig"), c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
+        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), id = whose, c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
         t.web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: "ig", dark: dark, id: id, me: me) }; end() }
         #if DEBUG
         if args.contains("-demo") { let t0 = Date(); debugOld = -1; t.web.takeSnapshot(with: nil) { [weak self] _, _ in self?.debugOld = Date().timeIntervalSince(t0) } }   // 前の作り方だと、裏にいるあいだに返事が来るか
@@ -206,6 +207,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     #if DEBUG
     /// 自動の試験(Deck の demo)から見るところ
     var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, !crown.isHidden, $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
+    func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true], t) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugRefresh() { if let t = tabs[0] { refresh(t) } }
     func debugTap() { tapped(0) }
@@ -425,18 +427,18 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// 画面から届く、メニューの有無・プロフィールの場所・未読の印
     private func heard(_ d: [String: Any], _ t: Tab) {
         let nav = d["nav"] as? Bool == true
-        if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", name: "@" + me.trimmingCharacters(in: ["/"])) } }
+        if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", whose, name: "@" + me.trimmingCharacters(in: ["/"])) } }
         t.menu = d["bar"] as? Bool == true
         if t === current { if nav { known = true }; let hide = !(known && d["bar"] as? Bool == true && (t !== tabs[0] || t.ready || t.stale != nil || d["ready"] as? Bool == true)); if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
-        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig"); uncover(t); known = false; bar.isHidden = true }
+        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; bar.isHidden = true }
         if t === tabs[0] { pill.show(!nav && index == 0 && (d["login"] as? Bool == true || t.web.url?.path.hasPrefix("/accounts/login") == true)) }
         if t === tabs[0] { let show = d["head"] as? Bool == true; if crown.isHidden == show { crown.isHidden = !show }; crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true }
         if let f = d["reels"] as? Bool { fit(t, full: f) }; defer { heads() }
         if nav { bar.unread = d["unread"] as? Bool == true }
         if let s = d["img"] as? String, s != avatarURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) {
-            avatarURL = s; let id = Accounts.now("ig")
+            avatarURL = s; let id = whose
             Task {
-                guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data), id == Accounts.now("ig") else { return }
+                guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data), id == self.whose else { return }
                 bar.avatar = Accounts.round(img, 26, "ig", id)
             }
         }
