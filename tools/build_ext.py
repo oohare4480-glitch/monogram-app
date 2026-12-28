@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """upstream/(拡張機能の原本)から、アプリに入れる軽い版 App/ext を作る。原本は書き換えない。"""
-import json, re, shutil, sys
+import hashlib, json, re, shutil, sys
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent; U, O = R / 'upstream', R / 'App' / 'ext'
 SITE = ['https://www.instagram.com/*', 'https://m.youtube.com/*', 'https://www.youtube.com/*', 'https://x.com/*']
@@ -20,6 +20,7 @@ m['background'] = {'page': 'background.html', 'persistent': False}
 (O / 'manifest.json').write_text(json.dumps(m, ensure_ascii=False, indent=1), 'utf8')
 bg = (U / 'background.js').read_text('utf8')
 bg = sub(bg, 'if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("guide.html") });', '')
+bg = sub(bg, '    out[i] = scores[j];\n    if (!batch[j].ocrFailed)', '    if (useOcr && (items[i].images || []).length && items[i].images.every((u) => ocrFull.has(u))) scores[j].sure = true; // どの絵も最後まで読めた(9で使う)\n    out[i] = scores[j];\n    if (!batch[j].ocrFailed)')
 (O / 'background.js').write_text(bg, 'utf8')
 src = (U / 'ocr.js').read_text('utf8'); keep = []
 for n in ['cleanLine', 'looksLikeText', 'strongNegative']:
@@ -94,6 +95,9 @@ c = sub(c, '      if (adapter === YouTubeAdapter && !el.dataset.nfState && ++fre
 full = (U / 'content.css').read_text('utf8')
 def cut(a, b): i = full.index(a); return full[i:full.index(b, i)]
 base = cut('.nf-blurred {', '/* ===== YouTubeのショート棚')
+# 読み終わるまでの絵は、ぼかさずに灰色の下地にして、済んだらすっと出す。ふつうのアプリで絵が届くのを待っているときと同じ見た目。ぼかしは1枚ごとに計算が重く、「何かを隠している」感じにもなる
+# (絵そのものは枠の外へずらすだけなので、中身は一瞬も見えない)
+base = sub(base, '.nf-ocr-wait {\n  filter: blur(18px) !important;\n  transition: none !important;\n}', '.nf-ocr-wait {\n  object-position: 200vw 0 !important;\n  background: rgba(128, 128, 128, .16) !important;\n  transition: none !important;\n  animation: none !important;\n}\n.nf-ocr-wait > *, video.nf-ocr-wait { opacity: 0 !important; }\n.nf-ocr-in { animation: nf-in .22s ease-out; }\n@keyframes nf-in { from { opacity: .2; } }')
 hide = '{opacity:0!important;pointer-events:none!important}'
 V = ['ytm-rich-item-renderer', 'ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'ytm-media-item', 'yt-lockup-view-model', 'ytm-shorts-lockup-view-model', 'ytm-shorts-lockup-view-model-v2']; K = f':is({",".join(V)})'
 for v in V: assert f'"{v}"' in c, v
@@ -124,6 +128,42 @@ c = sub(c, '  async function ocrOneJobInner(', '''  const askRead = (item) => ne
     timer = setInterval(() => (--left > 0 ? ask() : end(null)), 15000); ask();
   });
   async function ocrOneJobInner(''')
+c = sub(c, 'for (const m of el.querySelectorAll("." + HOLD_CLASS)) m.classList.remove(HOLD_CLASS);\n  }\n\n  // 使い回された', 'for (const m of el.querySelectorAll("." + HOLD_CLASS)) { m.classList.remove(HOLD_CLASS); m.classList.add("nf-ocr-in"); }\n  }\n\n  // 使い回された')
+# 9. 前に読んだ絵を覚えておく。開くたび・読み直すたびに同じ絵を読むと、そのあいだ灰色のまま待たせ、iPhoneも熱くなる。
+# 残すのは、絵の住所から作った短い印と点数だけ(絵も、読んだ文字も残さない)。1週間で忘れる。辞書か設定か読み方が変わったら、全部忘れる
+stamp = hashlib.sha1(b''.join((R / f).read_bytes() for f in ['upstream/lexicon.js', 'upstream/lexicon_words.js', 'tools/ocr.js', 'App/TextReader.swift'])).hexdigest()[:8]
+c = sub(c, '  // ---------- 画像を読み終わるまで、その画像だけぼかす ----------\n', '''  // ---------- 前に読んだ絵 ----------
+  const SEEN_KEY = "nfSeen-" + location.hostname.split(".").at(-2), SEEN_MAX = 2500, today = () => Math.floor(Date.now() / 864e5);
+  const seenPics = new Map(); let seenTimer = 0;
+  const seenSign = () => ["@STAMP@", settings.strictness, settings.illness, settings.gambling, settings.religion].join("|");
+  function picMark(u) {
+    const p = u.split("?")[0], i = p.indexOf("ytimg.com/"), s = i > 0 ? p.slice(i + 10) : p.split("/").pop(); let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let k = 0; k < s.length; k++) { const x = s.charCodeAt(k); a = Math.imul(a ^ x, 2654435761); b = Math.imul(b ^ x, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  }
+  // 全部の絵を覚えていれば、その中の一番悪い点。1枚でも知らなければ -1
+  function seenScore(urls) { let m = 0; if (!urls || !urls.length) return -1; for (const u of urls) { const v = seenPics.get(picMark(u)); if (v === undefined) return -1; m = Math.max(m, v % 101); } return m; }
+  function seenLoad(d) { if (!d || d.sig !== seenSign()) return; const t = today() - 7; for (const [k, v] of d.list) if (v / 101 >= t) seenPics.set(k, v); }
+  function seenNote(urls, score) {
+    if (score && urls.length > 1) return; // 何枚もあると、どの絵のせいか分からない
+    for (const u of urls) if (!/^data:/.test(u)) seenPics.set(picMark(u), today() * 101 + score);
+    clearTimeout(seenTimer); seenTimer = setTimeout(async () => {
+      try {
+        const sig = seenSign(), old = (await chrome.storage.local.get({ [SEEN_KEY]: null }))[SEEN_KEY], all = new Map(old && old.sig === sig ? old.list : []);
+        for (const [k, v] of seenPics) { all.delete(k); all.set(k, v); }
+        await chrome.storage.local.set({ [SEEN_KEY]: { sig, list: [...all].slice(-SEEN_MAX) } });
+      } catch {}
+    }, 2500);
+  }
+
+  // ---------- 画像を読み終わるまで、その画像だけぼかす ----------
+'''.replace('@STAMP@', stamp))
+c = sub(c, 'item.images && item.images.length > 0 && !allClean(item.images);', 'item.images && item.images.length > 0 && !allClean(item.images) && seenScore(item.images) < 0;')
+c = sub(c, '    const before = cache.get(key);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n', '    const before = cache.get(key);\n    if (before && result.sure) seenNote(item.images, result.score > before.score ? result.score : 0);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n')
+c = sub(c, '    return { score: Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, reason: reason.slice(0, 80) };\n  }', '    const mine = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, pic = settings.ocr ? seenScore(item.images) : -1; // 前に読んで合わないと分かっている絵は、読み直さずにすぐ消す\n    return pic > mine ? { score: pic, reason: tr("reasonImage") } : { score: mine, reason: reason.slice(0, 80) };\n  }')
+c = sub(c, '  function resetAll() {\n    cache.clear();\n', '  function resetAll() {\n    seenPics.clear();\n    cache.clear();\n')
+c = sub(c, '  chrome.storage.sync.get(DEFAULTS).then((s) => {\n    settings = { ...DEFAULTS, ...s };\n', '  Promise.all([chrome.storage.sync.get(DEFAULTS), chrome.storage.local.get({ [SEEN_KEY]: null }).catch(() => ({}))]).then(([s, had]) => {\n    settings = { ...DEFAULTS, ...s };\n    seenLoad(had && had[SEEN_KEY]);\n')
 # 3. 設定を、表示前フィルター(画面側で動く)にも伝える
 c = sub(c, '  function markAction() {\n', '  function markAction() {\n    try { const v = JSON.stringify(settings); if (localStorage.getItem("nf-settings") !== v) { localStorage.setItem("nf-settings", v); window.dispatchEvent(new Event("nf-settings")); } } catch {}\n')
 # 表示前フィルター: 辞書ごと1つの関数に閉じ込め、画面側に名前を漏らさない

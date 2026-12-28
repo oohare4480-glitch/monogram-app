@@ -83,6 +83,8 @@ import WebKit
         play.setImage(UIImage(systemName: run ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
         let c = !want.isEmpty || d["ctl"] as? Bool == true || !run; if c != downOn { downOn = c; if mode == .full, p == 0 { UIView.animate(withDuration: 0.2) { self.down.alpha = c ? 1 : 0 } } }
     }
+    /// ページに直接たしかめて、流れていると分かったとき
+    func sure() { running = true }
     private func set(_ m: Mode) { guard m != mode else { return }; mode = m; onMode?(m) }
     private func spring(_ a: @escaping () -> Void, _ done: (() -> Void)? = nil) {
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.01 : 0.42, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: a) { _ in done?() }

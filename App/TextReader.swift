@@ -9,7 +9,7 @@ import VisionKit
 actor TextReader {
     static let shared = TextReader()
     // 順番の枠は、YouTubeのサムネ(true)と、ほか(false)で分ける。同じ枠だと、YouTubeの読み残しが縦書きの読み取りを待つあいだ、Xの絵まで待たされた
-    private var running: [Bool: Int] = [:], waiting: [Bool: [CheckedContinuation<Void, Never>]] = [:]
+    private var running: [Bool: Int] = [:], waiting: [Bool: [(site: String?, go: CheckedContinuation<Void, Never>)]] = [:], shown = "instagram"   // shown: いま見ているサイト。その絵を、先に開いてある隣のサイトの絵より先に読む
     private let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 10; c.httpCookieStorage = nil
         return URLSession(configuration: c)
@@ -29,7 +29,14 @@ actor TextReader {
     }
     /// 同じ絵は、大きさ違いのURLでも1回しか読まない
     private var done: [String: Task<[[String: Any]], Error>] = [:], order: [String] = []
+    #if DEBUG
+    /// 文字を読まない(-finger と -noread)。模擬機の文字認識はとても重く、動きや重さを測るじゃまになるため
+    private static let idle = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-finger", "-noread"])
+    #endif
     func read(_ url: URL) async throws -> [[String: Any]] {
+        #if DEBUG
+        if Self.idle { return [] }
+        #endif
         guard url.scheme == "https" else { return try await load(url) }
         let k = Self.key(url)
         if let t = done[k] { return try await t.value }
@@ -61,6 +68,9 @@ actor TextReader {
     }
     /// 最初の1回は文字認識の準備に時間がかかるので、起動したらすぐ、字を書いた絵で済ませておく(白い絵では、字を読む部分が用意されない)
     nonisolated func warmUp() {
+        #if DEBUG
+        if Self.idle { return }
+        #endif
         Task { @MainActor in Live.begin() }
         Self.lane.async {
             let t = Date(); guard let c = CGContext(data: nil, width: 640, height: 160, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return }
@@ -75,7 +85,7 @@ actor TextReader {
 
     /// 見ていないサイトの画像は、そのサイトへ戻るまで読まない(動画を見ている裏で読み続けると、動画が重くなる)
     private var rest: Set<String> = [], parked: [(site: String, go: CheckedContinuation<Void, Never>)] = []
-    func only(_ site: Int) { rest = Set(["youtube", "instagram", "x"].enumerated().filter { $0.offset != site }.map(\.element)); free() }
+    func only(_ site: Int) { let a = ["youtube", "instagram", "x"]; if a.indices.contains(site) { shown = a[site] }; rest = Set(a.filter { $0 != shown }); free() }
     /// アプリを離れているあいだは読まない。裏で重い計算を続けると、iPhoneにアプリごと終わらされることがある(動画の音を流しているときは、裏でもアプリが動き続ける)
     private var away = false
     func sleep(_ yes: Bool) { away = yes; free() }
@@ -83,35 +93,37 @@ actor TextReader {
     private func awake() async { while away { await withCheckedContinuation { parked.append(("", $0)) } } }
     private static func site(_ u: URL) -> String? { u.host.map { $0.hasSuffix("ytimg.com") ? "youtube" : $0.hasSuffix("twimg.com") ? "x" : "instagram" } }
 
-    private func leave(_ t: Bool) { if waiting[t, default: []].isEmpty { running[t, default: 1] -= 1 } else { waiting[t]!.removeFirst().resume() } }
+    private func leave(_ t: Bool) { let w = waiting[t, default: []]; if w.isEmpty { running[t, default: 1] -= 1 } else { waiting[t]!.remove(at: w.firstIndex { $0.site == shown } ?? 0).go.resume() } }
+    private func fetch(_ u: URL) async -> Data? { guard let (d, r) = try? await session.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes else { return nil }; return d }
     private func load(_ url: URL) async throws -> [[String: Any]] {
         // 順番が来たときにもう見ていないサイトなら、順番をゆずって待つ(YouTubeの読み残しが、開いたばかりのXの絵より先に読まれないように)
         let tube = url.host?.hasSuffix("ytimg.com") == true
         while true {
             await awake()
             if let s = Self.site(url), rest.contains(s) { await withCheckedContinuation { parked.append((s, $0)) }; continue }
-            if running[tube, default: 0] >= 3 { await withCheckedContinuation { waiting[tube, default: []].append($0) } } else { running[tube, default: 0] += 1 }
+            if running[tube, default: 0] >= 3 { await withCheckedContinuation { waiting[tube, default: []].append((Self.site(url), $0)) } } else { running[tube, default: 0] += 1 }
             if away { leave(tube); continue }; if let s = Self.site(url), rest.contains(s) { leave(tube); continue }
             break
         }
         defer { leave(tube) }
+        // 大きい絵と小さい絵は、同時に取りに行って、同時に読む。順番にすると、1枚ごとの待ち時間がそのまま足し算になる
+        let sizes = Self.sizes(url), side = tube && sizes.count > 1 ? Task { await fetch(url) } : nil
         let data: Data
         if url.scheme == "data", let i = url.absoluteString.firstIndex(of: ","), let d = Data(base64Encoded: String(url.absoluteString[url.absoluteString.index(after: i)...])) { data = d }
         else if url.scheme == "https", let h = url.host, Self.hosts.contains(where: h.hasSuffix) {
             var got: Data?
-            for u in Self.sizes(url) { let (d, r) = try await session.data(from: u); if (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { got = d; break } }
+            for u in sizes { if let d = await fetch(u) { got = d; break } }
             guard let got else { throw Failure("画像を取れません") }; data = got
         } else { throw Failure("読めない場所の画像です") }
         // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。両方読んで、合わせる
         // 大きい絵は、写真の中の文字を選べる機能(テキスト認識表示)と同じ読み方で読む。ふつうの文字認識は、縦書きの「明日殺す」などを1文字も読めないため。
         // 使えない機種や、返事が無いときは、ふつうの文字認識で読む
         await awake(); guard tube else { return try await Self.inLane(on: Self.lane) { try Self.recognize(data, 1280) } }
-        let big = await Live.read(data), k = Self.key(url); if big == nil, await Live.late { short[k, default: 0] += 1 } else { short[k] = nil }; await awake()
         // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る(「ぶっ殺す」など)。頼まれた小さい絵そのものを取って読む
-        var small = data
-        if let (d, r) = try? await session.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { small = d }
-        let little = small
-        return (big ?? []) + (try await Self.inLane { try (big == nil ? Self.recognize(data, 1280) : []) + Self.recognize(little, 320) })
+        let little = Task { () -> [[String: Any]] in let d = await side?.value ?? data; return try await Self.inLane { try Self.recognize(d, 320) } }
+        let big = await Live.read(data), k = Self.key(url); if big == nil, await Live.late { short[k, default: 0] += 1 } else { short[k] = nil }; await awake()
+        var more: [[String: Any]] = []; if big == nil { more = try await Self.inLane { try Self.recognize(data, 1280) } }
+        return (big ?? []) + more + (try await little.value)
     }
 
     fileprivate static func open(_ data: Data, _ most: Int) throws -> CGImage {

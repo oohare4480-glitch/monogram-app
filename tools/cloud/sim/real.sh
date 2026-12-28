@@ -21,11 +21,11 @@ for A in "-noig -site 2" "-noig -lockdown -site 2"; do
     kill -0 "$P" 2>/dev/null || { echo "NG $((k*2))秒で落ちました: $A"; BAD=1; break; }; done
   [ $BAD = 1 ] || echo "OK 44秒動いていた: $A"
 done | tee "$O/real.txt"
-# 本物のYouTube: 開いて、送って、ショートを払う(tools/dev/perf.js)。フィルターあり(1)・なし(2)を比べる
+# 本物のYouTube: 開いて、送って、ショートを払う(tools/dev/perf.js)。フィルターあり(1)・なし(2)を比べる。文字は読ませない(-noread。模擬機の文字認識はとても重く、数字がそれだけで埋まるため)
 D=$(xcrun simctl get_app_container "$U" $B data)/Documents; N=0
 for A in "" "-nofilter"; do
   N=$((N+1)); rm -f "$D/site.txt" "$D/pages.txt" "$D/trail.txt"; python3 tools/cloud/sim/ps.py "$O/ps$N.txt" 75 & PS=$!
-  xcrun simctl launch --terminate-running-process "$U" $B -noig -site 0 -pages $A -sitejs https://m.youtube.com/ 20 "$PWD/tools/dev/perf.js" >/dev/null
+  xcrun simctl launch --terminate-running-process "$U" $B -noig -noread -site 0 -pages $A -sitejs https://m.youtube.com/ 20 "$PWD/tools/dev/perf.js" >/dev/null
   for k in 1 2 3 4 5 6; do sleep 11; xcrun simctl io "$U" screenshot --type=jpeg "$O/shots/yt$N-$k.jpg" >/dev/null 2>&1; done; wait $PS; for f in site pages trail; do cp "$D/$f.txt" "$O/$f$N.txt" 2>/dev/null; done
   echo "=== YouTube ${A:-フィルターあり}"; cat "$O/site$N.txt"; echo; python3 tools/cloud/sim/ps.py --sum "$O/ps$N.txt" "$O/pages$N.txt"
 done 2>&1 | tee "$O/youtube.txt"

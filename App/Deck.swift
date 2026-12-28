@@ -93,6 +93,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         guard at != i else { return }; view.sendSubviewToBack(s.view); s.view.isHidden = false; let end = CACurrentMediaTime() + 20
         while !s.arrived, CACurrentMediaTime() < end, at != i, !moving { try? await Task.sleep(for: .milliseconds(200)) }
         if at != i, !moving { try? await Task.sleep(for: .milliseconds(900)) }
+        // 最初に見える絵を読み終わるまで待ってから写しを取る(長くても6秒)。先に取ると、めくったときに、まだ灰色のままの絵が並んで見える
+        let by = CACurrentMediaTime() + 6; while at != i, !moving, sites[i] === s, CACurrentMediaTime() < by, await s.reading() { try? await Task.sleep(for: .milliseconds(250)) }
         guard sites[i] === s, at != i else { return }
         s.keep(); if s.arrived, !moving, view.window != nil, let v = s.view.resizableSnapshotView(from: CGRect(x: 0, y: brim, width: view.bounds.width, height: view.bounds.height - brim), afterScreenUpdates: false, withCapInsets: .zero) { looks[i] = frame(v, i) }
         s.view.isHidden = true; s.pause(true)
@@ -584,7 +586,15 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     }
     override func didReceiveMemoryWarning() { super.didReceiveMemoryWarning(); page.past = []; if cinema?.mode == .closed { dropFilm() }; if reels.isOpen { reels.lean() } else { reels.clear() } }
     private func dropFilm() { if let f = film { home.release(f) }; cinema?.removeFromSuperview(); film = nil; cinema = nil; warm = false }
-    func pause(_ yes: Bool) { shown = !yes; let m = cinema?.mode ?? .closed; web.still(yes || m != .closed || reels.isOpen); reels.pause(yes); film?.web.still(m == .closed || (yes && !sounding)); if !yes, dead { dead = false; cover(); web.reload() } }
+    func pause(_ yes: Bool) {
+        shown = !yes; let m = cinema?.mode ?? .closed; web.still(yes || m != .closed || reels.isOpen); reels.pause(yes)
+        // 小窓の音は、ほかのSNSへ移っても続ける。アプリに届いている「再生中」は、いちど閉じて戻ったあとには古いことがある(試験 #51)。止める前に、ページへ直接たしかめる
+        if yes, m != .closed, !sounding, let f = film, let c = cinema {
+            Task { let on = (try? await f.web.evaluateJavaScript("(()=>{const v=document.querySelector('video');return !!v&&!v.paused&&!v.ended})()")) as? Bool == true; guard self.film === f else { return }; if on { c.sure() } else if !self.shown { f.web.still(true) } }
+        } else { film?.web.still(m == .closed || (yes && !sounding)) }
+        if !yes, dead { dead = false; cover(); web.reload() } }
+    /// 今見えている所に、文字を読み終わっていない絵があるか
+    func reading() async -> Bool { (try? await web.evaluateJavaScript("[...document.querySelectorAll('.nf-ocr-wait')].some(e=>{const r=e.getBoundingClientRect();return r.height>0&&r.bottom>0&&r.top<innerHeight})")) as? Bool == true }
     func close() { shown = false; look = []; dropFilm(); reels.clear(); home.release(page) }
 
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
