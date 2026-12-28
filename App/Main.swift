@@ -61,7 +61,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// メモリの少ないiPhoneでは、隠れているメニューの画面も、20秒たったら休ませる(隠しただけでは、ページは見えているつもりで動き続ける)
     private func doze() {
         guard Room.small else { return }; let i = index
-        Task { [weak self] in try? await Task.sleep(for: .seconds(20)); guard let self, i == self.index, !self.away else { return }; self.dozeNow() }
+        Task { [weak self] in try? await Task.sleep(for: .seconds(20)); _ = await Room.quiet(); guard let self, i == self.index, !self.away else { return }; self.dozeNow() }
     }
     private func dozeNow() { for (k, t) in tabs.enumerated() where k != index && k != host { if let t { rest(t) } } }
     /// 使っていない用意(先に開いただけのメニューと、重ねる画面)を閉じて、メモリをiPhoneに返す。次に使うとき、また開く。
@@ -76,7 +76,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private var away = false   // YouTubeかXを見ているあいだは、裏で新しい画面を開かない
     private var tabs: [Tab?] = [nil, nil, nil, nil, nil], roots = ["/", "/reels/", "/direct/inbox/", "/explore/", ""], index = 0, avatarURL = "", known = false
     // 重ねて開く画面。アカウントや投稿はここで開き、元の画面(host 番目)はそのまま残す
-    private var guest: Tab?, host: Int?, preparing: String?, gate = false, lean = false   // gate: ログインの画面が出ている
+    private var guest: Tab?, host: Int?, preparing: String?, gate = false, lean = false, telling = 0   // gate: ログインの画面が出ている
     // 重ねた画面の奥(1枚目より先)では、iPhone標準の「引いて戻る」に任せる。1枚目では、引くと画面ごと抜ける
     private var depth = 0 { didSet { if depth != oldValue || depth == 0 { guest?.free = depth > 0; pull?.isEnabled = depth == 0 } } }
     private weak var pull: UIPanGestureRecognizer?
@@ -113,7 +113,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         NSLayoutConstraint.activate(Pad.on ? [full, bar.centerXAnchor.constraint(equalTo: view.centerXAnchor), bar.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 22)] : [bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22)])
         NSLayoutConstraint.activate([
             bar.heightAnchor.constraint(equalToConstant: 57), bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -23)])
-        TextReader.log = { s in Task { @MainActor in Trail.shared.note(s) } }; TextReader.shared.warmUp(); Task { await start() }
+        TextReader.log = { s in Task { @MainActor in Trail.shared.note(s) } }; TextReader.shared.warmUp(); Symbols.warm(); Task { await start() }
     }
 
     private func start() async {
@@ -181,6 +181,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         NotificationCenter.default.addObserver(self, selector: #selector(leave), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
         makeHead(); bar.onTap = { [weak self] i in self?.tapped(i) }; bar.onHold = { [weak self] in self?.settings() }; bar.people = Accounts.menu("ig") { [weak self] in self?.onAccount?($0) }
+        let beat = Timer(timeInterval: 15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.nudge() } }; RunLoop.main.add(beat, forMode: .common)
         controller.didOpenWindow(self); controller.didFocusWindow(self); make(0, load: false); show(0); wait.stopAnimating(); wait.isHidden = true
         #if DEBUG
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-mock") {
@@ -228,16 +229,20 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         #endif
         Task { try? await Task.sleep(for: .seconds(12)); if t.stale === v { uncover(t) } }
     }
+    private(set) var shotAt = -Double.infinity   // 最後に写しを取った時刻
     /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
     @objc func leave() {
         guard view.window != nil, !view.isHidden, index == 0, host == nil, let t = tabs[0], !t.web.napping, t.ready, t.stale == nil, !bar.isHidden, t.web.url?.path == "/", t.web.scrollView.contentOffset.y < 60 else { return }
-        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), id = whose, c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
+        shotAt = CACurrentMediaTime(); let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), id = whose, c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
         t.web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: "ig", dark: dark, id: id, me: me) }; end() }
         #if DEBUG
         if args.contains("-demo") { let t0 = Date(); debugOld = -1; t.web.takeSnapshot(with: nil) { [weak self] _, _ in self?.debugOld = Date().timeIntervalSince(t0) } }   // 前の作り方だと、裏にいるあいだに返事が来るか
         #endif
     }
-    @objc private func back() { if tabs[0]?.ready == true { prepare() } }
+    @objc private func back() { nudge(); if tabs[0]?.ready == true { prepare() } }
+    /// フィルターの裏方(絵の文字を読む係)を、見ているあいだは閉じさせない。30秒なにも頼まないとiPhoneに閉じられ、次の絵が届いた瞬間に作り直しになる。
+    /// 作り直しはWeb画面を1枚作る仕事で、画面を描く係がそのあいだ止まる。動画を見たり投稿を読んだりしたあとに送り始めると、そこで引っかかっていた。声をかけるだけで、30秒の時計が巻き戻る
+    private func nudge() { guard context?.isLoaded == true, UIApplication.shared.applicationState != .background else { return }; context.loadBackgroundContent { _ in } }
     #if DEBUG
     /// 自動の試験(Deck の demo)から見るところ
     var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, bared($0), $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
@@ -255,6 +260,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func debugTap() { tapped(0) }
     var debugPill: Bool { !pill.isHidden }
     var debugOld = 0.0
+    var debugBorn = 0   // フィルターの裏方が作られた回数。作るたびに、iPhoneがここを呼ぶ
+    @objc(_webExtensionController:didCreateBackgroundWebView:forExtensionContext:) func debugBirth(_ c: WKWebExtensionController, _ w: WKWebView, _ x: WKWebExtensionContext) { debugBorn += 1; Trail.shared.note("裏方を作った \(debugBorn)回目") }
     var debugTrace: [CGFloat] { tabs[0]?.pull?.trace ?? [] }
     /// 開いている設定の窓の大きさ(開いていなければ nil)
     var debugSheet: CGSize? { presentedViewController.flatMap { $0.isBeingDismissed ? nil : $0.viewIfLoaded?.bounds.size } }
@@ -334,7 +341,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
         mat(); bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
         if known, let m = current?.menu { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
-        bar.select(i); heads(); setNeedsStatusBarAppearanceUpdate(); web.becomeFirstResponder()
+        bar.select(i); heads(); setNeedsStatusBarAppearanceUpdate(); if current?.ready == true { tell(soon: true) }
         if let t = current, old !== t { controller.didActivateTab(t, previousActiveTab: old) }; doze()
     }
     override var preferredStatusBarStyle: UIStatusBarStyle { index == 1 && current?.full != false ? .lightContent : .default }
@@ -402,7 +409,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         host = index; depth = 0; bar.isHidden = false
         quiet(g, false); quiet(t, true)
         slide.open(g.web, over: t.web, in: view, paper: Self.paper) { [weak self] in guard let self, self.current === g else { return }; t.web.isHidden = true; self.mat() }
-        bar.overrideUserInterfaceStyle = .unspecified; heads(); setNeedsStatusBarAppearanceUpdate(); g.web.becomeFirstResponder(); controller.didActivateTab(g, previousActiveTab: t)
+        bar.overrideUserInterfaceStyle = .unspecified; heads(); setNeedsStatusBarAppearanceUpdate(); tell(soon: true); controller.didActivateTab(g, previousActiveTab: t)
         return true
     }
     private func quiet(_ t: Tab, _ yes: Bool) { t.web.still(yes) }
@@ -512,7 +519,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             }
         }
         guard d["ready"] as? Bool == true, !t.ready, !t.turning else { return }
-        t.ready = true; uncover(t)
+        t.ready = true; uncover(t); if t === current { tell() }
         #if DEBUG
         mark(t === guest ? "重ねる画面" : "表示\(tabs.firstIndex { $0 === t } ?? -1)")
         #endif
@@ -573,10 +580,18 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if let u = a.request.url, open(u) { w.load(a.request) }
         return nil
     }
-    // 操作中の画面だと伝える。これがないと、触るまで動画が再生されない
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { all.first { $0.web === w }?.turning = false; if w === current?.web { w.becomeFirstResponder() } }
+    /// 操作中の画面だと伝える。これがないと、触るまで動画が再生されない。
+    /// 伝えると、iPhoneがキーボードの用意をして、画面を描く係が0.1〜0.2秒止まる。前は読み直しの途中や、メニューを押した瞬間に伝えていて、そこで引っかかっていた(試験 #173 で、インスタの読み直し中に0.21秒)。
+    /// もう伝えてあれば何もしない。まだなら、画面が止まるのを待ってから伝える。soon は、押した印が動き始めるのだけを待つとき(滑る動きは iPhone の別の所が描くので、もう引っかからない)
+    private func tell(soon: Bool = false) {
+        telling += 1; let n = telling; Task { [weak self] in
+            if soon { try? await Task.sleep(for: .milliseconds(60)) } else if !(await Room.quiet(60)) { return }
+            guard let self, n == self.telling, let w = self.current?.web, w.window != nil, !w.isHidden, !self.view.isHidden, self.presentedViewController == nil, UIApplication.shared.applicationState == .active, !w.scrollView.subviews.contains(where: \.isFirstResponder) else { return }; w.becomeFirstResponder()
+        }
+    }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { all.first { $0.web === w }?.turning = false }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { 
-        if w === current?.web { w.becomeFirstResponder() } else { w.still(true) }
+        if w === current?.web { tell() } else { w.still(true) }
         guard let t = tabs.compactMap({ $0 }).first(where: { $0.web === w }) else { return }
         Task { for _ in 0..<20 where !t.ready { try? await Task.sleep(for: .milliseconds(500)) }; t.spin.stopAnimating() }   // ふだんは中身が出たときに止める
         controller.didChangeTabProperties([.URL, .title, .loading], for: t)

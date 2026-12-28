@@ -20,7 +20,7 @@ import os
         MXMetricManager.shared.add(self); Self.pick(MXMetricManager.shared.pastDiagnosticPayloads); Self.count(MXMetricManager.shared.pastPayloads); let d = UIDevice.current, i = Bundle.main.infoDictionary
         note("始まり ビルド\(i?["CFBundleVersion"] ?? "?") iOS\(d.systemVersion) 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 省電力\(ProcessInfo.processInfo.isLowPowerModeEnabled)")
         pulse(); for (n, t) in [(UIApplication.didEnterBackgroundNotification, "裏へ"), (UIApplication.willEnterForegroundNotification, "表へ"), (UIApplication.willTerminateNotification, "裏へ"), (UIApplication.didReceiveMemoryWarningNotification, "メモリが足りないと言われた")] {
-            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note(t) } }
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note(t); if n == UIApplication.willTerminateNotification { Trail.desk.sync {} } else if t == "裏へ" { Trail.hold() } } }
         }
     }
     /// 開いているページの数
@@ -30,9 +30,13 @@ import os
         _ = Room.busy(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(); if UIApplication.shared.applicationState == .active { note("様子 忙しさ\(b)% 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB ページ\(pages?() ?? "-")") } } }
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note("発熱\(ProcessInfo.processInfo.thermalState.rawValue)に変わった") } }
     }
+    /// 書き込みは別の係がする。前は画面を描く係が、ディスクに書き終わるまで待っていて、SNSを切り替えた瞬間や読み直しが済んだ瞬間に、毎回少し止まっていた(試験 #171 で最大0.37秒)
+    private nonisolated static let desk = DispatchQueue(label: "trail", qos: .userInitiated)
+    /// アプリを離れるとき、「裏へ」を書き終わるまでは止められないようにする(書けていないと、次に開いたとき「途中で落ちた」とまちがえる)
+    private static func hold() { let end = UIApplication.shared.brief(3); desk.async { Task { @MainActor in end() } } }
     func note(_ s: String) {
         lines.append(Date().formatted(.dateTime.hour().minute().second()) + " 残り\(os_proc_available_memory() / 1_048_576)MB " + s); if lines.count > 80 { lines.removeFirst() }
-        try? lines.joined(separator: "\n").write(to: Self.file, atomically: true, encoding: .utf8)
+        let all = lines; Self.desk.async { try? all.joined(separator: "\n").write(to: Self.file, atomically: true, encoding: .utf8) }
     }
     /// 前回落ちていたら、記録を共有するか聞く。断ったら、その記録は消す
     func ask(on v: UIViewController) {

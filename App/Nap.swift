@@ -14,6 +14,13 @@ import WebKit
     }()
     /// 本体が熱いとき・省電力のとき。頼まれていないページは開かない
     static var tired: Bool { ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue || ProcessInfo.processInfo.isLowPowerModeEnabled }
+    /// 今、画面で何も動いていないか(指・一覧・切り替え・読み直し)。答えは Deck が入れる
+    static var still: () -> Bool = { true }
+    static var finger = false   // 指が画面に触れているか(下の Feel が入れる)
+    /// 画面が0.6秒続けて止まるまで待つ。写しを撮る・画面を作る・閉じるといった、画面を描く係を止める仕事は、これを待ってから始める(動いている最中に始めると、そこで引っかかる)。most 秒待っても止まらなければ false
+    static func quiet(_ most: Double = 20) async -> Bool {
+        let end = CACurrentMediaTime() + most; var n = 0; while n < 4 { if CACurrentMediaTime() > end { return false }; try? await Task.sleep(for: .milliseconds(150)); n = still() && !finger ? n + 1 : 0 }; return true
+    }
     /// 使った日を覚えておき、この3日に使ったものだけを先に用意する
     static func use(_ k: String) { var u = UserDefaults.standard.dictionary(forKey: "used") as? [String: Double] ?? [:]; u[k] = Date().timeIntervalSince1970; UserDefaults.standard.set(u, forKey: "used") }
     static func lately(_ k: String) -> Bool { Date().timeIntervalSince1970 - when(k) < 3 * 86400 }
@@ -35,6 +42,19 @@ import WebKit
         return all > was.all ? Int((all - idle - was.use) / (all - was.all) * 100) : 0
     }
 }
+
+/// 指が画面に触れているかだけを見る係。自分からは何も始めず、ほかの動きのじゃまもしない
+final class Feel: UIGestureRecognizer {
+    init() { super.init(target: nil, action: nil); cancelsTouchesInView = false; delaysTouchesEnded = false }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) { Room.finger = true }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { left(e) }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { left(e) }
+    private func left(_ e: UIEvent) { if (e.touches(for: self) ?? []).allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) { state = .failed } }   // 最後の1本が離れたら、次に備える
+    override func reset() { super.reset(); Room.finger = false }
+    override func canPrevent(_ g: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by g: UIGestureRecognizer) -> Bool { false }
+}
+extension UIScrollView { var going: Bool { isTracking || isDragging || isDecelerating } }
 
 extension WKWebView {
     private struct Near { weak var view: UIView? }

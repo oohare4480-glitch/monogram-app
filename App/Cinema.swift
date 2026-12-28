@@ -159,7 +159,7 @@ final class Drag: UIGestureRecognizer {
     required init?(coder: NSCoder) { fatalError() }
     private func paint() {
         for (i, b) in items.enumerated() {
-            var c = UIButton.Configuration.plain(); c.image = UIImage(systemName: icons[i].0 + (i == selected ? ".fill" : ""), withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)); c.imagePlacement = .top; c.imagePadding = 4; c.contentInsets = .zero; c.baseForegroundColor = .label; c.indicator = .none
+            var c = UIButton.Configuration.plain(); c.image = Symbols.get(icons[i].0 + (i == selected ? ".fill" : ""), 18, .regular); c.imagePlacement = .top; c.imagePadding = 4; c.contentInsets = .zero; c.baseForegroundColor = .label; c.indicator = .none
             c.attributedTitle = AttributedString(icons[i].1, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10, weight: i == selected ? .semibold : .regular)])); c.titleLineBreakMode = .byClipping
             b.configuration = c; b.accessibilityLabel = icons[i].1; b.accessibilityTraits = i == selected ? [.button, .selected] : .button
         }

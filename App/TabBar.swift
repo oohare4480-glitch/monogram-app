@@ -40,8 +40,7 @@ final class TabBar: UIView {
         for (i, b) in items.enumerated() {
             if i == 4, let avatar { b.setImage(avatar, for: .normal) }
             else {
-                let fill = i == selected && i != 3 ? ".fill" : ""
-                b.setImage(UIImage(systemName: icons[i].0 + fill, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: i == selected && i == 3 ? .bold : .medium)), for: .normal)
+                b.setImage(Symbols.get(icons[i].0 + (i == selected && i != 3 ? ".fill" : ""), 21, i == selected && i == 3 ? .bold : .medium), for: .normal)
             }
             b.accessibilityTraits = i == selected ? [.button, .selected] : .button
         }
@@ -56,5 +55,31 @@ final class TabBar: UIView {
         for (i, b) in items.enumerated() { b.frame = CGRect(x: 4 + w * CGFloat(i), y: 0, width: w, height: bounds.height) }
         dot.frame = CGRect(x: items[2].frame.midX + 8, y: bounds.midY - 14, width: 8, height: 8)
         place()
+    }
+}
+
+/// 下のメニューの印と字の形を、起動したときに、別の係で一度作っておく。初めて作るときだけ時間がかかり、画面を描く係がすると、
+/// YouTubeの画面を用意するところで0.4秒、インスタのメニューを押したところで0.1秒止まっていた(試験 #173)
+@MainActor enum Symbols {
+    private static var made: [String: UIImage] = [:]
+    private nonisolated static func key(_ n: String, _ s: CGFloat, _ w: UIImage.SymbolWeight) -> String { "\(n) \(s) \(w.rawValue)" }
+    private nonisolated static func draw(_ n: String, _ s: CGFloat, _ w: UIImage.SymbolWeight) -> UIImage? { UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: s, weight: w)) }
+    static func get(_ n: String, _ s: CGFloat, _ w: UIImage.SymbolWeight) -> UIImage? {
+        let k = key(n, s, w); if let m = made[k] { return m }; let m = draw(n, s, w); made[k] = m; return m
+    }
+    static func warm() {
+        Task.detached(priority: .utility) {
+            var m: [String: UIImage] = [:]; func add(_ n: String, _ s: CGFloat, _ w: UIImage.SymbolWeight) { if let i = draw(n, s, w) { m[key(n, s, w)] = i } }
+            for n in ["house", "play.square", "paperplane", "person.crop.circle"] { add(n, 21, .medium); add(n + ".fill", 21, .medium) }; add("magnifyingglass", 21, .medium); add("magnifyingglass", 21, .bold)
+            for n in ["house", "play.rectangle.on.rectangle", "play.square.stack", "person.crop.circle"] { add(n, 18, .regular); add(n + ".fill", 18, .regular) }
+            // 絵と字を捨て紙に1回描いて、形を読み込ませる。下のメニューの字の決まり(AttributeContainer)も、初めて使うときに時間がかかる
+            let paper = UIGraphicsImageRendererFormat(); paper.scale = 3; let marks = Array(m.values)
+            _ = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 40), format: paper).image { _ in
+                marks.forEach { $0.draw(at: .zero) }
+                for w in [UIFont.Weight.regular, .semibold] { ("ホーム ショート 登録チャンネル マイページ" as NSString).draw(at: .zero, withAttributes: [.font: UIFont.systemFont(ofSize: 10, weight: w)]) }
+            }
+            _ = NSAttributedString(AttributedString("ホーム", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10)])))
+            let done = m; await MainActor.run { made.merge(done) { a, _ in a } }
+        }
     }
 }
