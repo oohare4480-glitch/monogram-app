@@ -224,7 +224,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         let d = CADisplayLink(target: self, selector: #selector(ticked)); d.add(to: .main, forMode: .common)
         code.frame = CGRect(x: 120, y: 2, width: 240, height: 10); code.layer.magnificationFilter = .nearest; code.layer.zPosition = 99; view.addSubview(code)
         Task {
-            for _ in 0..<180 { if home.debugHome?.ready == true, sites[0]?.arrived == true, sites[2]?.arrived == true { break }; try? await Task.sleep(for: .milliseconds(500)) }
+            while !(home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true) { try? await Task.sleep(for: .milliseconds(500)) }   // 開けないままなら、触る側が開き直す
             try? await Task.sleep(for: .seconds(5)); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8)
         }
     }

@@ -29,9 +29,11 @@ final class Finger: XCTestCase {
         note("\(n) ホームを押す"); at(home.0, home.1).tap(); nap(5)
     }
     func testAll() {
-        continueAfterFailure = true; app.launchArguments = ["-finger"]; app.launch(); note("始まり")
-        // 3つのSNSが開いて落ち着くまで待つ(アプリが sync.txt を書く)。裏の読み込みと重なると、動きではなくMacの遅さを測ってしまう
-        let ready = ProcessInfo.processInfo.environment["READY"] ?? ""; for _ in 0..<240 { if FileManager.default.fileExists(atPath: ready) { break }; nap(0.5) }; note(FileManager.default.fileExists(atPath: ready) ? "用意ができた" : "用意を待ちきれなかった"); nap(1)
+        continueAfterFailure = true; app.launchArguments = ["-finger"]
+        // 3つのSNSが開いて落ち着くまで待つ(アプリが sync.txt を書く)。裏の読み込みと重なると、動きではなくMacの遅さを測ってしまう。
+        // 動き始めたばかりのMacは混んでいて、1ページ目が開けないまま終わることがある(#92)。そのときは開き直す
+        let ready = ProcessInfo.processInfo.environment["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }
+        for n in 0..<3 where !ok() { app.launch(); note(n == 0 ? "始まり" : "開き直し"); for _ in 0..<170 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった"); nap(1)
         let f = app.frame; if f.width > 0 { w = f.width; h = f.height }; note("大きさ \(w)x\(h)"); let strip = CGFloat(84)
         round("ig", home: (52, h - 51))
         note("xへ払う"); drag((w - 70, strip), (60, strip), 1400); nap(5); round("x", home: (60, h - 40))
