@@ -29,7 +29,7 @@ import WebKit
     private var calm: Bool { UIAccessibility.isReduceMotionEnabled }
     // MARK: ずらす
     /// 一覧の中身を、今どれだけ下へずらしているか。Web画面の部品そのものは動かさず、中身の絵だけをずらす(部品を動かしても、iPhoneがWeb画面を並べ直すたびに元の場所へ戻され、待つあいだ輪が投稿に重なっていた。試験 #63)
-    private var shift: CGFloat = 0, runs = 0
+    private var shift: CGFloat = 0, runs = 0, hush = false
     private var bed: CALayer { web.scrollView.layer }
     private func slip(_ y: CGFloat) { shift = y; CATransaction.begin(); CATransaction.setDisableActions(true); bed.sublayerTransform = y == 0 ? CATransform3DIdentity : CATransform3DMakeTranslation(0, y, 0); CATransaction.commit() }
     /// いま画面に出ている、一覧の下がり具合。写しは画面に出ている絵から作るので、切り取る場所もこれに合わせる(合わせないと、貼った瞬間に少しずれて見える)
@@ -44,8 +44,11 @@ import WebKit
         }
         CATransaction.begin(); CATransaction.setDisableActions(true); CATransaction.setCompletionBlock(done)
         run(bed, "sublayerTransform.translation.y", far); if let v = leaf { run(v.layer, "transform.translation.y", far); v.transform = v.transform.translatedBy(x: 0, y: far) }
-        gap(to); run(ring.layer, "position.y", ring.center.y - was); if !fill.isHidden { run(fill.layer, "position.y", fill.center.y - low) }; slip(to); CATransaction.commit()
+        gap(to); run(ring.layer, "position.y", ring.center.y - was); if !fill.isHidden { run(fill.layer, "position.y", fill.center.y - low) }; slip(to); CATransaction.commit(); if to == 0 { tell() }
     }
+    /// 一覧を元の位置へ戻したことを、Web画面に知らせる。Web画面は、一覧が送られたときや大きさが変わったときにしか「見えている範囲」を測り直さない。
+    /// 下げて待つあいだに測った範囲(下げたぶん短い)のままだと、いつも下に出ている段(Xのメニュー)が、次に送るまで上にずれたまま残ることがある(試験 #131)。1だけ送って、すぐ戻す
+    private func tell() { let s = web.scrollView; guard !s.isTracking, !s.isDecelerating else { return }; let o = s.contentOffset; hush = true; s.contentOffset.y = o.y + 1; s.contentOffset = o; hush = false }
     /// 一覧の下がりに合わせて、輪の場所を決める。輪は一覧のすぐ上に付いて下りてきて、開ききったら真ん中に残る
     private func gap(_ y: CGFloat) { let x = web.bounds.midX; ring.center = CGPoint(x: x, y: y < Self.hold ? y - Self.hold / 2 : y / 2); if !fill.isHidden { fill.center = CGPoint(x: x, y: y - fill.bounds.height / 2) } }
     private func open() {
@@ -53,7 +56,7 @@ import WebKit
         fill.isHidden = hat == 0 || paper == nil; fill.bounds = CGRect(origin: .zero, size: r.size)
     }
     private func moved() {
-        let s = web.scrollView, y = rest - s.contentOffset.y
+        if hush { return }; let s = web.scrollView, y = rest - s.contentOffset.y
         #if DEBUG
         // 指で引いている途中なのに、だれかが一覧を元の位置へ戻した: だれなのかを残す
         if Self.spying { if s.isTracking, !busy, !rising, was > 6, y < 0.5 { undone += 1; if undone < 3 { lines.append("戻された " + Thread.callStackSymbols.dropFirst(2).prefix(26).map { $0.split(separator: " ").dropFirst(3).prefix(3).joined(separator: " ") }.joined(separator: " < ")) } else { lines.append("戻された") } }; was = s.isTracking && !busy && !rising ? y : 0 }
@@ -98,6 +101,7 @@ import WebKit
     func debugPull(_ y: CGFloat) { open(); ring.reset(); shoe(); web.scrollView.contentOffset.y = rest - y; gap(y); ring.fill = (y - 16) / (Self.need - 16) }
     static var debugStay = false   // 待っているところを写真に撮り終わるまで、戻るのを待たせる
     func debugLet() { settle(max(0, rest - web.scrollView.contentOffset.y), 0); onPull?() }
+    func debugTell() { tell() }   // 下げて待つあいだに、Web画面が見えている範囲を測り直すことがある。それを、わざと起こす
     var debugClean: Bool { den.isHidden && leaf == nil && sole == nil && cap == nil && sheet == nil && shift == 0 && CATransform3DIsIdentity(bed.sublayerTransform) && !busy }
     #endif
     /// 一番上まで、速く流れるように戻る。着いたら true(途中で指が触れたら、そこで止めて false)。
@@ -134,7 +138,7 @@ import WebKit
     private func land(_ ok: Bool) {
         link?.invalidate(); link = nil; sheet?.removeFromSuperview(); sheet = nil; shot = nil; rising = false
         if ok, path.to < floor { busy = true; since = CACurrentMediaTime(); if frozen { picture(Self.hold) }; Task { [weak self] in try? await Task.sleep(for: .milliseconds(300)); self?.recap() } }
-        else if shift > 0 { glide(0) { [weak self] in guard let self, !self.busy, !self.rising else { return }; self.den.isHidden = true; self.ring.reset(); self.bare() } }
+        else if shift > 0 { glide(0) { [weak self] in guard let self, !self.busy, !self.rising else { return }; self.den.isHidden = true; self.ring.reset(); self.bare(); self.tell() } }
         landed?.resume(returning: ok); landed = nil
     }
 
@@ -194,7 +198,7 @@ import WebKit
         UIView.animate(withDuration: 0.16, delay: left, options: [.curveLinear, .allowUserInteraction]) { shot?.alpha = 0 }
         glide(0, delay: left + (shot == nil ? 0 : 0.07)) { [weak self] in
             shot?.removeFromSuperview(); l?.superview?.removeFromSuperview(); guard let self else { done?(); return }
-            self.leaf = nil; self.bare(); self.den.isHidden = true; self.ring.reset(); self.ending = false; self.busy = false; done?()
+            self.leaf = nil; self.bare(); self.den.isHidden = true; self.ring.reset(); self.ending = false; self.busy = false; self.tell(); done?()
         }
     }
 }

@@ -323,8 +323,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         /// 左右の余白に触れても、真ん中のページが受け取るか
         func edges(_ n: String, _ w: WKWebView) { for x in [CGFloat(12), view.bounds.width - 12] { let v = view.hitTest(CGPoint(x: x, y: view.bounds.height * 0.5), with: nil), ok = v.map { $0 === w.scrollView || $0.isDescendant(of: w) } ?? false; say((ok ? "OK " : "NG ") + "\(n)の余白(\(Int(x)))に触れると、ページが受け取る") } }
         /// 引いて止めたところ・離して待っているところ
+        func tall(_ w: WKWebView) async -> Double { (try? await w.callAsyncJavaScript("return visualViewport.height*visualViewport.scale", contentWorld: .page)) as? Double ?? -1 }
         func pull(_ n: String, _ p: Pull?, _ w: WKWebView, _ rest: () -> Bool) async {
-            guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); Pull.debugStay = true; p.debugPull(64); await show(n + "-pull", 0.6); p.debugLet(); await show(n + "-wait", 0.9); Pull.debugStay = false; await until(n + "の読み直しが終わる", 40, rest); await show(n + "-after"); if !p.debugClean { say("NG \(n)の動きの後片付けが残っている") }
+            guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); Pull.debugStay = true; p.debugPull(64); await show(n + "-pull", 0.6); p.debugLet(); await show(n + "-wait", 0.9); let a = await tall(w); p.debugTell(); await nap(0.4); let b = await tall(w); Pull.debugStay = false; await until(n + "の読み直しが終わる", 40, rest); await show(n + "-after"); let c = await tall(w), all = Double(w.bounds.height)
+            say((abs(c - all) < 4 ? "OK " : "NG ") + "\(n)の見えている高さが、読み直したあと元に戻る 待つあいだ\(Int(a)) 測り直すと\(Int(b)) 戻ったあと\(Int(c)) 本当は\(Int(all))"); if !p.debugClean { say("NG \(n)の動きの後片付けが残っている") }
         }
         func swipe(_ to: Int) async { lift(); let a = pos; for k in 1...12 { place(a + (CGFloat(to) - a) * 0.45 * CGFloat(k) / 12); await nap(0.016) }; if abs(CGFloat(to) - a) > 0.5 { await show("swipe\(to)", 0.4) }; settle(to, 2); await until("めくり終わる", 20) { !moving }; await nap(1.5) }
         guard ProcessInfo.processInfo.arguments.contains("-noig") else {
