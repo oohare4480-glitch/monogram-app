@@ -53,4 +53,5 @@ class S(http.server.BaseHTTPRequestHandler):
 class V(http.server.ThreadingHTTPServer):
     address_family = socket.AF_INET6
     def server_bind(self): self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0); super().server_bind()
-s = V(('::', int(sys.argv[5]) if len(sys.argv) > 5 else 443), S); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(CERT, KEY); s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
+# 手元で試すとき(ポートを指定したとき)は、このPCの中からしかつながらないようにする(Windowsの許可の窓を出さない)
+s = http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[5])), S) if len(sys.argv) > 5 else V(('::', 443), S); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(CERT, KEY); s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()

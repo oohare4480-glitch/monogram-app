@@ -74,7 +74,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             let q = strip.shown; strip.halt(); for v in cards.values { v.layer.removeAllAnimations() }
             for v in [stage, cap] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; place(q); return
         }
-        moving = true; let r = CGRect(x: 0, y: brim, width: view.bounds.width, height: view.bounds.height - brim)
+        moving = true; for k in [at - 1, at + 1] { page(k)?.view.isHidden = false }   // 隣の本物は、写しの裏で早めに描き始めさせる
+        let r = CGRect(x: 0, y: brim, width: view.bounds.width, height: view.bounds.height - brim)
         for i in 0...2 {
             let v: UIView
             if i == at, let s = page(i)?.view.resizableSnapshotView(from: r, afterScreenUpdates: false, withCapInsets: .zero) { v = frame(s, i) } else if i != at, let l = looks[i] { v = l } else { v = frame(nil, i) }
@@ -164,7 +165,12 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         var gone = 0; let see = { if self.home.debugHome?.crown != true { gone += 1 } }
         await beat("インスタを送る") { await roll(ig, 24, 80, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see) }; check("送ってもロゴの段が消えない", gone == 0, "消えた\(gone)回 位置\(Int(ig.scrollView.contentOffset.y))"); await nap(500)
 
-        await until("隣の画面の写しがそろう", 60) { looks.count == 2 }; await nap(300)
+        await until("YouTubeの写しができる", 45) { looks[0] != nil }; say("--- YouTube 用意=\(sites[0]?.arrived ?? false)"); await until("Xの写しができる", 45) { looks[2] != nil }; await nap(300)
+        func paint(_ n: String, _ w: WKWebView?) async { let t = clock(); _ = try? await w?.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); say("--- \(n): 戻ってから描き始めるまで\(Int((clock() - t) * 1000))ms") }
+        func seen(_ n: String, _ w: WKWebView, _ card: String) async {
+            let s = w.scrollView, r = await js(w, "(()=>{const a=[...document.querySelectorAll('\(card)')],b=a.map(e=>e.getBoundingClientRect()),v=a.filter((e,i)=>b[i].height>4&&b[i].bottom>60&&b[i].top<innerHeight),h=document.elementFromPoint(innerWidth/2,innerHeight/2);return ['見える'+v.filter(e=>+getComputedStyle(e).opacity>.9).length,'範囲'+v.length,'全部'+a.length,v[0]?.dataset.nfState,'高さ'+document.documentElement.scrollHeight,'y'+scrollY,innerWidth+'x'+innerHeight,document.visibilityState,h?.localName,document.documentElement.dataset.nfActive].join(' ')})()")
+            check(n + "の一覧が見えている", Int(r.dropFirst(3).prefix { $0.isNumber }) ?? 0 > 0, "\(r) / 枠\(w.frame) 中\(s.frame) 位置\(s.contentOffset.y) 大きさ\(s.contentSize.height) 透け\(w.alpha) \(s.transform == .identity)")
+        }
         await beat("Xへ") { await swipe(2, hold: 1200); await until("めくり終わる", 5) { clean() } }; await until("Xのホームが出る", 30) { sites[2]?.debugWeb.alpha == 1 && sites[2]?.debugState.bar == true }; guard let x = sites[2] else { say("END"); return }; await nap(1200)
         let y0 = x.debugState.top; var moved = 0; let eye = { let s = x.debugState; if s.top != y0 || !s.bar { moved += 1 } }
         await beat("Xを送る") { await roll(x.debugWeb, 24, 80, eye); await roll(x.debugWeb, -18, 40, eye); await roll(x.debugWeb, 30, 40, eye) }; check("Xを送っても、上の段と画面の位置が変わらない", moved == 0, "変わった\(moved)回 高さ\(y0)"); await nap(500)
@@ -172,13 +178,13 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         check("Xは中身だけ新しくなる", await js(x.debugWeb, "document.body.innerText.includes('新しい投稿')") == "true" && x.debugWeb.scrollView.transform == .identity); await nap(500)
         _ = await js(x.debugWeb, "dispatchEvent(new Event('nf-me'))"); await nap(1200); check("Xのメニューが開いたら段が引っ込む", !x.debugState.bar && x.debugState.top == y0); _ = await js(x.debugWeb, "(layers.innerHTML='',1)"); await nap(600); check("閉じたら戻る", x.debugState.bar && x.debugState.top == y0)
 
-        await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; gone = 0; await nap(300)
+        await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; await paint("インスタ", ig); gone = 0; await nap(300)
         await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
         for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
-        ig.scrollView.contentOffset.y = 0; await nap(300); await beat("インスタの読み直し") { home.debugRefresh(); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(400)
+        ig.scrollView.contentOffset.y = 0; await nap(300); await beat("インスタの読み直し") { home.debugRefresh(); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
 
-        await swipe(0); await until("めくり終わる", 5) { clean() }; await until("YouTubeのホームが出る", 30) { sites[0]?.debugWeb.alpha == 1 }; guard let y = sites[0] else { say("END"); return }; await nap(1000)
-        await beat("YouTubeの読み直し") { y.debugAgain(); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(500)
+        await swipe(0); await until("めくり終わる", 5) { clean() }; await until("YouTubeのホームが出る", 30) { sites[0]?.debugWeb.alpha == 1 }; guard let y = sites[0] else { say("END"); return }; await paint("YouTube", y.debugWeb); await nap(1000); await seen("YouTube", y.debugWeb, "ytm-rich-item-renderer")
+        await beat("YouTubeの読み直し") { y.debugAgain(); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
         y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 20) { y.sounding }; await nap(2500)
         func away(_ n: String) async {
             let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
@@ -263,6 +269,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         reels.onFind = { [weak self] in guard let self else { return }; self.awayFrom = self.path; self.went = false; self.hideReels(); self.find.sendActions(for: .touchUpInside) }
         // 時計の後ろの色を、ページの上の段に合わせる
         bar.backgroundColor = Browser.paper; look = [web.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.dress() } }, web.observe(\.themeColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.tint() } }, web.observe(\.underPageBackgroundColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.tint() } }]
+        NotificationCenter.default.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
         medal.startAnimating(); web.alpha = 0; home.adopt(page) { [weak self] in self?.heard($0) }; web.load(URLRequest(url: kind.url))
     }
     /// 画面から届く、上の段の様子(App/sites.js)。bar=こちらの帯でサイトの帯を隠す veil=上に窓が出ているので、位置はそのままで帯だけ引っ込める none=出さない
@@ -275,6 +282,11 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if fresh { return }; if d["ready"] as? Bool == true { reveal() }; state = d; dress(); if let u = d["me"] as? String { portrait(u) }
     }
     private var path: String { web.url?.path ?? "/" }
+    /// アプリを閉じたとき、流れていた動画の続きを流してもらう(流すかどうかは App/sites.js が決める)
+    @objc private func left() {
+        guard let w = sounding ? film?.web : kind == .x && shown ? web : nil else { return }; let id = UIApplication.shared.beginBackgroundTask()
+        Task { for _ in 0..<12 { _ = try? await w.evaluateJavaScript("dispatchEvent(new Event('nf-bg'));0"); try? await Task.sleep(for: .milliseconds(300)) }; UIApplication.shared.endBackgroundTask(id) }
+    }
     // MARK: 開く・戻る
     private func slid(_ k: String, _ d: [String: Any]) {
         guard shown, stale == nil, web.alpha == 1 else { return }; let b = d["back"] as? Bool == true; web.endEditing(true)

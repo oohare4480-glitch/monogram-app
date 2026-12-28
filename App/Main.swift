@@ -419,7 +419,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         mark(t === guest ? "重ねる画面" : "表示\(tabs.firstIndex { $0 === t } ?? -1)")
         #endif
         // ホームが出たら、ショート動画・検索・プロフィールを裏で先に開いておく
-        if t === tabs[0], nav { prepare(); onReady?() }
+        if t === tabs[0], nav { prepare(); onReady?(); onReady = nil }
     }
     /// 足りない画面を、1つずつ間を空けて裏で開く。メモリが足りないと言われたあとは、よく使う2つだけにする
     private func prepare() {
