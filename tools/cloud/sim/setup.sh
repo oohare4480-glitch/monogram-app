@@ -8,7 +8,8 @@ python3 tools/build_ext.py
 echo "== にせのサイト"
 NAMES="www.instagram.com instagram.com i.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com accounts.google.com"
 ( cd "$W"
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Monogram Test CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2>/dev/null
+  printf '[req]\ndistinguished_name=dn\nx509_extensions=ca\nprompt=no\n[dn]\nCN=Monogram Test CA\n[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n' > ca.cnf   # -addext で足すと、macos-15 の openssl では同じ項目が2つになり、信用されない証明書ができた(試験 #60)
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -config ca.cnf 2>/dev/null
   openssl req -newkey rsa:2048 -nodes -keyout key.pem -out leaf.csr -subj "/CN=www.instagram.com" 2>/dev/null
   printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' "$(for n in $NAMES; do printf 'DNS:%s,' "$n"; done | sed 's/,$//')" > ext.cnf
   openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out cert.pem -days 30 -extfile ext.cnf 2>/dev/null )
@@ -17,7 +18,7 @@ for R in 157.240.0.0/16 31.13.24.0/21 31.13.64.0/18 57.144.0.0/14 163.70.128.0/1
 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
 swift "$H/clip.swift" "$W/clip.mp4" || exit 1
 touch "$O/server.log"; sudo nohup python3 "$H/server.py" "$W/cert.pem" "$W/key.pem" "$W/clip.mp4" "$O/server.log" > "$O/server-err.txt" 2>&1 &
-sleep 2; curl -s --cacert "$W/ca.pem" https://www.instagram.com/ | grep -q '駅前のパン屋' || { echo "にせのサイトにつながりません"; cat "$O/server-err.txt"; exit 1; }
+sleep 2; curl -s --cacert "$W/ca.pem" https://www.instagram.com/ | grep -q '駅前のパン屋' || { echo "にせのサイトにつながりません"; openssl version; openssl x509 -in "$W/ca.pem" -noout -text | grep -A1 -i -e basic -e "key usage"; curl -sv --cacert "$W/ca.pem" https://www.instagram.com/ 2>&1 >/dev/null | grep -i -e ssl -e tls -e cert | head; tail -5 "$O/server-err.txt"; exit 1; }
 
 echo "== 模擬機とアプリを用意する"
 U=$(xcrun simctl list devices available -j | python3 -c "
