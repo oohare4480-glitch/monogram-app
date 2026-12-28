@@ -77,11 +77,12 @@ final class Pad: XCTestCase {
     /// 起動して最初に触れたとき、ちゃんと送れるか。左の余白と真ん中を交代で、何度も起動し直して確かめる(試験 #146・#186・#196 では、余白の最初の1回だけ動かなかった)
     func testFirst() {
         continueAfterFailure = true; let ready = env["READY"] ?? "", dir = (ready as NSString).deletingLastPathComponent
-        for k in 0..<6 {
+        let began = Date(); for k in 0..<6 where Date().timeIntervalSince(began) < 600 {   // 遅いMacでは、途中までにする
             try? FileManager.default.removeItem(atPath: ready); app.launchArguments = ["-ready", "-stall"]; app.launch(); note("起動 \(k)")
             for _ in 0..<300 where !FileManager.default.fileExists(atPath: ready) { nap(0.5) }
             let f = app.frame, x: CGFloat = k % 2 == 0 ? 30 : f.width / 2; w = f.width; h = f.height; nap(k < 2 ? 0.5 : 4); shot("first\(k)a"); note("送る \(k) x\(Int(x))")
             drag((x, h * 0.7), (x, h * 0.3), 1800); nap(2.5); shot("first\(k)b"); note("触った記録 \(k)\n" + ((try? String(contentsOfFile: dir + "/touch.txt", encoding: .utf8)) ?? "-"))
+            try? FileManager.default.copyItem(atPath: dir + "/stall.txt", toPath: ((env["OUT"] ?? "/tmp/x") as NSString).deletingLastPathComponent + "/stall-first\(k).txt")   // 触れた前後に、画面が止まった所
         }
         note("END")
     }

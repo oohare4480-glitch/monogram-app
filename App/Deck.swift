@@ -264,7 +264,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             let now = "  一覧\(Int(s.contentOffset.y))/\(Int(s.contentSize.height)) \(s.isTracking ? "指" : "")\(s.isDragging ? "引" : "")\(s.isDecelerating ? "滑" : "")\(s.isScrollEnabled ? "" : "止")\(s.panGestureRecognizer.isEnabled ? "" : "無効") 動き\(moves) \(g.joined(separator: " "))"; if now != was { was = now; put(now) }
         }
         override func canBePrevented(by g: UIGestureRecognizer) -> Bool { put("  取られた \(type(of: g)) \(g.name ?? "") \(g.view.map { String(describing: type(of: $0)) } ?? "-") 動き\(moves) \(Int(end.x)),\(Int(end.y))"); return super.canBePrevented(by: g) }
-        override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) { moves = 0; hear("下", ts); till = CACurrentMediaTime() + 2; if eye == nil { eye = CADisplayLink(target: self, selector: #selector(look)); eye?.add(to: .main, forMode: .common) } }
+        override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) { moves = 0; Stall.shared.touched = CACurrentMediaTime(); hear("下", ts); till = CACurrentMediaTime() + 2; if eye == nil { eye = CADisplayLink(target: self, selector: #selector(look)); eye?.add(to: .main, forMode: .common) } }
         override func touchesMoved(_ ts: Set<UITouch>, with e: UIEvent) { moves += 1; end = ts.first?.location(in: nil) ?? end }
         override func touchesEnded(_ ts: Set<UITouch>, with e: UIEvent) { hear("上", ts); state = .failed }
         override func touchesCancelled(_ ts: Set<UITouch>, with e: UIEvent) { hear("消", ts); state = .failed }

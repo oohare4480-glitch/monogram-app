@@ -80,6 +80,7 @@ extension UIApplication {
 /// その間の足あと(呼び出しの列)を取っておき、80ミリ秒を超えたものを書く。Macの sample は、模擬機のアプリでは、動いているあいだもずっと「待ち」と出て、使えなかった(試験 #164)
 final class Stall: @unchecked Sendable {
     static let shared = Stall()   // 画面を描く係から、はじめて呼ぶこと
+    var touched = 0.0   // 指が触れた時刻。そのあと3秒は、短い止まり(34ミリ秒から)も残す
     private let main = mach_thread_self(), deep = 90, most = 500, low: UInt, high: UInt, book: UnsafeMutablePointer<UInt>, since: UnsafeMutablePointer<Double>
     private var names: [UInt: String] = [:]
     private init() {
@@ -98,7 +99,7 @@ final class Stall: @unchecked Sendable {
         var n = 0, from = 0.0, out = "", told = 0; let file = URL.documentsDirectory.appending(path: "stall.txt"); _ = snap(0)
         while true {
             usleep(4000); let s = since.pointee, now = CACurrentMediaTime()
-            if n > 0, s != from { if now - from > 0.08, told < 80 { told += 1; out += tell(n, now - from); try? out.write(to: file, atomically: true, encoding: .utf8) }; n = 0 }
+            if n > 0, s != from { if now - from > (now - touched < 3 ? 0.034 : 0.08), told < 120 { told += 1; out += tell(n, now - from); try? out.write(to: file, atomically: true, encoding: .utf8) }; n = 0 }
             if s > 0, now - s > 0.03, n < most { from = s; if snap(n) { n += 1 } }
         }
     }
