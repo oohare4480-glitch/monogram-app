@@ -75,7 +75,7 @@ final class Pad: XCTestCase {
     /// 左から右へ引いて戻る。途中で止めて、前の画面が後ろに見えているところも撮る
     private func back(_ n: String, _ x: CGFloat) { note(n + " 途中まで"); drag((x, h / 2), (x + w * 0.2, h / 2), 300, hold: 0.4); nap(1.5); shot("kept"); note(n); drag((x, h / 2), (x + w * 0.55, h / 2), 1200); nap(2.5) }
     func testFake() {
-        continueAfterFailure = true; app.launchArguments = ["-ready"]; let ready = env["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }
+        continueAfterFailure = true; app.launchArguments = ["-ready", "-stall"]; let ready = env["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }
         if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった")
         for n in ["p", "l"] {
             turn(n); let m: CGFloat = 30; shot("ig")

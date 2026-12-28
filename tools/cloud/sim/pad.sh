@@ -5,9 +5,9 @@ echo "== 触る道具を用意する"
 python3 "$F/make.py" "$W/finger"
 xcodebuild build-for-testing -project "$W/finger/Finger.xcodeproj" -scheme Finger -destination "id=$U" -derivedDataPath "$W/fd" > "$O/finger-build.log" 2>&1 || { grep -E "error:" "$O/finger-build.log" | sort -u | head -20; tail -15 "$O/finger-build.log"; exit 1; }
 run() {   # 試験の名前 長くても何秒か
-  warm -ready
+  warm -ready -stall   # -stall: 画面が止まったとき、何をしていたか。最初の1回の指だけ効かないことがある(試験 #146・#186)ので、そのわけを知るため
   for n in 1 2 3; do rm -rf "$W/$1.xcresult"; TEST_RUNNER_OUT="$O/$1.txt" TEST_RUNNER_READY="$D/sync.txt" TEST_RUNNER_SHOTS="$O/pad" perl -e 'alarm shift; exec @ARGV' "$2" xcodebuild test-without-building -project "$W/finger/Finger.xcodeproj" -scheme Finger -destination "id=$U" -derivedDataPath "$W/fd" -only-testing:"Finger/Pad/$1" -resultBundlePath "$W/$1.xcresult" > "$O/$1.log" 2>&1; echo "$1 終わり $?"; grep -qE "failed to initialize for UI testing|Unable to find a device" "$O/$1.log" || break; echo "触る道具が始まらなかったので、もう一度"; tail -12 "$O/$1.log"; xcrun simctl list devices booted; sleep 15; done
-  cat "$O/$1.txt"; cp "$D/touch.txt" "$O/touch-$1.txt" 2>/dev/null; cp "$D/trail.txt" "$O/trail-$1.txt" 2>/dev/null; cat "$O/trail-$1.txt"; echo
+  cat "$O/$1.txt"; cp "$D/touch.txt" "$O/touch-$1.txt" 2>/dev/null; cp "$D/trail.txt" "$O/trail-$1.txt" 2>/dev/null; cp "$D/stall.txt" "$O/stall.txt" 2>/dev/null; cat "$O/trail-$1.txt"; echo
 }
 echo "== 触る"; run testFake 1000
 # 途中から、どのページの通信も届かなくなったことがある(試験 #130)。止まったのが試験用のサーバーなのか、模擬機の側なのかを見分ける

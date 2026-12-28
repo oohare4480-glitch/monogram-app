@@ -4,7 +4,7 @@ set -uo pipefail
 # アプリを先に開き、3つのSNSがそろうまで待つ(アプリが sync.txt を書く)。録画や触る道具と重ねると、Intel の Mac はそれだけで手いっぱいになり、ページが開けないまま落ちる(試験 #109 #117)
 warm() {   # アプリへの頼み。変数のすぐ後ろに日本語を書くときは ${n} とかっこを付ける(Macの古いbashは、日本語まで名前だと思う)
   D=$(xcrun simctl get_app_container "$U" $B data)/Documents
-  for n in 1 2 3; do rm -f "$D/sync.txt"; xcrun simctl launch --terminate-running-process "$U" $B "$1" >/dev/null; s=$SECONDS
+  for n in 1 2 3; do rm -f "$D/sync.txt"; xcrun simctl launch --terminate-running-process "$U" $B "$@" >/dev/null; s=$SECONDS
     while [ $((SECONDS - s)) -lt 240 ]; do [ -f "$D/sync.txt" ] && { echo "アプリの用意ができた(${n}回目・$((SECONDS - s))秒)"; return 0; }; sleep 1; done; echo "そろわないので、開き直す"; done
   echo "アプリの用意を待ちきれなかった"; cat "$D/trail.txt"; return 1
 }
