@@ -785,7 +785,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func warmUp() {
         guard kind == .youtube, film == nil, !warming, !Room.tired else { return }; warming = true
         Task { defer { warming = false }   // 重い読み込みなので、一覧を送っている最中には始めない(指が止まって4秒たってから)
-            var still = 0, y = web.scrollView.contentOffset.y; while film == nil, shown, still < 4 { try? await Task.sleep(for: .seconds(1)); let n = web.scrollView.contentOffset.y; still = n == y && !rolling && !path.hasPrefix("/shorts") && !reels.isOpen ? still + 1 : 0; y = n }
+            var still = 0, y = web.scrollView.contentOffset.y; while film == nil, shown, still < 4 { try? await Task.sleep(for: .seconds(1)); let n = web.scrollView.contentOffset.y; still = n == y && !rolling && !Room.finger && Room.still() && !path.hasPrefix("/shorts") && !reels.isOpen ? still + 1 : 0; y = n }
             guard film == nil, shown, UIApplication.shared.applicationState == .active, !Room.tired else { return }
             if Room.small, Room.when("shorts") > Room.when("film") { reels.warm(); return }; prepareFilm(); film?.web.load(URLRequest(url: URL(string: "https://m.youtube.com/#nfplayer")!))
             if !Room.small { try? await Task.sleep(for: .seconds(5)); if shown, !reels.isOpen, cinema?.mode == .closed, UIApplication.shared.applicationState == .active { reels.warm() } } }

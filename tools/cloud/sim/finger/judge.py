@@ -64,7 +64,10 @@ for r in runs:
     blink(r); a, n, go = r['a'], r['n'], r['go']; top = max(x[1] for x in a); hand = [x for x in a if '指' in x[2] and '待' not in x[2]]
     if hand and max(x[3] for x in hand) > 40:
         # iPhoneの一覧は、端より先へ引くと、指の動きをこの式で縮めて付いてくる
-        far = max(hand, key=lambda x: x[3]); want = (1 - 1 / (far[3] * .55 / 800 + 1)) * 800; ok(n + ' 引いているあいだ、指に付いてくる', want * .8 < far[1] < want * 1.25, '指%.0f 一覧%.0f ふつうは%.0f' % (far[3], far[1], want))
+        # 速く引くと、一覧は1コマあとから付いてくる(試験 #182)。だから、1つ前のコマの指の位置から、今の指の位置までの間にあればよい
+        def pulled(v): return (1 - 1 / (v * .55 / 800 + 1)) * 800
+        far = max(hand, key=lambda x: x[3]); was = [x[3] for x in hand if 0 < far[0] - x[0] < .045]; want, least = pulled(far[3]), pulled(was[-1] if was else far[3]); got = min((x[1] for x in a if 0 <= x[0] - far[0] < .045), key=lambda v: abs(v - want))
+        ok(n + ' 引いているあいだ、指に付いてくる', least * .8 < got < want * 1.25, '指%.0f 一覧%.0f ふつうは%.0f' % (far[3], got, want))
         slip = max((p[1] - q[1] for p, q in zip(hand, hand[1:]) if q[3] >= p[3]), default=0); ok(n + ' 引いているあいだ、勝手に戻らない', slip < 1.5, '戻った最大%.1f' % slip)
     for part in ['引いただけ'] if go is None else ['離す', '戻る']: look(r, part)
     if go is None:

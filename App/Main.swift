@@ -540,7 +540,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             defer { if preparing == mine { preparing = nil } }
             for i in order() {
                 if i == 5 ? guest != nil : tabs[i] != nil { continue }
-                var calm = 0; while calm < (Room.small ? 3 : 1) { try? await Task.sleep(for: .seconds(1)); calm = rolling || hold ? 0 : calm + 1 }   // 送っている最中に画面を作ると引っかかる。指が止まって、少したってから始める
+                var calm = 0; while calm < (Room.small ? 3 : 1) { try? await Task.sleep(for: .seconds(1)); calm = rolling || hold || Room.finger || !Room.still() ? 0 : calm + 1 }   // 送っている最中に画面を作ると引っかかる。指が止まって、少したってから始める
                 guard whose == mine, known, UIApplication.shared.applicationState == .active, !away, !Room.tired else { return }
                 if i == 5 { if guest == nil, !roots[4].isEmpty { make(5) } } else if tabs[i] == nil, !roots[i].isEmpty { make(i) }
                 // 1つできあがってから、次を始める。まとめて開くと、いま見ている画面まで遅くなる
