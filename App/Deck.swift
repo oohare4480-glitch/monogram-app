@@ -287,13 +287,17 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         }
         say("END")
     }
-    /// -tour : 画面を、縦と横で順に開いて見せる。1つ見せるたびに tour.txt へ SNAP と書き、外の係(tools/cloud/sim/tour.sh)が写真に撮る。指は使わないので、遅い Mac でも動く。
-    /// -noig を付けると、本物のYouTubeとX(ログインなし)を見る
+    /// -tour : 画面を、縦と横で順に開いて見せる。1つ見せるたびに tour.txt へ SNAP と書き、外の係(tools/cloud/sim/tour.sh)が写真に撮る。撮れると係が tour.shot に枚数を書くので、それまで先へ進まない(遅い Mac で、写真と場面がずれないように)。指は使わないので、遅い Mac でも動く。
+    /// -noig を付けると、本物のYouTubeを見る(GitHub の Mac からは「ロボットでないことの確認」が出て、動画の中身は流れない。くぐり抜けず、並び方だけを見る)
     private func tour() async {
         var lines: [String] = [], way = "p"; let out = URL.documentsDirectory.appending(path: "tour.txt")
         func say(_ s: String) { lines.append(s); try? lines.joined(separator: "\n").write(to: out, atomically: true, encoding: .utf8) }
         func nap(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
-        func show(_ n: String, _ s: Double = 3.5) async { say("SNAP \(way)-\(n)"); await nap(s) }
+        var shots = 0; let ack = URL.documentsDirectory.appending(path: "tour.shot"); try? FileManager.default.removeItem(at: ack)
+        func taken() -> Int { Int(((try? String(contentsOf: ack, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 }
+        func snap(_ n: String) async { shots += 1; say("SNAP \(way)-\(n)"); let t = CACurrentMediaTime(); while taken() < shots, CACurrentMediaTime() - t < 40 { await nap(0.1) } }
+        /// 画面が落ち着くまで少し待ってから、写真に撮ってもらう
+        func show(_ n: String, _ s: Double = 2) async { await nap(s); await snap(n) }
         func until(_ n: String, _ most: Double, _ f: () -> Bool) async { let t = CACurrentMediaTime(); while !f() { if CACurrentMediaTime() - t > most { say("NG \(n) 待っても来ない"); return }; await nap(0.2) } }
         func turn(_ land: Bool) async {
             way = land ? "l" : "p"; view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: land ? .landscapeRight : .portrait)) { e in say("向きを変えられない \(e.localizedDescription)") }; await nap(3)
@@ -309,9 +313,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         func edges(_ n: String, _ w: WKWebView) { for x in [CGFloat(12), view.bounds.width - 12] { let v = view.hitTest(CGPoint(x: x, y: view.bounds.height * 0.5), with: nil), ok = v.map { $0 === w.scrollView || $0.isDescendant(of: w) } ?? false; say((ok ? "OK " : "NG ") + "\(n)の余白(\(Int(x)))に触れると、ページが受け取る") } }
         /// 引いて止めたところ・離して待っているところ
         func pull(_ n: String, _ p: Pull?, _ w: WKWebView, _ rest: () -> Bool) async {
-            guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); p.debugPull(64); await show(n + "-pull"); p.debugLet(); await nap(0.5); say("SNAP \(way)-\(n)-wait"); await until(n + "の読み直しが終わる", 40, rest); await nap(1); await show(n + "-after", 2.5); if !p.debugClean { say("NG \(n)の動きの後片付けが残っている") }
+            guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); Pull.debugStay = true; p.debugPull(64); await show(n + "-pull", 0.6); p.debugLet(); await show(n + "-wait", 0.9); Pull.debugStay = false; await until(n + "の読み直しが終わる", 40, rest); await show(n + "-after"); if !p.debugClean { say("NG \(n)の動きの後片付けが残っている") }
         }
-        func swipe(_ to: Int) async { lift(); let a = pos; for k in 1...12 { place(a + (CGFloat(to) - a) * 0.45 * CGFloat(k) / 12); await nap(0.016) }; if abs(CGFloat(to) - a) > 0.5 { await show("swipe\(to)", 2.5) }; settle(to, 2); await until("めくり終わる", 20) { !moving }; await nap(1.5) }
+        func swipe(_ to: Int) async { lift(); let a = pos; for k in 1...12 { place(a + (CGFloat(to) - a) * 0.45 * CGFloat(k) / 12); await nap(0.016) }; if abs(CGFloat(to) - a) > 0.5 { await show("swipe\(to)", 0.4) }; settle(to, 2); await until("めくり終わる", 20) { !moving }; await nap(1.5) }
         guard ProcessInfo.processInfo.arguments.contains("-noig") else {
             await until("3つとも開く", 240) { home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true }; await nap(4)
             for land in [false, true] {
@@ -338,14 +342,11 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         for land in [false, true] {
             await turn(land); await nap(3); await show("yt-list"); await size("YouTubeの一覧", y.debugWeb)
             let h = (try? await y.debugWeb.callAsyncJavaScript("return [...document.querySelectorAll('a[href*=\"/watch?v=\"]')].find(a=>a.getBoundingClientRect().height>40)?.getAttribute('href')||''", contentWorld: .page)) as? String ?? ""; say("--- 開く動画 \(h.isEmpty ? "見つからない" : "あり")")
-            if !h.isEmpty { y.debugPlay(h); await until("動画が始まる", 60) { y.sounding }; await nap(4); await show("yt-film"); await size("動画", y.debugFilm); await turn(!land); await nap(2); await show("yt-film-turned"); await size("動画(向きを変えた)", y.debugFilm); await turn(land); await nap(1); y.debugShrink(); await nap(1.5); await show("yt-mini"); y.debugClose(); await nap(1) }
+            if !h.isEmpty { y.debugPlay(h); await nap(20); say("--- 動画は\(y.sounding ? "流れている" : "流れていない(この Mac では、確認の画面で止められる)")"); await show("yt-film"); await size("動画", y.debugFilm); await turn(!land); await nap(2); await show("yt-film-turned"); await size("動画(向きを変えた)", y.debugFilm); await turn(land); await nap(1); y.debugShrink(); await nap(1.5); await show("yt-mini"); y.debugClose(); await nap(1) }
             y.debugShorts(); await nap(20); await show("yt-shorts"); await size("ショート", y.debugReels.current?.web); await turn(!land); await show("yt-shorts-turned"); await turn(land); y.debugTop(); await nap(4)
             if y.debugWeb.url?.path != "/results" { y.debugWeb.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=%E5%A4%A9%E6%B0%97")!)); await nap(10) }
         }
-        await turn(false); prepare(2); jump(2); if let x = sites[2] {
-            await nap(12); await show("x-home"); await size("Xの入口", x.debugWeb); x.debugWeb.load(URLRequest(url: URL(string: "https://x.com/NASA")!)); await nap(14)
-            for land in [false, true] { await turn(land); await show("x-user"); await size("Xのプロフィール", x.debugWeb); edges("X", x.debugWeb) }
-        }
+        await turn(false)   // 本物のXは、この Mac からは確認の画面で止められるので、開かない
         say("END")
     }
     private final class Pulse { var last = 0.0, gaps: [Double] = []; @objc func tick(_ l: CADisplayLink) { if last > 0 { gaps.append((l.timestamp - last) * 1000) }; last = l.timestamp } }

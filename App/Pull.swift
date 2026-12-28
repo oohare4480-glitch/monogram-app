@@ -96,6 +96,7 @@ import WebKit
     }
     /// 指で引いたまま止めたところ・離したところを、写真に撮る(試験で見る)
     func debugPull(_ y: CGFloat) { open(); ring.reset(); shoe(); web.scrollView.contentOffset.y = rest - y; gap(y); ring.fill = (y - 16) / (Self.need - 16) }
+    static var debugStay = false   // 待っているところを写真に撮り終わるまで、戻るのを待たせる
     func debugLet() { settle(max(0, rest - web.scrollView.contentOffset.y), 0); onPull?() }
     var debugClean: Bool { den.isHidden && leaf == nil && sole == nil && cap == nil && sheet == nil && shift == 0 && CATransform3DIsIdentity(bed.sublayerTransform) && !busy }
     #endif
@@ -183,6 +184,9 @@ import WebKit
     func freeze() -> UIView? { if leaf == nil { picture(busy ? Self.hold : 0) }; return leaf?.superview }
     /// 新しい中身がそろった。その場で写しから入れ替えて、一覧を元の位置へ戻す。早く済んでも、輪が一瞬で消えてちらつかないように少しだけ待つ
     func finish(_ shot: UIView? = nil, _ done: (() -> Void)? = nil) {
+        #if DEBUG
+        if Self.debugStay { Task { while Self.debugStay { try? await Task.sleep(for: .milliseconds(100)) }; finish(shot, done) }; return }
+        #endif
         let l = leaf; guard busy else { leaf = nil; UIView.animate(withDuration: 0.2, animations: { shot?.alpha = 0 }) { _ in shot?.removeFromSuperview(); done?() }; return }
         guard !ending else { return }; ending = true; let s = web.scrollView, left = max(0, 0.6 - (CACurrentMediaTime() - since))
         // 待っているあいだに送られていたら、その分は戻さない(読んでいる所を動かさない)

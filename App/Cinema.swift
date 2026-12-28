@@ -8,7 +8,7 @@ import WebKit
     private(set) var mode = Mode.closed, running = false
     let web: WKWebView
     var onMode: ((Mode) -> Void)?, foot: CGFloat = 0, safe: CGFloat = 0
-    private let stage = UIView(), lid = UIView(), fog = UIView(), poster = UIView(), sheet = UIView(), down = UIButton(type: .system), touch = UIView(), play = UIButton(type: .system), shut = UIButton(type: .system), wait = Medal(size: 44)
+    private let stage = UIView(), lid = UIView(), fog = UIView(), poster = UIView(), sheet = UIView(), down = UIButton(type: .system), touch = UIView(), play = UIButton(type: .system), shut = UIButton(type: .system), wait = Ring(size: 34)
     private var want = "", p: CGFloat = 0, slip: CGFloat = 0
     /// サイトの上の段の高さ。この分だけ上へずらし、時計の後ろに隠す
     private let head: CGFloat = 48
@@ -75,7 +75,7 @@ import WebKit
         want = id; poster.subviews.forEach { $0.removeFromSuperview() }
         for v in [poster, sheet] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; downOn = true
         if let thumb { thumb.frame = poster.bounds; thumb.autoresizingMask = [.flexibleWidth, .flexibleHeight]; poster.addSubview(thumb) }
-        wait.alpha = 0; wait.startAnimating(); UIView.animate(withDuration: 0.2, delay: 0.7) { self.wait.alpha = 1 }
+        wait.startAnimating(); wait.alpha = 0; UIView.animate(withDuration: 0.2, delay: 0.7) { self.wait.alpha = 1 }   // すぐ始まる動画では出さない
         let was = mode; set(.full); slip = 0; touch.isHidden = true; isHidden = false
         if was == .closed { layer.removeAllAnimations(); alpha = 1; place(0); transform = .init(translationX: 0, y: room.height); spring { self.transform = .identity } } else { spring { self.place(0) } }
         Task { try? await Task.sleep(for: .seconds(9)); if self.want == id { self.reveal() } }
