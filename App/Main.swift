@@ -43,8 +43,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private var whose = Accounts.now("ig")   // 今ある画面が、どのアカウントのものか
     var onAccount: ((Accounts.Pick) -> Void)?
     private lazy var pill = BackPill("ig", in: view) { [weak self] in self?.onAccount?($0) }
-    /// 指で送っている最中か(重い用意は、止まってから始める)
-    var rolling: Bool { guard let s = current?.web.scrollView else { return false }; return s.isTracking || s.isDragging || s.isDecelerating }
+    /// 一覧が動いている最中か。指で送っているあいだだけでなく、読み直しているあいだも(重い用意は、止まってから始める。裏の画面を1枚作るだけで、0.3〜0.6秒止まる。試験 #141)
+    var rolling: Bool { guard let t = current else { return false }; if let p = t.pull { return p.moving || t.stale != nil }; let s = t.web.scrollView; return s.isTracking || s.isDragging || s.isDecelerating }
     var front: Tab? { didSet { if front !== oldValue, let t = front ?? current { controller.didActivateTab(t, previousActiveTab: oldValue ?? current) } } }
     var onReady: (() -> Void)?
     var canHost: Bool { tabs[0] != nil }

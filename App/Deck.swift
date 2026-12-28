@@ -49,6 +49,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
     override var childForStatusBarStyle: UIViewController? { page(at) }
     private func page(_ i: Int) -> UIViewController? { i == 1 ? home : sites[i] }
+    /// 今見ている一覧が動いている最中か。裏の用意は、止まってから始める
+    private var rolling: Bool { at == 1 ? home.rolling : sites[at]?.rolling == true }
     private func add(_ c: UIViewController) {
         addChild(c); c.view.frame = view.bounds; c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; c.view.clipsToBounds = true
         if stage.superview == nil { view.addSubview(c.view) } else { view.insertSubview(c.view, belowSubview: stage) }; c.didMove(toParent: self)
@@ -92,11 +94,11 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             // 熱いときは、最後に使ったSNSだけを、落ち着いてから開く。メモリの少ないiPhoneでは、この3日に使わなかったSNSは、行くときに開く
             for (i, wait) in [(last, Room.tired ? 6 : 0.6), (last == 0 ? 2 : 0, Room.small && !Self.trying ? 8 : 1.5)] {
                 if i != last, Room.tired || (Room.small && !Room.lately("site\(i)") && !Self.trying) { continue }
-                try? await Task.sleep(for: .seconds(wait)); while let me = self, me.moving || me.home.rolling || UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(500)) }
+                try? await Task.sleep(for: .seconds(wait)); while let me = self, me.moving || me.rolling || UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(500)) }
                 guard let self, !self.tight else { self?.home.hold = false; return }; if self.sites[i] == nil { self.prepare(i); if let s = self.sites[i] { await self.peek(s, i) } }; self.home.hold = false   // ここからショートの用意が始まる
             }
             // 最初の1回は用意に時間がかかるので、指が止まっているあいだに一度だけ空で済ませておく
-            guard let self, !self.moving, !self.home.rolling, self.view.window != nil else { return }; _ = self.page(self.at)?.view.resizableSnapshotView(from: CGRect(x: 0, y: self.brim, width: self.view.bounds.width, height: self.view.bounds.height - self.brim), afterScreenUpdates: false, withCapInsets: .zero)
+            guard let self, !self.moving, !self.rolling, self.view.window != nil else { return }; _ = self.page(self.at)?.view.resizableSnapshotView(from: CGRect(x: 0, y: self.brim, width: self.view.bounds.width, height: self.view.bounds.height - self.brim), afterScreenUpdates: false, withCapInsets: .zero)
             self.cap.layoutIfNeeded(); self.stage.layoutIfNeeded(); self.tick.prepare()
         }
     }
@@ -641,6 +643,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
             try? await Task.sleep(for: .seconds(10)); if n == turnNo, turning, !fresh { hard() }   // 返事がないとき
         }
     }
+    var rolling: Bool { turning || stale != nil || pull.moving }
     private func hard() {
         page.past = []; if stale == nil { stale = pull.freeze() }; whole = true; fresh = true; web.reload()
     }
@@ -750,7 +753,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func warmUp() {
         guard kind == .youtube, film == nil, !warming, !Room.tired else { return }; warming = true
         Task { defer { warming = false }   // 重い読み込みなので、一覧を送っている最中には始めない(指が止まって4秒たってから)
-            var still = 0, y = web.scrollView.contentOffset.y; while film == nil, shown, still < 4 { try? await Task.sleep(for: .seconds(1)); let n = web.scrollView.contentOffset.y; still = n == y && !path.hasPrefix("/shorts") && !reels.isOpen ? still + 1 : 0; y = n }
+            var still = 0, y = web.scrollView.contentOffset.y; while film == nil, shown, still < 4 { try? await Task.sleep(for: .seconds(1)); let n = web.scrollView.contentOffset.y; still = n == y && !rolling && !path.hasPrefix("/shorts") && !reels.isOpen ? still + 1 : 0; y = n }
             guard film == nil, shown, UIApplication.shared.applicationState == .active, !Room.tired else { return }
             if Room.small, Room.when("shorts") > Room.when("film") { reels.warm(); return }; prepareFilm(); film?.web.load(URLRequest(url: URL(string: "https://m.youtube.com/#nfplayer")!))
             if !Room.small { try? await Task.sleep(for: .seconds(5)); if shown, !reels.isOpen, cinema?.mode == .closed, UIApplication.shared.applicationState == .active { reels.warm() } } }

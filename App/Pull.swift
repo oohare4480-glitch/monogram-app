@@ -85,6 +85,8 @@ import WebKit
     }
     // MARK: 一番上へ流れて戻る
     private(set) var rising = false
+    /// 一覧が動いている最中か(指で送っている・滑っている・読み直して下がっている・一番上へ戻っている)
+    var moving: Bool { let s = web.scrollView; return busy || rising || s.isTracking || s.isDragging || s.isDecelerating }
     private var link: CADisplayLink?, path = (from: CGFloat(0), to: CGFloat(0), start: 0.0, time: 0.0), sheet: UIView?, shot: UIView?, landed: CheckedContinuation<Bool, Never>?, floor: CGFloat = 0
     #if DEBUG
     var trace: [CGFloat] = []   // 1コマごとの位置(試験で見る)
