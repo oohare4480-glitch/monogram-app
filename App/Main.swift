@@ -194,7 +194,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         Task { try? await Task.sleep(for: .seconds(12)); if t.stale === v { uncover(t) } }
     }
     /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
-    @objc private func leave() {
+    @objc func leave() {
         guard index == 0, host == nil, let t = tabs[0], t.ready, t.stale == nil, !bar.isHidden, t.web.url?.path == "/", t.web.scrollView.contentOffset.y < 60 else { return }
         let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), id = Accounts.now("ig"), c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
         t.web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: "ig", dark: dark, id: id, me: me) }; end() }

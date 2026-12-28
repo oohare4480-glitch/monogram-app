@@ -49,7 +49,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
 
     // MARK: アカウントの切り替え
     private func account(_ i: Int, _ p: Accounts.Pick) {
-        guard !moving, pan.isEnabled, at == i else { return }; let side = Accounts.sides[i], old = Accounts.one(side)
+        guard !moving, pan.isEnabled, at == i else { return }; let side = Accounts.sides[i], old = Accounts.one(side); if case .drop = p {} else if i == 1 { home.leave() } else { sites[i]?.keep() }   // 戻ったときにすぐ出せるように、今の画面を取っておく
         switch p {
         case .to(let id): guard id != old.id else { return }; Accounts.pick(side, id); renew(i)
         case .add: Accounts.add(side); if Accounts.now(side) != old.id { renew(i) }
@@ -64,7 +64,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private func renew(_ i: Int) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred(); pan.isEnabled = false; view.endEditing(true); let shot = view.snapshotView(afterScreenUpdates: false); if let shot { view.addSubview(shot) }
         Task {
-            await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale); looks[i] = nil
+            try? await Task.sleep(for: .milliseconds(120)); await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale); looks[i] = nil   // 今の画面を取り終わってから閉じる
             if i == 1 { home.renew() } else { shut(i); awake = -1; jump(i) }
             view.layoutIfNeeded(); pan.isEnabled = true
             UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.01 : 0.28, animations: { shot?.alpha = 0; shot?.transform = CGAffineTransform(scaleX: 1.04, y: 1.04) }) { _ in shot?.removeFromSuperview() }
@@ -188,7 +188,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         func js(_ s: String) async -> String { guard let w = at == 1 ? home.debugHome?.web : sites[at]?.debugWeb else { return "-" }; return (try? await w.callAsyncJavaScript("return String(" + s + ")", contentWorld: .page)) as? String ?? "失敗" }
         func names(_ s: String) -> [String] { Accounts.list(s).map(\.name) }
         func gone(_ n: String) async { await until(n, 40) { (UserDefaults.standard.stringArray(forKey: "accountsTrash") ?? []).isEmpty } }
-        home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }
+        say("--- 前回の写し \(LastScreen.debugList)"); home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }
         for i in [1, 2, 0] {
             let s = Accounts.sides[i], t = Accounts.titles[s]!
             func path() -> String { let u = i == 1 ? home.debugHome?.web.url : sites[i]?.debugWeb.url; return (u?.host ?? "") + (u?.path ?? "") }
@@ -202,7 +202,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             account(i, .add); await until(t + "にもう一度追加", 40) { login() }; await nap(300); _ = await js("(document.querySelector('#in').click(),1)"); await until(t + "にログインできた", 40) { here() }; await until(t + "の2つ目が覚えられる", 10) { Accounts.one(s).signed }; await nap(3200); let two = Accounts.now(s)
             check(t + "の名前が2つ、戻るボタンは消える", names(s).count == 2 && !pill(), "\(names(s))"); _ = await js("localStorage.who='b'")
             if i != 1 { var f = "0"; let c = clock(); while f == "0", clock() - c < 20 { await nap(300); f = await js("document.querySelectorAll('[data-nf-state]').length") }; check(t + "の2つ目でもフィルターが動く", (Int(f) ?? 0) > 0, "判定済み\(f)") } else { check(t + "の2つ目でもフィルターが動く", await js("!!document.documentElement.dataset.nfActive||document.querySelectorAll('[data-nf-state],[class*=nf-]').length>0") == "true") }
-            account(i, .to("")); await until(t + "を1つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(1つ目)", await js("localStorage.who") == "a" && Accounts.now(s).isEmpty); await nap(800)
+            say("--- 写し \(LastScreen.debugList)"); account(i, .to("")); await until(t + "の画面が替わる", 5) { pan.isEnabled }; check(t + "は、前回の画面がすぐ出る", i == 1 ? home.debugHome?.resting == false : sites[i]?.debugGhost == true); await until(t + "を1つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(1つ目)", await js("localStorage.who") == "a" && Accounts.now(s).isEmpty); await nap(800)
             account(i, .to(two)); await until(t + "を2つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(2つ目)", await js("localStorage.who") == "b" && Accounts.now(s) == two); await nap(800)
             account(i, .to("")); await until(t + "を1つ目へ戻す", 40) { here() }; Accounts.drop(s, two); await gone(t + "の2つ目を外して、中身が消える"); check(t + "は1つに戻る", names(s) == first && Accounts.face(s, two) == nil, "\(names(s))")
         }
@@ -277,7 +277,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); await away("BG2"); await nap(1000)
         // アプリを離れるときの写し。前の作り方(次に描くのを待つ)では、離れているあいだ返事が来ないことを、並べて確かめる
         ig.scrollView.contentOffset.y = 0; await nap(600); home.debugOld = 0; await away("BG3", film: false); say("--- 前の作り方の写しの返事 \(home.debugOld)秒(-1は、離れているあいだに来なかった)")
-        check("フィルターのボタンがXに出る", x.debugSift)
+        check("フィルターのボタンがXに出る", x.debugSift); say("--- 写し \(LastScreen.debugList)")
         say("END")
     }
     #endif
@@ -605,6 +605,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func debugAgain() { again() }
     func debugTop() { tapped(0) }
     var debugPill: Bool { !pill.isHidden }
+    var debugGhost: Bool { ghost != nil }
     var debugSift: Bool { !sift.isHidden && sift.alpha > 0 && sift.superview != nil }
     func debugHome() { heard(["home": true, "top": Double(web.bounds.height - 80)]) }
     var debugTrace: [CGFloat] { pull.trace }

@@ -24,6 +24,14 @@ enum LastScreen {
     @MainActor static func warm(dark: Bool, scale: CGFloat) async {
         for n in ["x", "yt"] { let u = file(n, dark); sides[n] = await Task.detached(priority: .userInitiated) { (try? Data(contentsOf: u)).flatMap { UIImage(data: $0, scale: scale) }?.preparingForDisplay() }.value }
     }
+    #if DEBUG
+    /// 残してある写しの一覧(試験で見る)
+    @MainActor static var debugList: String {
+        let c = URL.cachesDirectory, m = FileManager.default; var out: [String] = []
+        for d in (try? m.contentsOfDirectory(atPath: c.path)) ?? [] where d.hasPrefix("last2") { let f = (try? m.contentsOfDirectory(atPath: c.appending(path: d).path)) ?? []; out.append("\(d.prefix(10)):\(f.sorted().joined(separator: ","))") }
+        return "\(out.joined(separator: " / ")) 開いてある:\(sides.keys.sorted().joined(separator: ","))"
+    }
+    #endif
     @MainActor static func clear(side: String, id: String? = nil) {
         if id == nil || id == Accounts.now(side) { sides[side] = nil }
         for u in [file(side, true, id), file(side, false, id)] + (side == "ig" ? [face(id)] : []) { try? FileManager.default.removeItem(at: u) }
