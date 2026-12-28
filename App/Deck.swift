@@ -512,7 +512,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         let g = view.safeAreaLayoutGuide; top = web.topAnchor.constraint(equalTo: g.topAnchor, constant: Strip.height); medal.backgroundColor = Browser.paper
         low = web.bottomAnchor.constraint(equalTo: kind == .youtube ? dock.topAnchor : view.bottomAnchor); dock.isHidden = kind == .x; dock.backgroundColor = Browser.paper; dock.onTap = { [weak self] in self?.tapped($0) }
         aback.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal); aback.tintColor = .label; aback.accessibilityLabel = "戻る"; aback.isHidden = true; aback.addAction(UIAction { [weak self] _ in guard let self else { return }; if self.reels.isOpen { self.hideReels() } else { self.back() } }, for: .touchUpInside)
-        let e = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(turned)); e.edges = .left; e.delegate = self; web.addGestureRecognizer(e); web.scrollView.panGestureRecognizer.require(toFail: e)
+        let e = Pad.edge(self, #selector(turned)); e.delegate = self; e.name = "turn"; web.addGestureRecognizer(e); web.scrollView.panGestureRecognizer.require(toFail: e)
         if kind == .x { lid.on = { [weak self] in self.map { $0.web.scrollView.isDecelerating && !$0.pull.rising && !$0.pull.busy } ?? false }; lid.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(footed))); view.insertSubview(lid, aboveSubview: web) }
         NSLayoutConstraint.activate([dock.leadingAnchor.constraint(equalTo: view.leadingAnchor), dock.trailingAnchor.constraint(equalTo: view.trailingAnchor), dock.bottomAnchor.constraint(equalTo: view.bottomAnchor), dock.topAnchor.constraint(equalTo: g.bottomAnchor, constant: -Dock.height),
             aback.centerYAnchor.constraint(equalTo: sift.centerYAnchor), aback.widthAnchor.constraint(equalToConstant: 44), aback.heightAnchor.constraint(equalToConstant: 44)])
@@ -602,11 +602,11 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         let p = g.location(in: web); web.evaluateJavaScript("dispatchEvent(new CustomEvent('nf-tap',{detail:[\(Int(p.x / zoom)),\(Int((p.y - web.scrollView.adjustedContentInset.top) / zoom))]}));0")
     }
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        guard g is UIScreenEdgePanGestureRecognizer, stale == nil, let b = web.backForwardList.backItem?.url.path else { return false }
+        guard g.name == "turn", stale == nil, let b = web.backForwardList.backItem?.url.path else { return false }
         while let l = page.past.last, l.path != b { page.past.removeLast() }
         return !page.past.isEmpty
     }
-    @objc private func turned(_ p: UIScreenEdgePanGestureRecognizer) {
+    @objc private func turned(_ p: UIPanGestureRecognizer) {
         guard let l = page.past.last else { return }; let x = max(0, p.translation(in: view).x), w = view.bounds.width
         switch p.state {
         case .began: l.shot.frame = web.frame; slide.lift(web, over: l.shot, in: view, paper: view.backgroundColor ?? Browser.paper)

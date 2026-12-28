@@ -79,7 +79,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private var guest: Tab?, host: Int?, preparing: String?, gate = false, lean = false   // gate: ログインの画面が出ている
     // 重ねた画面の奥(1枚目より先)では、iPhone標準の「引いて戻る」に任せる。1枚目では、引くと画面ごと抜ける
     private var depth = 0 { didSet { if depth != oldValue || depth == 0 { guest?.free = depth > 0; pull?.isEnabled = depth == 0 } } }
-    private weak var pull: UIScreenEdgePanGestureRecognizer?
+    private weak var pull: UIPanGestureRecognizer?
     private var all: [Tab] { (tabs + [guest]).compactMap { $0 } }
     var current: Tab? { host == index ? guest : tabs[index] }
     private var web: WKWebView { current!.web }
@@ -311,10 +311,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             } }
         }
         if i == 5 {   // 左端から指で引いて戻る
-            t.free = false; let p = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pulled)); p.edges = .left; pull = p; w.addGestureRecognizer(p); w.scrollView.panGestureRecognizer.require(toFail: p)
+            t.free = false; let p = Pad.edge(self, #selector(pulled)); pull = p; w.addGestureRecognizer(p); w.scrollView.panGestureRecognizer.require(toFail: p)
         }
         // 左端から引いて戻る。前の画面の写しを後ろに見せる(写しがないときは、iPhone標準の動きに任せる)
-        let e = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(turned)); e.edges = .left; e.delegate = self; e.name = "turn"; w.addGestureRecognizer(e); w.scrollView.panGestureRecognizer.require(toFail: e)
+        let e = Pad.edge(self, #selector(turned)); e.delegate = self; e.name = "turn"; w.addGestureRecognizer(e); w.scrollView.panGestureRecognizer.require(toFail: e)
         for g in w.gestureRecognizers ?? [] where g !== e && g !== pull && g is UIScreenEdgePanGestureRecognizer { g.require(toFail: e) }
         controller.didOpenTab(t)
         if load { go(t) }
@@ -410,7 +410,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         slide.settle(g.web, over: r.web, in: view, close: yes) { [weak self] in guard let self else { return }; if yes { g.web.scrollView.setContentOffset(.zero, animated: false) }; self.show(self.index) }
         if yes { mat(); r.web.still(false) }
     }
-    @objc private func pulled(_ p: UIScreenEdgePanGestureRecognizer) {
+    @objc private func pulled(_ p: UIPanGestureRecognizer) {
         guard let g = guest, let h = host, let r = tabs[h], g === current else { return }
         let x = max(0, p.translation(in: view).x), w = view.bounds.width
         switch p.state {
@@ -427,7 +427,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         while let l = t.past.last, !same(l.path) { t.past.removeLast() }
         return !t.past.isEmpty
     }
-    @objc private func turned(_ p: UIScreenEdgePanGestureRecognizer) {
+    @objc private func turned(_ p: UIPanGestureRecognizer) {
         guard let t = all.first(where: { $0.web === p.view }), let l = t.past.last else { return }
         let x = max(0, p.translation(in: view).x), w = view.bounds.width
         switch p.state {

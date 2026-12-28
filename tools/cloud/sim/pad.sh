@@ -1,6 +1,6 @@
 #!/bin/bash
 # iPadの模擬機で、縦と横の画面を、指と同じ触り方で動かして写真に撮る(にせのサイトだけ)。並び方だけを見るなら tour.sh。触り方は finger/Finger.swift の Pad
-PAD=1; source "$(dirname "$0")/setup.sh"; F="$H/finger"; mkdir -p "$O/pad"
+PAD=1; SPA=1; source "$(dirname "$0")/setup.sh"; F="$H/finger"; mkdir -p "$O/pad"
 echo "== 触る道具を用意する"
 python3 "$F/make.py" "$W/finger"
 xcodebuild build-for-testing -project "$W/finger/Finger.xcodeproj" -scheme Finger -destination "id=$U" -derivedDataPath "$W/fd" > "$O/finger-build.log" 2>&1 || { grep -E "error:" "$O/finger-build.log" | sort -u | head -20; tail -15 "$O/finger-build.log"; exit 1; }

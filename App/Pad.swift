@@ -34,6 +34,10 @@ import WebKit
         #endif
         return 0
     }
+    /// 左端から指で引いて戻るための受け口。iPhoneでは画面の端から。iPadでは、ページが真ん中にあるので、左の余白のどこからでも
+    static func edge(_ t: Any, _ a: Selector) -> UIPanGestureRecognizer {
+        if on { return Margin(target: t, action: a) }; let g = UIScreenEdgePanGestureRecognizer(target: t, action: a); g.edges = .left; return g
+    }
     /// 出す場所を決めないとiPadで落ちるもの(下から出るメニューなど)を、真ん中に出す
     static func center(_ c: UIViewController, on v: UIView) {
         guard let p = c.popoverPresentationController else { return }
@@ -51,6 +55,21 @@ import WebKit
     }
     /// 窓の大きさに合わせ直し、ページがどれだけ大きく見えるか(ページの中の1が、画面のいくつか)を返す
     func fit(_ s: CGSize) -> CGFloat { guard let wide else { return 1 }; let c = Pad.column(s); if wide.constant != c.wide { wide.constant = c.wide }; return c.zoom }
+}
+
+/// 左の余白(ページの左端の少し内側まで。余白がないときは、窓の左端)から右へ引いたときだけ始まる。縦に動いたら、すぐにあきらめて、一覧を送る動きへ譲る
+final class Margin: UIPanGestureRecognizer {
+    private var from: CGPoint?
+    override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) {
+        guard from == nil else { if state == .possible { state = .failed } else { for t in ts { ignore(t, for: e) } }; return }   // 2本目の指
+        guard let v = view, let w = v.window, let q = ts.first?.location(in: w), ts.count == 1, q.x < v.convert(CGPoint.zero, to: w).x + 18 else { state = .failed; return }
+        from = q; super.touchesBegan(ts, with: e)
+    }
+    override func touchesMoved(_ ts: Set<UITouch>, with e: UIEvent) {
+        if state == .possible, let a = from, let q = ts.first?.location(in: view?.window) { let x = q.x - a.x, y = abs(q.y - a.y); if x < -4 || (y > 6 && y > x) { state = .failed; return } }
+        super.touchesMoved(ts, with: e)
+    }
+    override func reset() { super.reset(); from = nil }
 }
 
 /// ページの左右の余白に触れても、真ん中のページを送ったり、引いて読み直したり、左端から戻ったりできるようにする(iPadは、端を持って親指で送ることが多い)
