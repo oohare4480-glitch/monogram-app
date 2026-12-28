@@ -49,24 +49,30 @@ actor TextReader {
             guard let img = c?.makeImage() else { return }
             let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
             try? VNImageRequestHandler(cgImage: img).perform([q])
+            // テキスト認識表示も、最初の1回は用意に時間がかかる。画面が出たあとに、同じ白い絵で済ませておく
+            let d = NSMutableData(); guard let o = CGImageDestinationCreateWithData(d, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(o, img, nil); CGImageDestinationFinalize(o); let png = d as Data
+            Task { @MainActor in try? await Task.sleep(for: .seconds(3)); _ = await Live.read(png) }
         }
     }
 
     /// 見ていないサイトの画像は、そのサイトへ戻るまで読まない(動画を見ている裏で読み続けると、動画が重くなる)
     private var rest: Set<String> = [], parked: [(site: String, go: CheckedContinuation<Void, Never>)] = []
-    func only(_ site: Int) {
-        rest = Set(["youtube", "instagram", "x"].enumerated().filter { $0.offset != site }.map(\.element))
-        let go = parked.filter { !rest.contains($0.site) }; parked.removeAll { !rest.contains($0.site) }; for p in go { p.go.resume() }
-    }
+    func only(_ site: Int) { rest = Set(["youtube", "instagram", "x"].enumerated().filter { $0.offset != site }.map(\.element)); free() }
+    /// アプリを離れているあいだは読まない。裏で重い計算を続けると、iPhoneにアプリごと終わらされることがある(動画の音を流しているときは、裏でもアプリが動き続ける)
+    private var away = false
+    func sleep(_ yes: Bool) { away = yes; free() }
+    private func free() { guard !away else { return }; let go = parked.filter { !rest.contains($0.site) }; parked.removeAll { !rest.contains($0.site) }; for p in go { p.go.resume() } }
+    private func awake() async { while away { await withCheckedContinuation { parked.append(("", $0)) } } }
     private static func site(_ u: URL) -> String? { u.host.map { $0.hasSuffix("ytimg.com") ? "youtube" : $0.hasSuffix("twimg.com") ? "x" : "instagram" } }
 
     private func leave() { if waiting.isEmpty { running -= 1 } else { waiting.removeFirst().resume() } }
     private func load(_ url: URL) async throws -> [[String: Any]] {
         // 順番が来たときにもう見ていないサイトなら、順番をゆずって待つ(YouTubeの読み残しが、開いたばかりのXの絵より先に読まれないように)
         while true {
+            await awake()
             if let s = Self.site(url), rest.contains(s) { await withCheckedContinuation { parked.append((s, $0)) }; continue }
             if running >= 3 { await withCheckedContinuation { waiting.append($0) } } else { running += 1 }
-            if let s = Self.site(url), rest.contains(s) { leave(); continue }
+            if away { leave(); continue }; if let s = Self.site(url), rest.contains(s) { leave(); continue }
             break
         }
         defer { leave() }
@@ -80,8 +86,8 @@ actor TextReader {
         // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。両方読んで、合わせる
         // 大きい絵は、写真の中の文字を選べる機能(テキスト認識表示)と同じ読み方で読む。ふつうの文字認識は、縦書きの「明日殺す」などを1文字も読めないため。
         // 使えない機種や、返事が無いときは、ふつうの文字認識で読む
-        guard url.host?.hasSuffix("ytimg.com") == true else { return try await Self.inLane { try Self.recognize(data, 1280) } }
-        let big = await Live.read(data)
+        await awake(); guard url.host?.hasSuffix("ytimg.com") == true else { return try await Self.inLane { try Self.recognize(data, 1280) } }
+        let big = await Live.read(data); await awake()
         // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る(「ぶっ殺す」など)。頼まれた小さい絵そのものを取って読む
         var small = data
         if let (d, r) = try? await session.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { small = d }
@@ -106,9 +112,27 @@ actor TextReader {
 @MainActor enum Live {
     private static let analyzer = ImageAnalyzer()
     static var works: Bool { ImageAnalyzer.isSupported }
-    /// 読めた行。使えないとき、8秒たっても返事が無いときは nil
+    /// 読めた行。使えないとき、返事が無いときは nil。
+    /// 1枚ずつ順に読む。まとめて頼むと、中で順番待ちになった分まで「返事が無い」と数えてしまい、縦書きを読みのがした。間に合わなければ、もう1度だけ長く待つ
     static func read(_ data: Data) async -> [[String: Any]]? {
-        guard works, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return nil }
+        guard works, Date() >= quiet, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return nil }
+        if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
+        defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }
+        for most in [10.0, 20.0] {
+            let t = Date(), r = await once(img, most)
+            #if DEBUG
+            debugTimes.append(String(format: "%.1f", Date().timeIntervalSince(t)) + (r == nil ? "x" : ""))
+            #endif
+            if let r { misses = 0; return r }
+        }
+        misses += 1; if misses >= 3 { misses = 0; quiet = Date().addingTimeInterval(120) }   // 3枚続けてだめなら、2分は頼まない(1枚ごとに30秒待たされるため)
+        return nil
+    }
+    #if DEBUG
+    static var debugTimes: [String] = []   // 1枚ごとの秒数。xは、時間切れか失敗
+    #endif
+    private static var busy = false, line: [CheckedContinuation<Void, Never>] = [], misses = 0, quiet = Date.distantPast
+    private static func once(_ img: CGImage, _ most: Double) async -> [[String: Any]]? {
         var c = ImageAnalyzer.Configuration([.text]); c.locales = ["ja-JP", "en-US"]
         return await withCheckedContinuation { k in
             var open = true
@@ -117,7 +141,7 @@ actor TextReader {
                 let r = try? await analyzer.analyze(img, orientation: .up, configuration: c)
                 end(r.map { $0.transcript.split(separator: "\n").map { ["text": String($0), "confidence": 0.5] } })
             }
-            Task { @MainActor in try? await Task.sleep(for: .seconds(8)); if open { t.cancel(); end(nil) } }
+            Task { @MainActor in try? await Task.sleep(for: .seconds(most)); if open { t.cancel(); end(nil) } }
         }
     }
 }

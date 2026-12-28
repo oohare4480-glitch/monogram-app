@@ -194,7 +194,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       const b = house(), t0 = performance.now(); let over = false, late = 0, eye = null;
       const end = (ok) => { if (over) return; over = true; clearTimeout(late); eye?.disconnect(); say({ fresh: ok }); };
       if (!b || location.pathname !== "/home" || typeof PerformanceObserver === "undefined") return end(false);
-      late = setTimeout(() => end(false), 3500);
+      late = setTimeout(() => end(false), 5000);
       eye = new PerformanceObserver((l) => {
         if (!l.getEntries().some((e) => e.startTime >= t0 - 5 && /\/Home(Latest)?Timeline\b/.test(e.name))) return;
         clearTimeout(late); eye.disconnect(); since = 0; const t1 = performance.now(); const look = () => { const t = performance.now() - t1; (t > 200 && judged()) || t > 1500 ? end(true) : setTimeout(look, 60); }; setTimeout(look, 60);
