@@ -142,7 +142,7 @@ final class Crown: UIView {
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: Strip.height)); backgroundColor = Browser.paper
         for (b, n, l) in [(plus, "plus", "作成"), (sift, "line.3.horizontal.decrease", "フィルターの設定"), (heart, "heart", "お知らせ")] {
-            b.setImage(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .medium)), for: .normal); b.tintColor = .label; b.accessibilityLabel = l; addSubview(b)
+            b.setImage(Symbols.get(n, 21, .medium), for: .normal); b.tintColor = .label; b.accessibilityLabel = l; addSubview(b)
         }
         plus.addAction(UIAction { [weak self] _ in guard let self else { return }; self.onPlus?(self.plus) }, for: .touchUpInside)
         sift.addAction(UIAction { [weak self] _ in self?.onSift?() }, for: .touchUpInside); heart.addAction(UIAction { [weak self] _ in self?.onHeart?() }, for: .touchUpInside)

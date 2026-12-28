@@ -20,7 +20,7 @@ m['background'] = {'page': 'background.html', 'persistent': False}
 (O / 'manifest.json').write_text(json.dumps(m, ensure_ascii=False, indent=1), 'utf8')
 bg = (U / 'background.js').read_text('utf8')
 bg = sub(bg, 'if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("guide.html") });', '')
-bg = sub(bg, '    out[i] = scores[j];\n    if (!batch[j].ocrFailed)', '    if (useOcr && (items[i].images || []).length && items[i].images.every((u) => ocrFull.has(u))) scores[j].sure = true; // どの絵も最後まで読めた(9で使う)\n    out[i] = scores[j];\n    if (!batch[j].ocrFailed)')
+bg = sub(bg, '    out[i] = scores[j];\n    if (!batch[j].ocrFailed)', '    if (useOcr && (items[i].images || []).length && items[i].images.every((u) => ocrFull.has(u))) scores[j].sure = true; // どの絵も最後まで読めた(9で使う)\n    out[i] = scores[j];\n    if (!batch[j].ocrFailed && (!useOcr || !(items[i].images || []).length || scores[j].sure))') # 読み終わっていない絵の結果は覚えない(覚えると、あとで読み直しても同じ答えになる)
 (O / 'background.js').write_text(bg, 'utf8')
 src = (U / 'ocr.js').read_text('utf8'); keep = []
 for n in ['cleanLine', 'looksLikeText', 'strongNegative']:
@@ -160,7 +160,17 @@ c = sub(c, '  // ---------- 画像を読み終わるまで、その画像だけ�
   // ---------- 画像を読み終わるまで、その画像だけぼかす ----------
 '''.replace('@STAMP@', stamp))
 c = sub(c, 'item.images && item.images.length > 0 && !allClean(item.images);', 'item.images && item.images.length > 0 && !allClean(item.images) && seenScore(item.images) < 0;')
-c = sub(c, '    const before = cache.get(key);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n', '    const before = cache.get(key);\n    if (before && result.sure) seenNote(item.images, result.score > before.score ? result.score : 0);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n')
+c = sub(c, '    const before = cache.get(key);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n', '    const before = cache.get(key);\n    if (before && result.sure) seenNote(item.images, result.score > before.score ? result.score : 0);\n    if (before && !result.sure && result.score <= before.score) readAgain(key, item, alive);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n')
+# 忙しくて時間切れになった絵が、そのまま出続けていた(試験 #178)。画面に残っているあいだに、2回まで読み直す。中身が別の投稿に替わっていたら、やめる
+c = sub(c, '  const askRead = (item) => new Promise', '''  function readAgain(key, item, els) {
+    item.again = (item.again || 0) + 1; if (item.again > 2) return;
+    const was = els.map((e) => [e, e._nfSig]);
+    setTimeout(() => {
+      const on = was.filter(([e, s]) => e.isConnected && e._nfEntry && e._nfSig === s && e.dataset.nfState !== "revealed").map(([e]) => e);
+      if (on.length && !ocrQueue.some((j) => j.key === key)) { ocrQueue.push({ key, item, els: on }); runOcrQueue(); }
+    }, item.again < 2 ? 4000 : 20000);
+  }
+  const askRead = (item) => new Promise''')
 c = sub(c, '    return { score: Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, reason: reason.slice(0, 80) };\n  }', '    const mine = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, pic = settings.ocr ? seenScore(item.images) : -1; // 前に読んで合わないと分かっている絵は、読み直さずにすぐ消す\n    return pic > mine ? { score: pic, reason: tr("reasonImage") } : { score: mine, reason: reason.slice(0, 80) };\n  }')
 c = sub(c, '  function resetAll() {\n    cache.clear();\n', '  function resetAll() {\n    seenPics.clear();\n    cache.clear();\n')
 c = sub(c, '  chrome.storage.sync.get(DEFAULTS).then((s) => {\n    settings = { ...DEFAULTS, ...s };\n', '  Promise.all([chrome.storage.sync.get(DEFAULTS), chrome.storage.local.get({ [SEEN_KEY]: null }).catch(() => ({}))]).then(([s, had]) => {\n    settings = { ...DEFAULTS, ...s };\n    seenLoad(had && had[SEEN_KEY]);\n')

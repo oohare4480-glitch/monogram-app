@@ -48,7 +48,8 @@ actor TextReader {
             return r
         } catch { done[k] = nil; order.removeAll { $0 == k }; throw error }
     }
-    /// 縦書きの用意が間に合わず、ふつうの読み方だけで返した絵と、その回数。3回目からは読み直さない
+    /// 縦書きの用意が間に合わない・時間切れになったなどで、ふつうの読み方だけで返した絵と、その回数。3回目からは読み直さない。
+    /// 画面のほうは、これを受け取ると、少しあとでもう一度頼んでくる(tools/build_ext.py の readAgain)。読んでいる最中にアプリを離れると、戻ったときに時間切れになるので、実機でも起きる
     private var short: [String: Int] = [:]
     func half(_ url: URL) -> Bool { (1...2).contains(short[Self.key(url)] ?? 0) }
     /// 記録に残すひとこと(用意にかかった秒数)
@@ -122,7 +123,7 @@ actor TextReader {
         await awake(); guard tube else { return try await Self.inLane(on: Self.lane) { try Self.recognize(data, 1280) } }
         // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る(「ぶっ殺す」など)。頼まれた小さい絵そのものを取って読む
         let little = Task { () -> [[String: Any]] in let d = await side?.value ?? data; return try await Self.inLane { try Self.recognize(d, 320) } }
-        let big = await Live.read(data), k = Self.key(url); if big == nil, await Live.late { short[k, default: 0] += 1 } else { short[k] = nil }; await awake()
+        let big = await Live.read(data), k = Self.key(url); if big == nil, await Live.works { short[k, default: 0] += 1 } else { short[k] = nil }; await awake()
         var more: [[String: Any]] = []; if big == nil { more = try await Self.inLane { try Self.recognize(data, 1280) } }
         return (big ?? []) + more + (try await little.value)
     }
@@ -148,8 +149,6 @@ actor TextReader {
     static var works: Bool { ImageAnalyzer.isSupported }
     // 最初の用意に、数秒から数分かかることがある(模擬機では約3分)。用意のあいだは、起動から15秒までなら待ち、そのあとは待たずにふつうの読み方だけで返す
     private static var patience = Date.distantPast, warming = false
-    /// まだ用意ができていない
-    static var late: Bool { warming }
     static func begin() { guard works else { return }; warming = true; patience = Date().addingTimeInterval(15) }
     /// 用意は途中でやめない(時間切れで取り消すと、いつまでも用意が終わらないため)
     static func warm(_ img: CGImage) async {
@@ -160,6 +159,9 @@ actor TextReader {
     /// 1枚ずつ順に読む。まとめて頼むと、中で順番待ちになった分まで「返事が無い」と数えてしまい、縦書きを読みのがした
     static func read(_ data: Data) async -> [[String: Any]]? {
         guard works, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return nil }
+        #if DEBUG
+        if debugMiss { let h = data.hashValue; if missed.insert(h).inserted { return nil } }
+        #endif
         while warming { if Date() > patience { return nil }; try? await Task.sleep(for: .milliseconds(100)) }
         if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
         defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }
@@ -173,6 +175,8 @@ actor TextReader {
     }
     #if DEBUG
     static var debugTimes: [String] = []   // 1枚ごとの秒数。xは、時間切れか失敗
+    static var late: Bool { warming }   // まだ用意ができていない
+    static var debugMiss = false; private static var missed = Set<Int>()   // debugMiss: どの絵も、1回目は時間切れになったことにする
     #endif
     private static var busy = false, line: [CheckedContinuation<Void, Never>] = [], misses = 0, quiet = Date.distantPast
     private static func once(_ img: CGImage, _ most: Double?) async -> [[String: Any]]? {

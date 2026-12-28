@@ -18,7 +18,7 @@ import WebKit
         lid.backgroundColor = .black; poster.backgroundColor = .black; poster.clipsToBounds = true; sheet.backgroundColor = Browser.paper; fog.backgroundColor = .black; fog.alpha = 0; fog.isUserInteractionEnabled = false
         for v in [web, sheet, poster, wait, lid, fog, down] as [UIView] { stage.addSubview(v) }
         for (b, n, l, s) in [(down, "chevron.down", "小さくする", 19.0), (play, "pause.fill", "一時停止", 20), (shut, "xmark", "閉じる", 17)] {
-            b.setImage(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: s, weight: .semibold)), for: .normal); b.tintColor = .white; b.accessibilityLabel = l
+            b.setImage(Symbols.get(n, s, .semibold), for: .normal); b.tintColor = .white; b.accessibilityLabel = l
             b.layer.shadowOpacity = 0.6; b.layer.shadowRadius = 3; b.layer.shadowOffset = .zero
         }
         down.addAction(UIAction { [weak self] _ in self?.shrink() }, for: .touchUpInside)
@@ -72,7 +72,8 @@ import WebKit
     }
     /// 動画を開く。再生が始まるまでは、押した絵をそのまま出しておく
     func open(_ id: String, thumb: UIView?) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)   // アプリを閉じても、画面を消しても、音を止めない(App/sites.js の「流し続ける」と組み)
+        // アプリを閉じても、画面を消しても、音を止めない(App/sites.js の「流し続ける」と組み)。返事を待つ仕事なので、開く動きを止めないように、別の係でする
+        Task.detached(priority: .userInitiated) { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
         want = id; met = false; no += 1; let n = no; poster.subviews.forEach { $0.removeFromSuperview() }
         for v in [poster, sheet] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; downOn = true
         if let thumb { thumb.frame = poster.bounds; thumb.autoresizingMask = [.flexibleWidth, .flexibleHeight]; poster.addSubview(thumb) }
@@ -92,7 +93,7 @@ import WebKit
         if Pad.on, let b = d["box"] as? [Double], b.count == 4, b[2] > 200, b[3] > 100 { let r = CGRect(x: b[0], y: b[1], width: b[2], height: b[3]); if spot?.at != r || spot?.room != room.size { spot = (r, room.size); fit() } }
         if !want.isEmpty, d["v"] as? String == want { if d["up"] as? Bool == true { met = true }; if d["on"] as? Bool == true { reveal() } }
         let run = d["run"] as? Bool == true; running = run; play.accessibilityLabel = run ? "一時停止" : "再生"
-        play.setImage(UIImage(systemName: run ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
+        let mark = Symbols.get(run ? "pause.fill" : "play.fill", 20, .semibold); if play.image(for: .normal) !== mark { play.setImage(mark, for: .normal) }
         let c = !want.isEmpty || d["ctl"] as? Bool == true || !run; if c != downOn { downOn = c; if mode == .full, p == 0 { UIView.animate(withDuration: 0.2) { self.down.alpha = c ? 1 : 0 } } }
     }
     /// ページに直接たしかめて、流れていると分かったとき

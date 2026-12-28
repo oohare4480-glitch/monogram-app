@@ -407,6 +407,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             let t = clock(); lift(); let cost = Int((clock() - t) * 1000), from = pos; for k in 1...16 { place(from + (CGFloat(to) - from) * 0.5 * CGFloat(k) / 16); await nap(12) }; await nap(hold)
             say("--- 払い始め\(cost)ms \(spent.map { Int($0 * 1000) })"); settle(to, 2)
         }
+        Live.debugMiss = true   // どの絵も、1回目は時間切れになったことにする。あとで読み直して消せるかまで見る
         home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }; guard let ig = home.debugHome?.web else { say("END"); return }; await nap(800)
         var gone = 0; let see = { if self.home.debugHome?.crown != true { gone += 1 } }
         await beat("インスタを送る") { await roll(ig, 24, 80, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see) }; check("送ってもロゴの段が消えない", gone == 0, "消えた\(gone)回 位置\(Int(ig.scrollView.contentOffset.y))"); await nap(500)
@@ -473,7 +474,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             while UIApplication.shared.applicationState != .active { await nap(200) }; let off = clock() - left; guard film else { return }; let b = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1
             check(n + " アプリを閉じているあいだも流れ続ける", b - a > off * 0.85, String(format: "閉じていた%.1f秒 進んだ%.1f秒", off, b - a) + " 再生中=\(y.sounding)")
         }
-        check("フィルターの裏方は、見ているあいだ作り直されない", home.debugBorn == 1, "\(home.debugBorn)回"); await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); check("音を流していても、YouTubeの一覧のページは休んでいる", y.debugWeb.napping); await away("BG2"); check("アプリを閉じているあいだに、使っていない用意を手放す", home.debugAlone, "ページ\(home.count)"); await nap(1000)
+        check("フィルターの裏方は、見ているあいだ作り直されない", home.debugBorn == 1, "\(home.debugBorn)回"); await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); await until("音を流していても、YouTubeの一覧のページは休む", 12) { y.debugWeb.napping }; check("音を流していても、YouTubeの一覧のページは休んでいる", y.debugWeb.napping); await away("BG2"); check("アプリを閉じているあいだに、使っていない用意を手放す", home.debugAlone, "ページ\(home.count)"); await nap(1000)
         // アプリを離れるときの写し。前の作り方(次に描くのを待つ)では、離れているあいだ返事が来ないことを、並べて確かめる
         ig.scrollView.contentOffset.y = 0; await nap(600); home.debugOld = 0; await away("BG3", film: false); say("--- 前の作り方の写しの返事 \(home.debugOld)秒(-1は、離れているあいだに来なかった)")
         check("フィルターのボタンがXに出る", (sites[2] ?? x).debugSift); say("--- 写し \(LastScreen.debugList)")
@@ -538,11 +539,11 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         Pad.wear(web); lane.put(in: view, column: kind == .x)
         web.navigationDelegate = self; web.uiDelegate = self; web.allowsLinkPreview = false; web.isOpaque = false; web.backgroundColor = .clear
         pull.frozen = kind != .x; pull.may = { [weak self] in self.map { $0.web.alpha == 1 && $0.stale == nil && !$0.turning } ?? false }; pull.onPull = { [weak self] in self?.again(pulled: true) }
-        for (b, n, l) in [(sift, "line.3.horizontal.decrease", "フィルターの設定"), (find, "magnifyingglass", "検索")] { b.setImage(UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)), for: .normal); b.tintColor = .label; b.accessibilityLabel = l; b.isHidden = true }
+        for (b, n, l) in [(sift, "line.3.horizontal.decrease", "フィルターの設定"), (find, "magnifyingglass", "検索")] { b.setImage(Symbols.get(n, 18, .regular), for: .normal); b.tintColor = .label; b.accessibilityLabel = l; b.isHidden = true }
         sift.addAction(UIAction { [weak self] _ in guard let self else { return }; self.home.settings(self.page) }, for: .touchUpInside)
         find.addAction(UIAction { [weak self] _ in self?.web.evaluateJavaScript("delete document.documentElement.dataset.nfBar;document.querySelector('.topbar-button-search-button')?.click();0"); self?.web.becomeFirstResponder() }, for: .touchUpInside)
         // Xの自分の絵。押すと、Xのメニュー(プロフィール・ブックマークなど)が開く
-        face.setImage(UIImage(systemName: "person.crop.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)), for: .normal); face.tintColor = .label; face.accessibilityLabel = "プロフィールのメニュー"; face.isHidden = true
+        face.setImage(Symbols.get("person.crop.circle", 22, .regular), for: .normal); face.tintColor = .label; face.accessibilityLabel = "プロフィールのメニュー"; face.isHidden = true
         face.addAction(UIAction { [weak self] _ in self?.web.evaluateJavaScript("dispatchEvent(new Event('nf-me'));0") }, for: .touchUpInside)
         // 長押しでアカウントを切り替える(Xは左上の絵、YouTubeはマイページ)
         let people = Accounts.menu(side) { [weak self] in self?.onAccount?($0) }; if kind == .x { face.menu = people; if let i = Accounts.face(side, whose) { face.setImage(i, for: .normal) } } else { dock.hold = people }
@@ -551,7 +552,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         for v in [web, reels, bar, medal, strip, sift, find, face, aback, dock] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         let g = view.safeAreaLayoutGuide; top = web.topAnchor.constraint(equalTo: g.topAnchor, constant: Strip.height); medal.backgroundColor = Browser.paper
         low = web.bottomAnchor.constraint(equalTo: kind == .youtube ? dock.topAnchor : view.bottomAnchor); dock.isHidden = kind == .x; dock.backgroundColor = Browser.paper; dock.onTap = { [weak self] in self?.tapped($0) }
-        aback.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal); aback.tintColor = .label; aback.accessibilityLabel = "戻る"; aback.isHidden = true; aback.addAction(UIAction { [weak self] _ in guard let self else { return }; if self.reels.isOpen { self.hideReels() } else { self.back() } }, for: .touchUpInside)
+        aback.setImage(Symbols.get("chevron.left", 19, .medium), for: .normal); aback.tintColor = .label; aback.accessibilityLabel = "戻る"; aback.isHidden = true; aback.addAction(UIAction { [weak self] _ in guard let self else { return }; if self.reels.isOpen { self.hideReels() } else { self.back() } }, for: .touchUpInside)
         let e = Pad.edge(self, #selector(turned)); e.delegate = self; e.name = "turn"; web.addGestureRecognizer(e); web.scrollView.panGestureRecognizer.require(toFail: e)
         if kind == .x { lid.on = { [weak self] in self.map { $0.web.scrollView.isDecelerating && !$0.pull.rising && !$0.pull.busy } ?? false }; lid.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(footed))); view.insertSubview(lid, aboveSubview: web) }
         NSLayoutConstraint.activate([dock.leadingAnchor.constraint(equalTo: view.leadingAnchor), dock.trailingAnchor.constraint(equalTo: view.trailingAnchor), dock.bottomAnchor.constraint(equalTo: view.bottomAnchor), dock.topAnchor.constraint(equalTo: g.bottomAnchor, constant: -Dock.height),

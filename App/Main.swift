@@ -367,7 +367,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     private func makeHead() {
         let l = UILabel(); l.text = "リール"; l.font = .systemFont(ofSize: 20, weight: .bold); l.textColor = .white
-        let b = UIButton(type: .system); b.setImage(UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)), for: .normal); b.tintColor = .white; b.accessibilityLabel = "作成"
+        let b = UIButton(type: .system); b.setImage(Symbols.get("plus", 20, .medium), for: .normal); b.tintColor = .white; b.accessibilityLabel = "作成"
         b.addAction(UIAction { [weak self, weak b] _ in guard let self, let b else { return }; self.ask(at: b.convert(CGPoint(x: b.bounds.midX, y: b.bounds.maxY - 8), to: self.view)) }, for: .touchUpInside)
         for v in [reelHead, l, b] { v.translatesAutoresizingMaskIntoConstraints = false }
         for v in [l, b] as [UIView] { v.layer.shadowOpacity = 0.35; v.layer.shadowRadius = 3; v.layer.shadowOffset = .zero; reelHead.addSubview(v) }
@@ -585,10 +585,12 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// もう伝えてあれば何もしない。まだなら、画面が止まるのを待ってから伝える。soon は、押した印が動き始めるのだけを待つとき(滑る動きは iPhone の別の所が描くので、もう引っかからない)
     private func tell(soon: Bool = false) {
         telling += 1; let n = telling; Task { [weak self] in
-            if soon { try? await Task.sleep(for: .milliseconds(60)) } else if !(await Room.quiet(60)) { return }
+            if soon { try? await Task.sleep(for: .milliseconds(60)); for _ in 0..<20 where UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(100)) } } else if !(await Room.quiet(60)) { return }
             guard let self, n == self.telling, let w = self.current?.web, w.window != nil, !w.isHidden, !self.view.isHidden, self.presentedViewController == nil, UIApplication.shared.applicationState == .active, !w.scrollView.subviews.contains(where: \.isFirstResponder) else { return }; w.becomeFirstResponder()
         }
     }
+    // 最初に開くときは、ページが届くのを待つあいだに伝える(キーボードの用意は、起動して1回目がいちばん長い。届いてからだと、見え始めた画面が止まる)
+    func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { if let t = current, t.web === w, !t.ready, !t.turning { tell(soon: true) } }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { all.first { $0.web === w }?.turning = false }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { 
         if w === current?.web { tell() } else { w.still(true) }

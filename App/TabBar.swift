@@ -58,8 +58,8 @@ final class TabBar: UIView {
     }
 }
 
-/// 下のメニューの印と字の形を、起動したときに、別の係で一度作っておく。初めて作るときだけ時間がかかり、画面を描く係がすると、
-/// YouTubeの画面を用意するところで0.4秒、インスタのメニューを押したところで0.1秒止まっていた(試験 #173)
+/// ボタンの印と、下のメニューの字の形を、起動したときに、別の係で一度作っておく。初めて作るときだけ時間がかかり、画面を描く係がすると、
+/// YouTubeの画面を用意するところで0.4秒、動画の画面を用意するところで0.3秒、インスタのメニューを押したところで0.1秒止まっていた(試験 #173・#178)
 @MainActor enum Symbols {
     private static var made: [String: UIImage] = [:]
     private nonisolated static func key(_ n: String, _ s: CGFloat, _ w: UIImage.SymbolWeight) -> String { "\(n) \(s) \(w.rawValue)" }
@@ -72,6 +72,7 @@ final class TabBar: UIView {
             var m: [String: UIImage] = [:]; func add(_ n: String, _ s: CGFloat, _ w: UIImage.SymbolWeight) { if let i = draw(n, s, w) { m[key(n, s, w)] = i } }
             for n in ["house", "play.square", "paperplane", "person.crop.circle"] { add(n, 21, .medium); add(n + ".fill", 21, .medium) }; add("magnifyingglass", 21, .medium); add("magnifyingglass", 21, .bold)
             for n in ["house", "play.rectangle.on.rectangle", "play.square.stack", "person.crop.circle"] { add(n, 18, .regular); add(n + ".fill", 18, .regular) }
+            for (n, s, w) in [("chevron.down", 19, .semibold), ("pause.fill", 20, .semibold), ("play.fill", 20, .semibold), ("xmark", 17, .semibold), ("line.3.horizontal.decrease", 18, .regular), ("magnifyingglass", 18, .regular), ("person.crop.circle", 22, .regular), ("chevron.left", 19, .medium)] as [(String, CGFloat, UIImage.SymbolWeight)] { add(n, s, w) }
             // 絵と字を捨て紙に1回描いて、形を読み込ませる。下のメニューの字の決まり(AttributeContainer)も、初めて使うときに時間がかかる
             let paper = UIGraphicsImageRendererFormat(); paper.scale = 3; let marks = Array(m.values)
             _ = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 40), format: paper).image { _ in
