@@ -272,13 +272,13 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await swipe(0); await until("めくり終わる", 5) { clean() }; await until("YouTubeのホームが出る", 30) { sites[0]?.debugWeb.alpha == 1 }; guard let y = sites[0] else { say("END"); return }; await paint("YouTube", y.debugWeb); await nap(1000)
         let want = Live.works ? "101011" : "101111"; var left = ""; since = clock(); say("--- テキスト認識表示(縦書き用)が使える=\(Live.works)")
         while left != want, clock() - since < 180 { await nap(500); left = await js(y.debugWeb, "[...document.querySelectorAll('ytm-rich-item-renderer')].slice(0,6).map(e=>e.getBoundingClientRect().height>4?1:0).join('')") }
-        check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == want, "\(left) \(Int(clock() - since))秒"); say("--- テキスト認識表示の1枚ごとの秒数(xは時間切れ) " + Live.debugTimes.joined(separator: " "))
+        check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == want, "\(left) \(Int(clock() - since))秒"); say("--- テキスト認識表示の1枚ごとの秒数(xは時間切れ) " + Live.debugTimes.joined(separator: " ") + " 用意中=\(Live.late)")
          await seen("YouTube", y.debugWeb, "ytm-rich-item-renderer")
         await roll(y.debugWeb, 60, 50, {}); await nap(300); await beat("YouTubeの読み直し") { await flow("YouTube", y.debugWeb, { y.debugTop() }, { y.debugTrace }); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
         y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 60) { y.sounding }; await nap(2500)
         func away(_ n: String, film: Bool = true) async {
             let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
-            while UIApplication.shared.applicationState != .background { if clock() - t > 40 { say("NG 閉じられない"); return }; await nap(100) }; let left = clock()
+            while UIApplication.shared.applicationState != .background { if clock() - t > 100 { say("NG 閉じられない"); return }; await nap(100) }; let left = clock()
             while UIApplication.shared.applicationState != .active { await nap(200) }; let off = clock() - left; guard film else { return }; let b = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1
             check(n + " アプリを閉じているあいだも流れ続ける", b - a > off * 0.85, String(format: "閉じていた%.1f秒 進んだ%.1f秒", off, b - a) + " 再生中=\(y.sounding)")
         }

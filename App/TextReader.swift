@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import CoreText
 import ImageIO
 import Vision
 import VisionKit
@@ -7,7 +8,8 @@ import VisionKit
 /// 画像の文字を iPhone の中だけで読む。同時に3枚まで(多いとスクロールが引っかかるため)。画像も文字も保存しない。
 actor TextReader {
     static let shared = TextReader()
-    private var running = 0, waiting: [CheckedContinuation<Void, Never>] = []
+    // 順番の枠は、YouTubeのサムネ(true)と、ほか(false)で分ける。同じ枠だと、YouTubeの読み残しが縦書きの読み取りを待つあいだ、Xの絵まで待たされた
+    private var running: [Bool: Int] = [:], waiting: [Bool: [CheckedContinuation<Void, Never>]] = [:]
     private let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 10; c.httpCookieStorage = nil
         return URLSession(configuration: c)
@@ -33,25 +35,35 @@ actor TextReader {
         if let t = done[k] { return try await t.value }
         let t = Task { try await load(url) }; done[k] = t; order.append(k)
         if order.count > 400 { done[order.removeFirst()] = nil }
-        do { return try await t.value } catch { done[k] = nil; order.removeAll { $0 == k }; throw error }
+        do {
+            let r = try await t.value
+            if half(url) { done[k] = nil; order.removeAll { $0 == k } }   // 縦書きをまだ見ていない絵は、覚えずに、次に頼まれたとき読み直す
+            return r
+        } catch { done[k] = nil; order.removeAll { $0 == k }; throw error }
     }
+    /// 縦書きの用意が間に合わず、ふつうの読み方だけで返した絵と、その回数。3回目からは読み直さない
+    private var short: [String: Int] = [:]
+    func half(_ url: URL) -> Bool { (1...2).contains(short[Self.key(url)] ?? 0) }
+    /// 記録に残すひとこと(用意にかかった秒数)
+    static var log: ((String) -> Void)?
 
     /// 文字認識は、専用の1本の列で順に行う。ふつうの Task の中でいくつも同時に動かすと、文字認識どうしが待ち合って止まり、
     /// 同じ場所で動く「このページを開いてよいか」の返事まで止まって、XもYouTubeも開かなくなることがあった
-    private static let lane = DispatchQueue(label: "read", qos: .utility)
-    fileprivate static func inLane<T>(_ f: @escaping () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { k in lane.async { k.resume(with: Result { try autoreleasepool { try f() } }) } }
+    private static let lane = DispatchQueue(label: "read", qos: .utility), tube = DispatchQueue(label: "read-tube", qos: .utility)   // YouTubeのサムネだけは別の列
+    fileprivate static func inLane<T>(on q: DispatchQueue? = nil, _ f: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { k in (q ?? tube).async { k.resume(with: Result { try autoreleasepool { try f() } }) } }
     }
-    /// 最初の1回は文字認識の準備に数秒かかるので、起動したらすぐ白い絵で済ませておく
+    /// 最初の1回は文字認識の準備に時間がかかるので、起動したらすぐ、字を書いた絵で済ませておく(白い絵では、字を読む部分が用意されない)
     nonisolated func warmUp() {
+        Task { @MainActor in Live.begin() }
         Self.lane.async {
-            let c = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            guard let img = c?.makeImage() else { return }
-            let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
-            try? VNImageRequestHandler(cgImage: img).perform([q])
-            // テキスト認識表示も、最初の1回は用意に時間がかかる。画面が出たあとに、同じ白い絵で済ませておく
-            let d = NSMutableData(); guard let o = CGImageDestinationCreateWithData(d, "public.png" as CFString, 1, nil) else { return }; CGImageDestinationAddImage(o, img, nil); CGImageDestinationFinalize(o); let png = d as Data
-            Task { @MainActor in try? await Task.sleep(for: .seconds(3)); _ = await Live.read(png) }
+            let t = Date(); guard let c = CGContext(data: nil, width: 640, height: 160, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return }
+            c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 640, height: 160)); c.textPosition = CGPoint(x: 30, y: 55)
+            let f = CTFontCreateWithName("HiraginoSans-W6" as CFString, 60, nil)
+            if let a = CFAttributedStringCreate(nil, "今日の天気 abc" as CFString, [kCTFontAttributeName: f] as CFDictionary) { CTLineDraw(CTLineCreateWithAttributedString(a), c) }
+            guard let img = c.makeImage() else { return }
+            _ = try? Self.recognize(img); let s = Date().timeIntervalSince(t)
+            Task { @MainActor in Self.log?(String(format: "文字認識の用意%.1f秒", s)); await Live.warm(img) }
         }
     }
 
@@ -65,17 +77,18 @@ actor TextReader {
     private func awake() async { while away { await withCheckedContinuation { parked.append(("", $0)) } } }
     private static func site(_ u: URL) -> String? { u.host.map { $0.hasSuffix("ytimg.com") ? "youtube" : $0.hasSuffix("twimg.com") ? "x" : "instagram" } }
 
-    private func leave() { if waiting.isEmpty { running -= 1 } else { waiting.removeFirst().resume() } }
+    private func leave(_ t: Bool) { if waiting[t, default: []].isEmpty { running[t, default: 1] -= 1 } else { waiting[t]!.removeFirst().resume() } }
     private func load(_ url: URL) async throws -> [[String: Any]] {
         // 順番が来たときにもう見ていないサイトなら、順番をゆずって待つ(YouTubeの読み残しが、開いたばかりのXの絵より先に読まれないように)
+        let tube = url.host?.hasSuffix("ytimg.com") == true
         while true {
             await awake()
             if let s = Self.site(url), rest.contains(s) { await withCheckedContinuation { parked.append((s, $0)) }; continue }
-            if running >= 3 { await withCheckedContinuation { waiting.append($0) } } else { running += 1 }
-            if away { leave(); continue }; if let s = Self.site(url), rest.contains(s) { leave(); continue }
+            if running[tube, default: 0] >= 3 { await withCheckedContinuation { waiting[tube, default: []].append($0) } } else { running[tube, default: 0] += 1 }
+            if away { leave(tube); continue }; if let s = Self.site(url), rest.contains(s) { leave(tube); continue }
             break
         }
-        defer { leave() }
+        defer { leave(tube) }
         let data: Data
         if url.scheme == "data", let i = url.absoluteString.firstIndex(of: ","), let d = Data(base64Encoded: String(url.absoluteString[url.absoluteString.index(after: i)...])) { data = d }
         else if url.scheme == "https", let h = url.host, Self.hosts.contains(where: h.hasSuffix) {
@@ -86,8 +99,8 @@ actor TextReader {
         // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。両方読んで、合わせる
         // 大きい絵は、写真の中の文字を選べる機能(テキスト認識表示)と同じ読み方で読む。ふつうの文字認識は、縦書きの「明日殺す」などを1文字も読めないため。
         // 使えない機種や、返事が無いときは、ふつうの文字認識で読む
-        await awake(); guard url.host?.hasSuffix("ytimg.com") == true else { return try await Self.inLane { try Self.recognize(data, 1280) } }
-        let big = await Live.read(data); await awake()
+        await awake(); guard tube else { return try await Self.inLane(on: Self.lane) { try Self.recognize(data, 1280) } }
+        let big = await Live.read(data), k = Self.key(url); if big == nil, await Live.late { short[k, default: 0] += 1 } else { short[k] = nil }; await awake()
         // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る(「ぶっ殺す」など)。頼まれた小さい絵そのものを取って読む
         var small = data
         if let (d, r) = try? await session.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { small = d }
@@ -101,7 +114,9 @@ actor TextReader {
         return img
     }
     private static func recognize(_ data: Data, _ most: Int) throws -> [[String: Any]] {
-        let img = try open(data, most)
+        try recognize(try open(data, most))
+    }
+    private static func recognize(_ img: CGImage) throws -> [[String: Any]] {
         let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
         try VNImageRequestHandler(cgImage: img).perform([q])
         return (q.results ?? []).compactMap { l in l.topCandidates(1).first.map { ["text": $0.string, "confidence": Double($0.confidence)] } }
@@ -112,27 +127,36 @@ actor TextReader {
 @MainActor enum Live {
     private static let analyzer = ImageAnalyzer()
     static var works: Bool { ImageAnalyzer.isSupported }
-    /// 読めた行。使えないとき、返事が無いときは nil。
-    /// 1枚ずつ順に読む。まとめて頼むと、中で順番待ちになった分まで「返事が無い」と数えてしまい、縦書きを読みのがした。間に合わなければ、もう1度だけ長く待つ
+    // 最初の用意に、数秒から数分かかることがある(模擬機では約3分)。用意のあいだは、起動から15秒までなら待ち、そのあとは待たずにふつうの読み方だけで返す
+    private static var patience = Date.distantPast, warming = false
+    /// まだ用意ができていない
+    static var late: Bool { warming }
+    static func begin() { guard works else { return }; warming = true; patience = Date().addingTimeInterval(15) }
+    /// 用意は途中でやめない(時間切れで取り消すと、いつまでも用意が終わらないため)
+    static func warm(_ img: CGImage) async {
+        guard warming else { return }; let t = Date(), r = await once(img, nil); warming = false
+        TextReader.log?(String(format: "縦書きの用意%.1f秒%@", Date().timeIntervalSince(t), r == nil ? " 失敗" : ""))
+    }
+    /// 読めた行。使えないとき、用意ができていないとき、返事が無いときは nil。
+    /// 1枚ずつ順に読む。まとめて頼むと、中で順番待ちになった分まで「返事が無い」と数えてしまい、縦書きを読みのがした
     static func read(_ data: Data) async -> [[String: Any]]? {
-        guard works, Date() >= quiet, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return nil }
+        guard works, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return nil }
+        while warming { if Date() > patience { return nil }; try? await Task.sleep(for: .milliseconds(100)) }
         if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
         defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }
-        for most in [10.0, 20.0] {
-            let t = Date(), r = await once(img, most)
-            #if DEBUG
-            debugTimes.append(String(format: "%.1f", Date().timeIntervalSince(t)) + (r == nil ? "x" : ""))
-            #endif
-            if let r { misses = 0; return r }
-        }
-        misses += 1; if misses >= 3 { misses = 0; quiet = Date().addingTimeInterval(120) }   // 3枚続けてだめなら、2分は頼まない(1枚ごとに30秒待たされるため)
-        return nil
+        guard Date() >= quiet else { return nil }
+        let t = Date(), r = await once(img, 12)
+        #if DEBUG
+        debugTimes.append(String(format: "%.1f", Date().timeIntervalSince(t)) + (r == nil ? "x" : ""))
+        #endif
+        if r != nil { misses = 0 } else { misses += 1; if misses >= 3 { misses = 0; quiet = Date().addingTimeInterval(120) } }   // 3枚続けてだめなら、2分は頼まない(1枚ごとに12秒待たされるため)
+        return r
     }
     #if DEBUG
     static var debugTimes: [String] = []   // 1枚ごとの秒数。xは、時間切れか失敗
     #endif
     private static var busy = false, line: [CheckedContinuation<Void, Never>] = [], misses = 0, quiet = Date.distantPast
-    private static func once(_ img: CGImage, _ most: Double) async -> [[String: Any]]? {
+    private static func once(_ img: CGImage, _ most: Double?) async -> [[String: Any]]? {
         var c = ImageAnalyzer.Configuration([.text]); c.locales = ["ja-JP", "en-US"]
         return await withCheckedContinuation { k in
             var open = true
@@ -141,7 +165,7 @@ actor TextReader {
                 let r = try? await analyzer.analyze(img, orientation: .up, configuration: c)
                 end(r.map { $0.transcript.split(separator: "\n").map { ["text": String($0), "confidence": 0.5] } })
             }
-            Task { @MainActor in try? await Task.sleep(for: .seconds(most)); if open { t.cancel(); end(nil) } }
+            if let most { Task { @MainActor in try? await Task.sleep(for: .seconds(most)); if open { t.cancel(); end(nil) } } }
         }
     }
 }

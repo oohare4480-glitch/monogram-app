@@ -79,7 +79,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         bar.translatesAutoresizingMaskIntoConstraints = false; bar.isHidden = true; view.addSubview(bar)
         NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
             bar.heightAnchor.constraint(equalToConstant: 57), bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -23)])
-        TextReader.shared.warmUp(); Task { await start() }
+        TextReader.log = { s in Task { @MainActor in Trail.shared.note(s) } }; TextReader.shared.warmUp(); Task { await start() }
     }
 
     private func start() async {
@@ -591,7 +591,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     func webExtensionController(_ c: WKWebExtensionController, sendMessage m: Any, toApplicationWithIdentifier id: String?, for x: WKWebExtensionContext) async throws -> Any? {
         guard let m = m as? [String: Any], m["type"] as? String == "ocr", let s = m["url"] as? String, let u = URL(string: s) else { return ["error": "頼みの形が違います"] }
-        do { return ["lines": try await TextReader.shared.read(u)] } catch { return ["error": error.localizedDescription] }
+        do { let l = try await TextReader.shared.read(u); return ["lines": l, "half": await TextReader.shared.half(u)] } catch { return ["error": error.localizedDescription] }
     }
 }
 

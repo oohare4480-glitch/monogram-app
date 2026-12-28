@@ -8,6 +8,7 @@ function ocrImages(urls) {
     if (!ocrCache.has(url)) {
       ocrCache.set(url, (globalThis.browser || chrome).runtime.sendNativeMessage("app", { type: "ocr", url }).then((res) => {
         if (!res || res.error) throw new Error(res?.error || "返事がありません");
+        if (res.half) ocrCache.delete(url); // 縦書きをまだ見ていない。次に頼まれたとき、もう一度読む
         const found = res.lines.map((l) => [cleanLine(l.text), l.confidence]).filter(([t, c]) => (c >= 0.3 && looksLikeText(t)) || strongNegative(t));
         return [...new Set(found.map(([t]) => t))].join("");
       }).catch((e) => { ocrLastError = String(e?.message || e).slice(0, 120); ocrCache.delete(url); return ""; }));
