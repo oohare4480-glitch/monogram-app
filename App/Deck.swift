@@ -144,15 +144,20 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
     @objc private func panned(_ g: UIPanGestureRecognizer) {
         let w = max(1, view.bounds.width), x = g.translation(in: view).x
-        switch g.state {
-        case .began: lift(); start = pos; g.setTranslation(.zero, in: view); tick.prepare()
-        case .changed:
+        func follow() {
             var p = start - x / w * 1.12; let far = start.rounded(); p = min(far + 1, max(far - 1, p)); if p < 0 { p *= 0.25 } else if p > 2 { p = 2 + (p - 2) * 0.25 }
             if Int(p.rounded()) != Int(pos.rounded()) { tick.selectionChanged(); tick.prepare() }
             place(p)
+        }
+        switch g.state {
+        // 忙しいときは、指の動きがまとめて届く。始まりの時点でもう大きく動いていたら、その分も数える(前は捨てていたので、速く払うと元の画面へ戻されることがあった。試験 #61)
+        case .began: lift(); start = pos; g.setTranslation(CGPoint(x: abs(x) > 24 ? x : 0, y: 0), in: view); tick.prepare()
+        case .changed: follow()
         case .ended, .cancelled, .failed:
-            guard moving else { return }; let v = -g.velocity(in: view).x / w, from = Int(start.rounded()), aim = g.state == .ended ? pos + min(1.5, max(-1.5, v)) * 0.24 : CGFloat(at)
-            settle(min(2, max(0, min(from + 1, max(from - 1, Int(aim.rounded()))))), v)
+            guard moving else { return }; let v = -g.velocity(in: view).x / w, from = Int(start.rounded()); if g.state == .ended { follow() }   // 離す直前の動きも数える
+            // 勢いよく払ったら、短くても、払った向きの隣へ行く。ゆっくりなら、近いほうへ
+            var aim = g.state == .ended ? Int(pos.rounded()) : at; if g.state == .ended, abs(v) > 0.6 { aim = v > 0 ? Int(floor(pos + 0.001)) + 1 : Int(ceil(pos - 0.001)) - 1 }
+            settle(min(2, max(0, min(from + 1, max(from - 1, aim)))), v)
         default: break
         }
     }
@@ -402,6 +407,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         low = web.bottomAnchor.constraint(equalTo: kind == .youtube ? dock.topAnchor : view.bottomAnchor); dock.isHidden = kind == .x; dock.backgroundColor = Browser.paper; dock.onTap = { [weak self] in self?.tapped($0) }
         aback.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal); aback.tintColor = .label; aback.accessibilityLabel = "戻る"; aback.isHidden = true; aback.addAction(UIAction { [weak self] _ in guard let self else { return }; if self.reels.isOpen { self.hideReels() } else { self.back() } }, for: .touchUpInside)
         let e = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(turned)); e.edges = .left; e.delegate = self; web.addGestureRecognizer(e); web.scrollView.panGestureRecognizer.require(toFail: e)
+        if kind == .x { let t = UITapGestureRecognizer(target: self, action: #selector(footed)); t.name = "foot"; t.delegate = self; web.addGestureRecognizer(t) }
         NSLayoutConstraint.activate([dock.leadingAnchor.constraint(equalTo: view.leadingAnchor), dock.trailingAnchor.constraint(equalTo: view.trailingAnchor), dock.bottomAnchor.constraint(equalTo: view.bottomAnchor), dock.topAnchor.constraint(equalTo: g.bottomAnchor, constant: -Dock.height),
             aback.centerXAnchor.constraint(equalTo: view.leadingAnchor, constant: 28), aback.centerYAnchor.constraint(equalTo: sift.centerYAnchor), aback.widthAnchor.constraint(equalToConstant: 44), aback.heightAnchor.constraint(equalToConstant: 44)])
         NSLayoutConstraint.activate([top, low, web.leadingAnchor.constraint(equalTo: view.leadingAnchor), web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -482,7 +488,16 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if b { if !page.past.isEmpty { page.past.removeLast() } } else if let s = slide.shot, let f = d["from"] as? String { page.past.append((f, s)); if page.past.count > 5 { page.past.removeFirst() } }
     }
     private func back() { web.evaluateJavaScript("dispatchEvent(new Event('nf-turn'));0") }
+    /// Xの下のメニューはページの中にあるので、一覧がまだ滑っているときに押すと、iPhoneは「止めるために触った」と受け取り、押したことにならない。本物のアプリは1回で効くので、そのときだけ、こちらから押す
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool {
+        guard g.name == "foot" else { return true }; let y = t.location(in: web).y; return foot > 20 && foot < 160 && web.scrollView.isDecelerating && y > web.bounds.height - foot && !pull.rising && !pull.busy
+    }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { g.name == "foot" || o.name == "foot" }
+    @objc private func footed(_ g: UITapGestureRecognizer) {
+        let p = g.location(in: web); web.evaluateJavaScript("dispatchEvent(new CustomEvent('nf-tap',{detail:[\(Int(p.x)),\(Int(p.y - web.scrollView.adjustedContentInset.top))]}));0")
+    }
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g.name == "foot" { return true }
         guard g is UIScreenEdgePanGestureRecognizer, stale == nil, let b = web.backForwardList.backItem?.url.path else { return false }
         while let l = page.past.last, l.path != b { page.past.removeLast() }
         return !page.past.isEmpty

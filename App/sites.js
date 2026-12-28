@@ -189,9 +189,11 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   if (h) { new MutationObserver(soon).observe(D, YT ? { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] } : { childList: true, subtree: true }); for (const n of YT ? ["scroll", "popstate", "resize", "load", "transitionend"] : ["popstate", "resize", "load"]) addEventListener(n, after, { passive: true, capture: true }); }
   if (!YT) {
     addEventListener("nf-me", () => me?.click());
+    // 一覧が滑っているあいだに下のメニューを押したとき(iPhoneは押したことにしないので、アプリから場所が届く)
+    let foot = false; addEventListener("nf-tap", (e) => { const [x, y] = e.detail || []; const a = D.elementFromPoint(x, y)?.closest('a[data-testid^="AppTabBar_"], [data-testid="BottomBar"] a, [data-testid="BottomBar"] [role="tab"], nav a'); if (a) { foot = true; try { a.click(); } finally { foot = false; } } });
     // ホームをもう一度押したとき: Xは一瞬で一番上へ飛ぶ。それを止めて、アプリの側で流れるように戻してから読み直す
     addEventListener("click", (e) => {
-      const a = e.isTrusted && h && ready && location.pathname === "/home" && e.target.closest?.('a[href="/home"], [data-testid="AppTabBar_Home_Link"]'); if (!a || a !== house()) return;
+      const a = (e.isTrusted || foot) && h && ready && location.pathname === "/home" && e.target.closest?.('a[href="/home"], [data-testid="AppTabBar_Home_Link"]'); if (!a || a !== house()) return;
       e.preventDefault(); e.stopImmediatePropagation(); say({ home: true, top: Math.round((a.closest('[data-testid="BottomBar"], nav') || a).getBoundingClientRect().top) });
     }, true);
     // 読み直し: ページごと読み直さず、ホームの印をもう一度押したのと同じにする(新しい投稿だけが届く)。届いたかどうかは、通信の記録か、一番上の投稿が替わったかで見る

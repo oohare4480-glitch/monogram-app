@@ -1,5 +1,5 @@
 """指で引いたときの一覧の動き(アプリの pull.txt)を、数字で確かめる。
-  python3 judge.py pull.txt [frames.txt]  … ○×を出す。frames.txt(録画の絵から測った位置)があれば、アプリの申告した位置と合っているかも見る
+  python3 judge.py pull.txt [frames.txt] [trail.txt]  … ○×を出す。frames.txt(録画の絵から測った位置)があれば、アプリの申告した位置と合っているかも見る。trail.txt(アプリの足あと)があれば、払ったとおりに画面が替わったかも見る
   python3 judge.py pull.txt --frames  … コマ送りで見たい所(離したところ・戻るところ)を、frames.swift に渡す形で出す
 1行 = 時刻 サイト 一覧の下がり 見えている一覧の下がり 印(指=触っている 流=流れて戻る 待=読み直し中 写=写しを出している) 指が動いた分 一覧の上の端
 数字は、アプリが「こう描いてと頼んだ値」。iPhoneが頼んだとおりに描いたかは、録画から測った位置とくらべる(#63では、数字は合格なのに、一覧が元の位置へ戻されていた)"""
@@ -58,4 +58,5 @@ for r in runs:
     leave = next((k for k in range(len(after) - 1, hit, -1) if after[k][1] > 54.5), hit); stay = [x[1] for x in after[hit:leave + 1]]; ok(f'{n} {kind}: 待つあいだ動かない', all(abs(v - 56) < 3 for v in stay), '%.1f〜%.1f %.1f秒' % (min(stay), max(stay), after[leave][0] - after[hit][0]))
     end = [x[1] for x in after[leave:]]; up = max((q - p for p, q in zip(end, end[1:])), default=0); ok(f'{n} {kind}: 済んだら1つの動きで戻る', end[-1] < 2 and up < 2, '戻りきるまで%dms 逆もどり%.1f 1コマの最大%.0f' % ((after[-1][0] - after[leave][0]) * 1000, up, max((p - q for p, q in zip(end, end[1:])), default=0)))
     gaps = [q[0] - p[0] for p, q in zip(a, a[1:])]; ok(f'{n} {kind}: コマが落ちない', sum(g > .05 for g in gaps) <= 2, '50ms超え%d回 最大%dms' % (sum(g > .05 for g in gaps), max(gaps) * 1000))
+if len(sys.argv) > 3: way = re.findall(r'画面(\d)を開く', open(sys.argv[3], encoding='utf8').read()); ok('払うたびに、隣の画面へ行く', way == ['2', '1', '0'], '開いた順 %s(2=X 1=インスタ 0=YouTube)' % way)
 ok('3つのSNSで、3回ずつ読み直した', len([r for r in runs if r['go'] is not None]) >= 9, str([r['n'] for r in runs if r['go'] is not None])); print('RESULT', 'NG %d' % bad if bad else 'OK'); sys.exit(bool(bad))
