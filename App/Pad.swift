@@ -40,8 +40,12 @@ import WebKit
     }
     /// フィルターの設定の窓を、真ん中に出る枠に入れる。WebKitは、iPadでは「ボタンから出る吹き出し」として作るので、そのまま出すと、出す場所がなくて落ちる(試験 #115)
     static func framed(_ p: UIViewController) -> UIViewController {
-        let n = UINavigationController(rootViewController: p), b = n.navigationBar; b.scrollEdgeAppearance = b.standardAppearance; p.navigationItem.title = "フィルターの設定"
-        n.modalPresentationStyle = .formSheet; n.preferredContentSize = CGSize(width: 440, height: 660); n.overrideUserInterfaceStyle = .light; return n
+        let n = Frame(rootViewController: p), b = n.navigationBar; b.scrollEdgeAppearance = b.standardAppearance; p.navigationItem.title = "フィルターの設定"
+        n.modalPresentationStyle = .formSheet; n.preferredContentSize = CGSize(width: 440, height: 660); n.overrideUserInterfaceStyle = .light; n.sheetPresentationController?.selectedDetentIdentifier = .large; return n
+    }
+    /// WebKitは、この窓を「半分の高さ」から始めようとする。設定は縦に長いので、はじめから全部の高さで出す
+    private final class Frame: UINavigationController {
+        override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); if let s = sheetPresentationController, s.detents.count > 1 { s.detents = [.large()] } }
     }
     /// 出す場所を決めないとiPadで落ちるもの(下から出るメニューなど)を、真ん中に出す
     static func center(_ c: UIViewController, on v: UIView) {

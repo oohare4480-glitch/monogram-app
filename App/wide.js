@@ -2,14 +2,15 @@
 // アプリの側から大きくするやり方(pageZoom)は、大きくするだけで並べ直さない。帯が611だとページも611で並び、右がはみ出したうえ、Xはパソコン用の並びに替わってしまう。
 // そこで、ページの <meta name="viewport"> を書き換える。
 //   width         並べる幅。ここだけで決まるので、iPadの向きを変えている途中も、並びは変わらない(大きさだけが帯に合う)
-//   minimum-scale 帯の幅÷並べる幅。横へはみ出す部品があるページが、全体に縮んでしまうのを防ぐ
+//   minimum-scale 帯の幅÷並べる幅。横へはみ出す部品があるページが、全体に縮んでしまうのを防ぐ。1だけ小さく言う(下の理由)
 // initial-scale や maximum-scale は書かない。書くと、向きを変えた瞬間に帯の幅で並べ直されて、Xの並びが替わる
 if (/(^|\.)(instagram|x|twitter)\.com$/.test(location.hostname)) {
   const PHONE = 470, V = window.visualViewport; let had = null;
   const want = (m) => {
-    // 帯の幅 = ページの見えている幅 × 見せている倍率
-    const w = Math.round(V.width * V.scale), n = w > 200 ? Math.min(w, PHONE) : PHONE, fit = /viewport-fit\s*=\s*\w+/.exec(m.content)?.[0];
-    return `width=${n}, ${w > 200 ? `minimum-scale=${Math.floor(w / n * 1e4) / 1e4}, ` : ""}user-scalable=no${fit ? ", " + fit : ""}`;
+    // 帯の幅 = ページの見えている幅 × 見せている倍率。見えている幅は、きりのいい数に丸められて届くので、向きを変えた直後は1ずれることがある(470が471になる)。
+    // そのまま「471ぶんより小さくしない」と書くと、右が1はみ出したまま直らない(iPhoneの部品は、1%より小さい倍率のずれを直さない。試験 #124)。それで、470のまわりは470とみなし、下限は1だけ小さく言う
+    const w = Math.round(V.width * V.scale), n = w > 200 && w < PHONE - 3 ? w : PHONE, fit = /viewport-fit\s*=\s*\w+/.exec(m.content)?.[0];
+    return `width=${n}, ${w > 200 ? `minimum-scale=${Math.floor((w - 1) / n * 1e4) / 1e4}, ` : ""}user-scalable=no${fit ? ", " + fit : ""}`;
   };
   const eye = new MutationObserver(() => look());
   const look = () => {

@@ -56,7 +56,7 @@ import WebKit
         let s = web.scrollView, y = rest - s.contentOffset.y
         #if DEBUG
         // 指で引いている途中なのに、だれかが一覧を元の位置へ戻した: だれなのかを残す
-        if Self.spying, !busy, !rising { if s.isTracking, was > 6, y < 0.5 { undone += 1; if undone < 3 { lines.append("戻された " + Thread.callStackSymbols.dropFirst(2).prefix(26).map { $0.split(separator: " ").dropFirst(3).prefix(3).joined(separator: " ") }.joined(separator: " < ")) } else { lines.append("戻された") } }; was = s.isTracking ? y : 0 }
+        if Self.spying { if s.isTracking, !busy, !rising, was > 6, y < 0.5 { undone += 1; if undone < 3 { lines.append("戻された " + Thread.callStackSymbols.dropFirst(2).prefix(26).map { $0.split(separator: " ").dropFirst(3).prefix(3).joined(separator: " ") }.joined(separator: " < ")) } else { lines.append("戻された") } }; was = s.isTracking && !busy && !rising ? y : 0 }
         #endif
         if busy || rising {
             if busy, y > 0.5, !s.isTracking, CACurrentMediaTime() - since < 0.2 { s.contentOffset.y = rest }   // 離した直後のはね返りは、こちらの動きに任せる

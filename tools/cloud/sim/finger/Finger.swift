@@ -74,9 +74,9 @@ final class Pad: XCTestCase {
             drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("ig-margin-scroll")
             at(w / 2 - 157, h - 51).tap(); nap(5); note("ig 余白で引く"); drag((m, h * 0.3), (m, h * 0.3 + 240), 420, hold: 1.5); nap(4); shot("ig-pulled")
             if link("user1") { nap(3); shot("ig-user"); back("ig 端から戻る", 2); shot("ig-back") }
-            drag((w - 70, top), (60, top), 2600); nap(5); shot("x")
+            drag((w - 70, top), (60, top), 2600); nap(5); shot("x"); nap(6); shot("x-later")   // Macが忙しいと、休んでいたページが描かれるまで何秒もかかる。遅いだけか、描かれないままかを、2枚で見分ける
             if link("なまえ1") { nap(3); shot("x-post"); back("x 余白から戻る", max(2, (w - 470 * 1.3) / 2 - 30)); shot("x-back") }
-            drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("x-margin-scroll")
+            drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("x-margin-scroll"); nap(5); shot("x-margin-later")
             for _ in 0..<3 { drag((w / 2, h * 0.75), (w / 2, h * 0.25), 3200); nap(0.3) }; note("x ホームを押す"); at(w / 2, h - 40).tap(); nap(5); shot("x-home")
             drag((60, top), (w - 70, top), 2600); nap(3); drag((60, top), (w - 70, top), 2600); nap(6); shot("yt")
             at(w / 2, 230).tap(); nap(5); shot("film"); drag((w * 0.3, 220), (w * 0.3, h * 0.85), 1500); nap(2.5); shot("mini")

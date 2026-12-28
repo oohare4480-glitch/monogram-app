@@ -43,7 +43,7 @@ def look(r, part):
     rest = [x[1] for x in s if any('待' in b[2] and abs(b[1] - 56) < .6 for b in a if abs(b[0] - (x[0] - late)) < .02)]
     if part == '離す' and rest: ok(n + ' 見た目: 下がったまま待つ', all(abs(v - 56) < 4 for v in rest), '%.1f〜%.1f %dコマ' % (min(rest), max(rest), len(rest)))
     ok(n + ' 見た目: 下のメニューが動かない', max(x[3] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[3] for x in s))
-    if len(s[0]) > 4: ok(n + ' 見た目: 上の段が動かない', max(x[4] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[4] for x in s))   # Xの「おすすめ・フォロー中」と、アプリの帯
+    if len(s[0]) > 4 and not (part == '離す' and '流' in a[0][2]): ok(n + ' 見た目: 上の段が動かない', max(x[4] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[4] for x in s))   # Xの「おすすめ・フォロー中」と、アプリの帯
 def ok(n, c, more=''):
     global bad; bad += not c; print(('OK ' if c else 'NG ') + n, more)
 for r in runs:

@@ -11,7 +11,7 @@ walk() {   # 名前 長くても何秒か アプリへの頼み…
   done
   cp "$D/tour.txt" "$O/tour-$n.txt" 2>/dev/null; cp "$D/trail.txt" "$O/trail-$n.txt" 2>/dev/null; echo "== $n"; cat "$O/tour-$n.txt"; echo; echo "-- アプリの記録"; cat "$O/trail-$n.txt"; echo
 }
-if [ "${1:-fake}" = fake ]; then walk fake 1200 -tour; else
+if [ "${1:-fake}" = fake ]; then walk fake 1200 -tour -noread; else
 sudo sed -i '' '/m\.youtube\.com/d' /etc/hosts; printf '127.0.0.1 %s\n' "www.instagram.com instagram.com i.instagram.com" | sudo tee -a /etc/hosts >/dev/null; sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
 xcrun simctl terminate "$U" $B; xcrun simctl uninstall "$U" $B; xcrun simctl install "$U" "$W/dd/Build/Products/Debug-iphonesimulator/Checker.app"
 walk real 900 -tour -noig -noread; fi
