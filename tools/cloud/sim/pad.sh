@@ -10,7 +10,7 @@ run() {   # 試験の名前 長くても何秒か
   cat "$O/$1.txt"; cp "$D/touch.txt" "$O/touch-$1.txt" 2>/dev/null; cp "$D/trail.txt" "$O/trail-$1.txt" 2>/dev/null; cp "$D/stall.txt" "$O/stall.txt" 2>/dev/null; cat "$O/trail-$1.txt"; echo
 }
 echo "== 起動して最初に触る"; run testFirst 1100
-for k in 0 1 2 3 4 5; do cmp -s "$O"/pad/*first${k}a.jpg "$O"/pad/*first${k}b.jpg && echo "NG 起動して最初の1回、送っても動かない ${k}"; done
+python3 "$H/first.py" "$O"
 [ "$1" = first ] && { grep -q ' END$' "$O/testFirst.txt"; exit; }
 echo "== 触る"; run testFake 1000
 # 途中から、どのページの通信も届かなくなったことがある(試験 #130)。止まったのが試験用のサーバーなのか、模擬機の側なのかを見分ける

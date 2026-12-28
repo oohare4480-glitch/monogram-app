@@ -514,8 +514,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if let s = d["img"] as? String, s != avatarURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) {
             avatarURL = s; let id = whose
             Task {
-                guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data), id == self.whose else { return }
-                bar.avatar = Accounts.round(img, 26, "ig", id)
+                guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), id == self.whose, let img = await Accounts.round(data, 26, "ig", id), id == self.whose else { return }
+                bar.avatar = img
             }
         }
         guard d["ready"] as? Bool == true, !t.ready, !t.turning else { return }

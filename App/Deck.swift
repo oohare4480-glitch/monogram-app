@@ -248,22 +248,30 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             try? await Task.sleep(for: .seconds(5)); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8)
         }
     }
-    /// 届いた指と、それを受け取った部品を touch.txt に残す。押したのに何も起きなかったとき、アプリまで届いていたのかを見分ける(忙しいMacで、指が1回だけ効かなかった。試験 #142・#146)
+    /// 届いた指と、それを受け取った部品を touch.txt に残す。押したのに何も起きなかったとき、アプリまで届いていたのかを見分ける(忙しいMacで、指が1回だけ効かなかった。試験 #142・#146)。
+    /// 文字を作るのは、画面を描く係ではさせない(部品の名前を文字にするだけで、触れた瞬間に0.1秒止まっていた。試験 #209)
     private final class Ear: UIGestureRecognizer {
+        private final class Note: @unchecked Sendable { var lines: [String] = [], was = "" }   // desk の上だけで触る
         var page: (() -> WKWebView?)?
-        private var lines: [String] = [], moves = 0, end = CGPoint.zero, eye: CADisplayLink?, till = 0.0, was = ""; private let desk = DispatchQueue(label: "touch")
-        private func put(_ s: String) { lines.append(String(format: "%.2f ", Date().timeIntervalSince1970) + s) }
-        private func save() { let all = lines.joined(separator: "\n"); desk.async { try? all.write(to: URL.documentsDirectory.appending(path: "touch.txt"), atomically: true, encoding: .utf8) } }
+        private var moves = 0, end = CGPoint.zero, eye: CADisplayLink?, till = 0.0; private let desk = DispatchQueue(label: "touch"), note = Note()
+        /// once: 前と同じ文なら書かない
+        private func put(once: Bool = false, _ s: @escaping () -> String) {
+            let t = Date().timeIntervalSince1970, n = note; desk.async { let l = s(); if once { if l == n.was { return }; n.was = l }; n.lines.append(String(format: "%.2f ", t) + l) }
+        }
+        private func save() { let n = note; desk.async { try? n.lines.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "touch.txt"), atomically: true, encoding: .utf8) } }
         private func hear(_ s: String, _ ts: Set<UITouch>) {
-            for t in ts { let p = t.location(in: nil), w = t.view.map { String(describing: type(of: $0)) } ?? "-"; put("\(s) \(Int(p.x)),\(Int(p.y)) \(w)") }; save()
+            for t in ts { let p = t.location(in: nil), c: AnyClass? = t.view.map { type(of: $0) }; put { "\(s) \(Int(p.x)),\(Int(p.y)) \(c.map { String(describing: $0) } ?? "-")" } }; save()
         }
         /// 触ってから2秒、一覧の位置と、ページの動きの見張り役(送る・戻るなど)の様子を、変わったときだけ残す。指は届いたのに動かないとき、だれが指を取ったのかを見るため
         @objc private func look() {
             if CACurrentMediaTime() > till { eye?.invalidate(); eye = nil; save(); return }; guard let w = page?() else { return }; let s = w.scrollView
-            let g = ((w.gestureRecognizers ?? []) + (s.gestureRecognizers ?? [])).filter { $0.state != .possible }.map { "\(type(of: $0))\($0.name.map { "(" + $0 + ")" } ?? "")=\($0.state.rawValue)" }
-            let now = "  一覧\(Int(s.contentOffset.y))/\(Int(s.contentSize.height)) \(s.isTracking ? "指" : "")\(s.isDragging ? "引" : "")\(s.isDecelerating ? "滑" : "")\(s.isScrollEnabled ? "" : "止")\(s.panGestureRecognizer.isEnabled ? "" : "無効") 動き\(moves) \(g.joined(separator: " "))"; if now != was { was = now; put(now) }
+            var g: [(AnyClass, String?, Int)] = []; for r in (w.gestureRecognizers ?? []) + (s.gestureRecognizers ?? []) where r.state != .possible { g.append((type(of: r), r.name, r.state.rawValue)) }
+            let y = Int(s.contentOffset.y), tall = Int(s.contentSize.height), how = (s.isTracking ? "指" : "") + (s.isDragging ? "引" : "") + (s.isDecelerating ? "滑" : "") + (s.isScrollEnabled ? "" : "止") + (s.panGestureRecognizer.isEnabled ? "" : "無効"), m = moves, all = g
+            put(once: true) { "  一覧\(y)/\(tall) \(how) 動き\(m) " + all.map { "\($0.0)\($0.1.map { "(" + $0 + ")" } ?? "")=\($0.2)" }.joined(separator: " ") }
         }
-        override func canBePrevented(by g: UIGestureRecognizer) -> Bool { put("  取られた \(type(of: g)) \(g.name ?? "") \(g.view.map { String(describing: type(of: $0)) } ?? "-") 動き\(moves) \(Int(end.x)),\(Int(end.y))"); return super.canBePrevented(by: g) }
+        override func canBePrevented(by g: UIGestureRecognizer) -> Bool {
+            let c: AnyClass = type(of: g), v: AnyClass? = g.view.map { type(of: $0) }, n = g.name ?? "", m = moves, p = end; put { "  取られた \(c) \(n) \(v.map { String(describing: $0) } ?? "-") 動き\(m) \(Int(p.x)),\(Int(p.y))" }; return super.canBePrevented(by: g)
+        }
         override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) { moves = 0; Stall.shared.touched = CACurrentMediaTime(); hear("下", ts); till = CACurrentMediaTime() + 2; if eye == nil { eye = CADisplayLink(target: self, selector: #selector(look)); eye?.add(to: .main, forMode: .common) } }
         override func touchesMoved(_ ts: Set<UITouch>, with e: UIEvent) { moves += 1; end = ts.first?.location(in: nil) ?? end }
         override func touchesEnded(_ ts: Set<UITouch>, with e: UIEvent) { hear("上", ts); state = .failed }
@@ -705,7 +713,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private func portrait(_ s: String) {
         guard s != faceURL, let u = URL(string: s), u.scheme == "https", TextReader.allowed(u) || [".ggpht.com", ".googleusercontent.com"].contains(where: { u.host?.hasSuffix($0) == true }) else { return }; faceURL = s; let id = whose
         Task {
-            guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), let img = UIImage(data: data), Accounts.list(side).contains(where: { $0.id == id }) else { return }; face.setImage(Accounts.round(img, 30, side, id), for: .normal)
+            guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(from: u), Accounts.list(side).contains(where: { $0.id == id }), let img = await Accounts.round(data, 30, side, id) else { return }; face.setImage(img, for: .normal)
         }
     }
     // MARK: YouTubeの下のメニューと動画

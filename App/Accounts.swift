@@ -40,11 +40,17 @@ enum Accounts {
     // MARK: 小さな絵
     private static func file(_ s: String, _ id: String) -> URL { URL.applicationSupportDirectory.appending(path: "accounts/\(s)-\(id.isEmpty ? "main" : id).png") }
     static func face(_ s: String, _ id: String) -> UIImage? { (try? Data(contentsOf: file(s, id))).flatMap { UIImage(data: $0, scale: 3)?.withRenderingMode(.alwaysOriginal) } }
-    /// 丸く切り抜いて返す。一覧に出す分は、このiPhoneの中に残す
-    @MainActor static func round(_ i: UIImage, _ size: CGFloat, _ s: String, _ id: String) -> UIImage {
-        func cut(_ n: CGFloat, _ k: CGFloat) -> UIImage { let f = UIGraphicsImageRendererFormat.default(); f.scale = k; let r = CGRect(x: 0, y: 0, width: n, height: n); return UIGraphicsImageRenderer(size: r.size, format: f).image { _ in UIBezierPath(ovalIn: r).addClip(); i.draw(in: r) }.withRenderingMode(.alwaysOriginal) }
-        let u = file(s, id); if let d = cut(28, 3).pngData() { Task.detached(priority: .utility) { try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try? d.write(to: u, options: [.atomic, .completeFileProtection]) } }
-        return cut(size, 3)
+    /// 届いた絵を、丸く切り抜いて返す。一覧に出す分は、このiPhoneの中に残す。
+    /// 絵を開くのも描くのも、画面を描く係ではさせない(初めて開く絵は、色の決まりを読み込むので、画面が0.1秒近く止まることがあった。試験 #181・#196)
+    @MainActor static func round(_ data: Data, _ size: CGFloat, _ s: String, _ id: String) async -> UIImage? {
+        let u = file(s, id)
+        let made = await Task.detached(priority: .utility) { () -> UIImage? in
+            guard let i = UIImage(data: data) else { return nil }
+            func cut(_ n: CGFloat) -> UIImage { let f = UIGraphicsImageRendererFormat(); f.scale = 3; f.opaque = false; let r = CGRect(x: 0, y: 0, width: n, height: n); return UIGraphicsImageRenderer(size: r.size, format: f).image { _ in UIBezierPath(ovalIn: r).addClip(); i.draw(in: r) }.withRenderingMode(.alwaysOriginal) }
+            if let d = cut(28).pngData() { try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try? d.write(to: u, options: [.atomic, .completeFileProtection]) }
+            return cut(size)
+        }.value
+        guard list(s).contains(where: { $0.id == id }) else { try? FileManager.default.removeItem(at: u); return nil }; return made   // 描いているあいだに外されたアカウントの絵は、残さない
     }
 
     // MARK: 外す
