@@ -352,7 +352,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             }
             // ページが落ちたとき(メモリが足りないiPhoneで起きる): 開き直すあいだも、ロゴの段と下のメニューが残るか
             if at == 1, let ig = home.debugHome?.web, let p = ig.value(forKey: "_webProcessIdentifier") as? Int32, p > 0 {
-                let eye = Blink({ self.home.debugHome?.crown == true && self.home.debugBar }); kill(p, SIGKILL); await until("ページが落ちたと分かる", 15) { home.debugHome?.ready == false }; await show("ig-killed", 1)
+                _ = try? await ig.callAsyncJavaScript("localStorage.late=1", contentWorld: .page); await nap(0.5); let eye = Blink({ self.home.debugHome?.crown == true && self.home.debugBar }); kill(p, SIGKILL); await until("ページが落ちたと分かる", 15) { home.debugHome?.ready == false }; await show("ig-killed", 1)
                 await until("落ちたページを開き直す", 60) { home.debugHome?.ready == true }; let k = eye.stop(); say((k == 0 ? "OK " : "NG ") + "開き直すあいだも、ロゴの段と下のメニューが残る 消えた\(k)回"); await show("ig-killed-after")
             } else { say("NG 落とすページが見つからない") }
             say("END"); return

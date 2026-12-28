@@ -28,7 +28,7 @@ addEventListener('click',(e)=>{const a=e.target.closest?.('a[href]');if(!a||e.de
 LATE = os.environ.get('LATE')
 def late(h):   # 上の段と下のメニューを <template> に入れておき(まだページに無いのと同じ)、読み直しのときだけ、あとから置く
     for a, b in (('<div class="top" id="top">', '<template><div class="top" id="top">'), ('</a></div>\n<main', '</a></div></template>\n<main'), ('<div id="nav">', '<template><div id="nav">'),
-                 ('</a></div>\n<script>', '''</a></div></template>\n<script>const PUT={},WAIT=performance.getEntriesByType('navigation')[0]?.type==='reload'?%d:0;for(const q of document.querySelectorAll('template')){const e=document.adoptNode(q.content.firstElementChild);PUT[e.id]=e;if(WAIT)setTimeout(()=>q.replaceWith(e),WAIT);else q.replaceWith(e)}</script>\n<script>''' % int(LATE)),
+                 ('</a></div>\n<script>', '''</a></div></template>\n<script>const PUT={},WAIT=performance.getEntriesByType('navigation')[0]?.type==='reload'||localStorage.late?%d:0;for(const q of document.querySelectorAll('template')){const e=document.adoptNode(q.content.firstElementChild);PUT[e.id]=e;if(WAIT)setTimeout(()=>q.replaceWith(e),WAIT);else q.replaceWith(e)}</script>\n<script>''' % int(LATE)),
                  ("const t=document.getElementById('top')", 'const t=PUT.top')): assert h.count(a) == 1, a; h = h.replace(a, b)
     return h.replace("document.querySelectorAll('#nav a')", "PUT.nav.querySelectorAll('a')").replace("document.querySelector('#nav a[href=\"/\"]')", "PUT.nav.querySelector('a[href=\"/\"]')")
 if LATE: IG = late(IG)
