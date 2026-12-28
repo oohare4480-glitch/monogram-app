@@ -2,6 +2,7 @@
 // 使い方: swiftc -parse-as-library read.swift ../../../App/TextReader.swift -o read; ./read 番号の一覧.txt 出力.json   絵の大きさごとに、行・場所・自信・候補3つを残す
 import Foundation
 import Vision
+import VisionKit
 import ImageIO
 import CoreGraphics
 
@@ -21,12 +22,20 @@ static func read(_ d: Data) -> [String: Any] {
     let rects: [[String: Any]] = (c.results ?? []).map { l in ["b": box(l.boundingBox), "n": l.characterBoxes?.count ?? 0] }
     return ["w": img.width, "h": img.height, "ms": ms, "lines": lines, "rects": rects]
 }
-static func main() async {
+/// 「テキスト認識表示」(写真の中の文字を選べる機能)で読む。縦書きが読めるかを見る
+@MainActor static func live(_ d: Data, _ a: ImageAnalyzer) async -> [String: Any] {
+    guard let s = CGImageSourceCreateWithData(d as CFData, nil), let img = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return ["err": "絵なし"] }
+    var c = ImageAnalyzer.Configuration([.text]); c.locales = ["ja-JP", "en-US"]; let t = Date()
+    do { let r = try await a.analyze(img, orientation: .up, configuration: c); return ["text": r.transcript, "ms": Int(Date().timeIntervalSince(t) * 1000)] } catch { return ["err": "\(error)"] }
+}
+@MainActor static func main() async {
+    let an = ImageAnalyzer(); print("テキスト認識表示: 使える=\(ImageAnalyzer.isSupported) 言葉=\(ImageAnalyzer.supportedTextRecognitionLanguages)")
     // 1枚ずつ順に読む(まとめて読ませると、文字認識が互いを待って止まることがあった)。途中で止まっても、そこまでの結果が残る
     var out: [String: Any] = [:]; let t0 = Date()
     for id in ids {
         var o: [String: Any] = [:]
         autoreleasepool { if let d = get(id, "mqdefault") { o["mq"] = read(d) }; if let d = get(id, "hq720") ?? get(id, "hqdefault") { o["hq"] = read(d) } }
+        if let d = get(id, "hq720") ?? get(id, "hqdefault") { o["live"] = await live(d, an) }
         // アプリの読み取り(App/TextReader.swift)を、拡張機能から頼まれるのと同じ形で通す
         let t = Date(), r = (try? await TextReader.shared.read(URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")!)) ?? [["text": "(読めず)", "confidence": 0.0]]
         o["app"] = ["lines": r, "ms": Int(Date().timeIntervalSince(t) * 1000)]; out[id] = o
