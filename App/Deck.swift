@@ -182,8 +182,11 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         _ = await js(x.debugWeb, "dispatchEvent(new Event('nf-me'))"); await nap(1200); check("Xのメニューが開いたら段が引っ込む", !x.debugState.bar && x.debugState.top == y0); _ = await js(x.debugWeb, "(layers.innerHTML='',1)"); await nap(600); check("閉じたら戻る", x.debugState.bar && x.debugState.top == y0)
 
         // 絵を読む・自分の絵を取る・メモリが足りなくなる、を続けて起こしても落ちないか(本物のXは絵が多く、iPhoneではここが苦しい)
-        check("Xの自分の絵が出る", x.debugFace); x.debugWeb.scrollView.contentOffset.y = 0; for _ in 0..<40 { await nap(500); if await js(x.debugWeb, "document.querySelectorAll('.nf-ocr-wait').length") == "0" { break } }
-        check("Xの絵を読んで、合わない投稿を消す", await js(x.debugWeb, "[...document.querySelectorAll('article')].some(e=>e.querySelector('img[src*=BAD]')&&e.getBoundingClientRect().height>4)") == "false")
+        check("Xの自分の絵が出る", x.debugFace); x.debugWeb.scrollView.contentOffset.y = 0
+        // 模擬機の文字認識は、1枚に1分以上かかることがある。消えるまで3分待ち、かかった時間も残す
+        var since = clock(), still = "true"
+        while still != "false", clock() - since < 180 { await nap(500); still = await js(x.debugWeb, "[...document.querySelectorAll('article')].some(e=>e.querySelector('img[src*=BAD]')&&e.getBoundingClientRect().height>4)") }
+        check("Xの絵を読んで、合わない投稿を消す", still == "false", "\(Int(clock() - since))秒")
         func starve() { UIApplication.shared.perform(Selector(("_performMemoryWarning"))) }
         for k in 0..<4 { starve(); await nap(120); await swipe(k % 2 == 0 ? 1 : 2, hold: 80); starve(); await until("メモリが足りないまま切り替える\(k + 1)", 8) { clean() } }; await until("Xを開き直せる", 30) { at == 2 && sites[2]?.arrived == true }; tight = false; await nap(500)
         await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; await paint("インスタ", ig); gone = 0; await nap(300)
@@ -192,9 +195,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         ig.scrollView.contentOffset.y = 0; await nap(300); await beat("インスタの読み直し") { home.debugRefresh(); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
 
         await swipe(0); await until("めくり終わる", 5) { clean() }; await until("YouTubeのホームが出る", 30) { sites[0]?.debugWeb.alpha == 1 }; guard let y = sites[0] else { say("END"); return }; await paint("YouTube", y.debugWeb); await nap(1000)
-        for _ in 0..<60 { if await js(y.debugWeb, "document.querySelectorAll('.nf-ocr-wait').length") == "0" { break }; await nap(500) }
-        let left = await js(y.debugWeb, "[...document.querySelectorAll('ytm-rich-item-renderer')].slice(0,6).map(e=>e.getBoundingClientRect().height>4?1:0).join('')"); note("--- テキスト認識表示(縦書き用)が使える=\(Live.works)")
-        check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == (Live.works ? "101011" : "101111"), left)
+        let want = Live.works ? "101011" : "101111"; var left = ""; since = clock(); say("--- テキスト認識表示(縦書き用)が使える=\(Live.works)")
+        while left != want, clock() - since < 180 { await nap(500); left = await js(y.debugWeb, "[...document.querySelectorAll('ytm-rich-item-renderer')].slice(0,6).map(e=>e.getBoundingClientRect().height>4?1:0).join('')") }
+        check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == want, "\(left) \(Int(clock() - since))秒")
          await seen("YouTube", y.debugWeb, "ytm-rich-item-renderer")
         await beat("YouTubeの読み直し") { y.debugAgain(); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
         y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 60) { y.sounding }; await nap(2500)

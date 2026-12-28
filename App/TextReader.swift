@@ -54,10 +54,16 @@ actor TextReader {
     }
     private static func site(_ u: URL) -> String? { u.host.map { $0.hasSuffix("ytimg.com") ? "youtube" : $0.hasSuffix("twimg.com") ? "x" : "instagram" } }
 
+    private func leave() { if waiting.isEmpty { running -= 1 } else { waiting.removeFirst().resume() } }
     private func load(_ url: URL) async throws -> [[String: Any]] {
-        if let s = Self.site(url) { while rest.contains(s) { await withCheckedContinuation { parked.append((s, $0)) } } }
-        if running >= 3 { await withCheckedContinuation { waiting.append($0) } } else { running += 1 }
-        defer { if waiting.isEmpty { running -= 1 } else { waiting.removeFirst().resume() } }
+        // 順番が来たときにもう見ていないサイトなら、順番をゆずって待つ(YouTubeの読み残しが、開いたばかりのXの絵より先に読まれないように)
+        while true {
+            if let s = Self.site(url), rest.contains(s) { await withCheckedContinuation { parked.append((s, $0)) }; continue }
+            if running >= 3 { await withCheckedContinuation { waiting.append($0) } } else { running += 1 }
+            if let s = Self.site(url), rest.contains(s) { leave(); continue }
+            break
+        }
+        defer { leave() }
         let data: Data
         if url.scheme == "data", let i = url.absoluteString.firstIndex(of: ","), let d = Data(base64Encoded: String(url.absoluteString[url.absoluteString.index(after: i)...])) { data = d }
         else if url.scheme == "https", let h = url.host, Self.hosts.contains(where: h.hasSuffix) {
