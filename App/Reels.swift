@@ -1,7 +1,7 @@
 import UIKit
 import WebKit
 
-/// YouTubeのショートを見る画面。前・今・次の3本を別々のページで持ち、次は見る前に読み込みだけ済ませておく。
+/// YouTubeのショートを見る画面。前・今・次の3本(メモリの少ないiPhoneでは今・次の2本)を別々のページで持ち、次は見る前に読み込みだけ済ませておく。
 /// 払う動きはiPhone側で描くので、ページが忙しくても指に付いてくる。先に読んだ動画は再生しない(視聴履歴に残さない)
 @MainActor final class Reels: UIView {
     final class Slot {
@@ -11,7 +11,7 @@ import WebKit
     }
     var make: ((@escaping ([String: Any]) -> Void) -> Tab)!, drop: ((Tab) -> Void)?, onAway: ((String) -> Void)?, onFind: (() -> Void)?, onTurn: ((Tab) -> Void)?
     private(set) var isOpen = false, fromList = false
-    private var ids: [String] = [], at = 0, slots: [Slot] = [], off: CGFloat = 0, most = 3, mute = false, asleep = false, calm: Task<Void, Never>?
+    private var ids: [String] = [], at = 0, slots: [Slot] = [], off: CGFloat = 0, most = Room.small ? 2 : 3, mute = false, asleep = false, calm: Task<Void, Never>?
     private let tick = UIImpactFeedbackGenerator(style: .light)
     var current: Slot? { slots.first { ids.indices.contains(at) ? $0.id == ids[at] : true } }
     var tabs: [Tab] { slots.map(\.tab) }

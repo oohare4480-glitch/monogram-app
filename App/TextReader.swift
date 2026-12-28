@@ -85,7 +85,8 @@ actor TextReader {
 
     /// 見ていないサイトの画像は、そのサイトへ戻るまで読まない(動画を見ている裏で読み続けると、動画が重くなる)
     private var rest: Set<String> = [], parked: [(site: String, go: CheckedContinuation<Void, Never>)] = []
-    func only(_ site: Int) { let a = ["youtube", "instagram", "x"]; if a.indices.contains(site) { shown = a[site] }; rest = Set(a.filter { $0 != shown }); free() }
+    /// also: 裏で開いている最中のサイト。最初に見える絵だけは、写しを取る前に読んでおく
+    func only(_ site: Int, _ also: Int = -1) { let a = ["youtube", "instagram", "x"]; if a.indices.contains(site) { shown = a[site] }; rest = Set(a.enumerated().filter { $0.element != shown && $0.offset != also }.map(\.element)); free() }
     /// アプリを離れているあいだは読まない。裏で重い計算を続けると、iPhoneにアプリごと終わらされることがある(動画の音を流しているときは、裏でもアプリが動き続ける)
     private var away = false
     func sleep(_ yes: Bool) { away = yes; free() }

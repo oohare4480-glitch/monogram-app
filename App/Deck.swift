@@ -18,7 +18,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
             self?.stock(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger"].contains($0) }) { Trail.shared.ask(on: me) }
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(forget), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(gone), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let s = self.flatMap({ $0.sites[$0.at] }), s.arrived { s.warmUp() } } }
+        Trail.shared.pages = { [weak self] in self?.home.count ?? 0 }
         for (n, y) in [(UIApplication.willResignActiveNotification, true), (UIApplication.didBecomeActiveNotification, false)] { NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { await TextReader.shared.sleep(y) } } }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Deck, _: UITraitCollection) in me.forget(); Task { await LastScreen.warm(dark: me.traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) } }
         #if DEBUG
@@ -79,7 +81,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             // 前は20秒近く待ってから開いていて、早くXへ行くと、そこから読み込むことになっていた。インスタのホームが出たら、すぐに始める
             // 最後に使ったSNS → インスタのショート → もう1つのSNS の順に、重ならないように開く
             self?.home.hold = true; Task { [weak self] in try? await Task.sleep(for: .seconds(8)); self?.home.hold = false }
-            for (i, wait) in [(last, 0.6), (last == 0 ? 2 : 0, 1.5)] {
+            // 熱いときは、最後に使ったSNSだけを、落ち着いてから開く。メモリの少ないiPhoneでは、この3日に使わなかったSNSは、行くときに開く
+            for (i, wait) in [(last, Room.tired ? 6 : 0.6), (last == 0 ? 2 : 0, 1.5)] {
+                if i != last, Room.tired || (Room.small && !Room.lately("site\(i)") && !Self.trying) { continue }
                 try? await Task.sleep(for: .seconds(wait)); while let me = self, me.moving || me.home.rolling || UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(500)) }
                 guard let self, !self.tight else { self?.home.hold = false; return }; if self.sites[i] == nil { self.prepare(i); if let s = self.sites[i] { await self.peek(s, i) } }; self.home.hold = false   // ここからショートの用意が始まる
             }
@@ -90,14 +94,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
     /// 先に開いた隣の画面を、今の画面の後ろで描かせて写しを取る。最初にめくったときから、中身が見えるように
     private func peek(_ s: Site, _ i: Int) async {
-        guard at != i else { return }; view.sendSubviewToBack(s.view); s.view.isHidden = false; let end = CACurrentMediaTime() + 20
+        guard at != i else { return }; await TextReader.shared.only(at, i); defer { let a = at; Task { await TextReader.shared.only(a) } }; view.sendSubviewToBack(s.view); s.view.isHidden = false; let end = CACurrentMediaTime() + 20
         while !s.arrived, CACurrentMediaTime() < end, at != i, !moving { try? await Task.sleep(for: .milliseconds(200)) }
         if at != i, !moving { try? await Task.sleep(for: .milliseconds(900)) }
         // 最初に見える絵を読み終わるまで待ってから写しを取る(長くても6秒)。先に取ると、めくったときに、まだ灰色のままの絵が並んで見える
         let by = CACurrentMediaTime() + 6; while at != i, !moving, sites[i] === s, CACurrentMediaTime() < by, await s.reading() { try? await Task.sleep(for: .milliseconds(250)) }
         guard sites[i] === s, at != i else { return }
         s.keep(); if s.arrived, !moving, view.window != nil, let v = s.view.resizableSnapshotView(from: CGRect(x: 0, y: brim, width: view.bounds.width, height: view.bounds.height - brim), afterScreenUpdates: false, withCapInsets: .zero) { looks[i] = frame(v, i) }
-        s.view.isHidden = true; s.pause(true)
+        s.view.isHidden = true; s.pause(true); s.nap(true)
     }
     /// 薄く見えている隣の印を押したとき
     private func go(_ i: Int) { guard !moving, i != at, at != 1 || home.canSwitch else { return }; lift(); settle(i) }
@@ -158,23 +162,50 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         at = i; turn += 1; let n = turn; page(i)?.view.isHidden = false
         let push = abs(left) < 0.02 ? 0 : min(8, max(0, v / left))
         UIView.animate(withDuration: 0.44, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: push, options: [.allowUserInteraction, .beginFromCurrentState]) { self.place(CGFloat(i)); self.setNeedsStatusBarAppearanceUpdate() } completion: { [weak self] _ in self?.land(n) }
+        // 休んでいたページは、滑り始めてから起こす(起こした直後は少し止まるが、滑る動きはiPhoneの別の所が描いているので引っかからない)
+        Task { try? await Task.sleep(for: .milliseconds(30)); if at == i { rouse(i) } }
+    }
+    private var drawn = true, roused = 0.0   // 起こしたページが、もう描かれたか。起こしてから描かれるまでの時間(試験で見る)
+    private func rouse(_ i: Int) {
+        guard let w = i == 1 ? home.current?.web : sites[i]?.list, w.napping else { return }; drawn = false; let n = turn, t0 = CACurrentMediaTime(); nap(i, false)
+        Task { _ = try? await w.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); roused = CACurrentMediaTime() - t0; if n == turn { drawn = true } }
+    }
+    private func nap(_ i: Int, _ yes: Bool) { if i == 1 { home.nap(yes) } else { sites[i]?.nap(yes) } }
+    /// めくり終わって落ち着いたら、見ていない画面のページを休ませる。そのまま20秒戻ってこなければ、使っていない用意も閉じる
+    private func rest() {
+        let n = turn; Task {
+            try? await Task.sleep(for: .seconds(2)); guard n == turn, !moving else { return }; for k in 0...2 where k != at { nap(k, true) }
+            guard Room.small else { return }; try? await Task.sleep(for: .seconds(18)); guard n == turn, !moving else { return }; if at != 1 { home.slim() }; for (k, s) in sites where k != at { s.slim() }
+        }
     }
     private func land(_ n: Int) {
         guard n == turn else { return }
         for (k, v) in cards { if k != at, v.tag == 1 { looks[k] = v } }; looks[at] = nil
         jump(at)
-        // 写しと本物は同じ絵なので、溶かすと入れ替わりが見えない
-        UIView.animate(withDuration: 0.18, delay: 0.03, options: [.allowUserInteraction]) { self.stage.alpha = 0; self.cap.alpha = 0 } completion: { [weak self] _ in
-            guard let self, n == self.turn else { return }
-            self.stage.isHidden = true; self.cap.isHidden = true; self.cards.values.forEach { $0.removeFromSuperview() }; self.cards = [:]; self.moving = false
+        let by = CACurrentMediaTime() + 0.4; Task {   // 起こしたばかりのページは、描かれるまで写しを出しておく
+            while !drawn, n == turn, CACurrentMediaTime() < by { try? await Task.sleep(for: .milliseconds(15)) }
+            guard n == turn else { return }; drawn = true
+            // 写しと本物は同じ絵なので、溶かすと入れ替わりが見えない
+            UIView.animate(withDuration: 0.18, delay: 0.03, options: [.allowUserInteraction]) { self.stage.alpha = 0; self.cap.alpha = 0 } completion: { [weak self] _ in
+                guard let self, n == self.turn else { return }
+                self.stage.isHidden = true; self.cap.isHidden = true; self.cards.values.forEach { $0.removeFromSuperview() }; self.cards = [:]; self.moving = false; self.rest()
+            }
         }
     }
     /// 画面 i を表に出し、ほかを休ませる
     private func jump(_ i: Int) {
-        at = i; prepare(i); for k in 0...2 { page(k)?.view.isHidden = k != i }; guard awake != i else { return }; awake = i; Trail.shared.note("画面\(i)を開く")
+        at = i; prepare(i); nap(i, false); if awake != i { if awake == 1 { home.leave() } else { sites[awake]?.keep() } }   // 離れる画面を、次に開いたときのために取っておく
+        for k in 0...2 { page(k)?.view.isHidden = k != i }; guard awake != i else { return }; awake = i; if i != 1 { Room.use("site\(i)") }; Trail.shared.note("画面\(i)を開く")
         Task { await TextReader.shared.only(i) }; home.pause(i != 1); for (k, s) in sites { s.pause(k != i) }; home.front = sites[i]?.page; if i != 1 { UserDefaults.standard.set(i, forKey: "deckLast") }; setNeedsStatusBarAppearanceUpdate()
     }
     @objc private func forget() { looks = [:] }
+    /// アプリを離れた。使っていない用意を閉じて、ほかのアプリにメモリをゆずる(ゆずらないと、iPhone全体が詰まって、このアプリごと終わらされる)
+    @objc private func gone() { looks = [:]; guard Room.small else { return }; home.slim(); for s in sites.values { s.slim() } }
+    #if DEBUG
+    private static let trying = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-demo", "-finger", "-pages"])   // 試験では、使った記録がなくても3つとも開く
+    #else
+    private static let trying = false
+    #endif
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning(); tight = true; looks = [:]; guard !moving else { return }; warned += 1
         // 1回目の知らせでは、最後に使ったSNSは残す(閉じると、次に開くときに最初から読み込みになる)
@@ -264,6 +295,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await beat("Xへ") { await swipe(2, hold: 1200); await until("めくり終わる", 5) { clean() } }; await until("Xのホームが出る", 30) { sites[2]?.debugWeb.alpha == 1 && sites[2]?.debugState.bar == true }; guard let x = sites[2] else { say("END"); return }; await nap(1200)
         let y0 = x.debugState.top; var moved = 0; let eye = { let s = x.debugState; if s.top != y0 || !s.bar { moved += 1 } }
         await beat("Xを送る") { await roll(x.debugWeb, 24, 80, eye); await roll(x.debugWeb, -18, 40, eye); await roll(x.debugWeb, 30, 40, eye) }; check("Xを送っても、上の段と画面の位置が変わらない", moved == 0, "変わった\(moved)回 高さ\(y0)"); await nap(500)
+        say("--- 起こしてから描かれるまで\(Int(roused * 1000))ms"); check("見ていないインスタのページは休んでいる", ig.napping && ig.window == nil); say("--- 開いているページ \(home.count)")
         /// ホームを押したとき、流れて戻るか(飛ばずに、少しずつ上へ動いて、一番上で終わる)
         func flow(_ n: String, _ w: WKWebView, _ tap: () -> Void, _ trace: () -> [CGFloat]) async {
             let y = w.scrollView.contentOffset.y, t = clock(); tap(); await nap(120); while w.scrollView.contentOffset.y > 1, clock() - t < 4 { await nap(20) }; await nap(60)
@@ -282,7 +314,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         check("Xの絵を読んで、合わない投稿を消す", still == "false", "\(Int(clock() - since))秒")
         func starve() { UIApplication.shared.perform(Selector(("_performMemoryWarning"))) }
         for k in 0..<4 { starve(); await nap(120); await swipe(k % 2 == 0 ? 1 : 2, hold: 80); starve(); await until("メモリが足りないまま切り替える\(k + 1)", 8) { clean() } }; await until("Xを開き直せる", 30) { at == 2 && sites[2]?.arrived == true }; tight = false; await nap(500)
-        await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; await paint("インスタ", ig); gone = 0; await nap(300)
+        await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; await paint("インスタ", ig); say("--- 起こしてから描かれるまで\(Int(roused * 1000))ms"); check("戻ったインスタのページは起きている", !ig.napping && ig.window != nil); gone = 0; await nap(300)
         await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
         for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
         await roll(ig, 60, 50, see); await nap(300); await beat("インスタの読み直し") { await flow("インスタ", ig, { home.debugTap() }, { home.debugTrace }); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
@@ -300,7 +332,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             while UIApplication.shared.applicationState != .active { await nap(200) }; let off = clock() - left; guard film else { return }; let b = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1
             check(n + " アプリを閉じているあいだも流れ続ける", b - a > off * 0.85, String(format: "閉じていた%.1f秒 進んだ%.1f秒", off, b - a) + " 再生中=\(y.sounding)")
         }
-        await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); await away("BG2"); await nap(1000)
+        await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); check("音を流していても、YouTubeの一覧のページは休んでいる", y.debugWeb.napping); await away("BG2"); check("アプリを閉じているあいだに、使っていない用意を手放す", home.debugAlone, "ページ\(home.count)"); await nap(1000)
         // アプリを離れるときの写し。前の作り方(次に描くのを待つ)では、離れているあいだ返事が来ないことを、並べて確かめる
         ig.scrollView.contentOffset.y = 0; await nap(600); home.debugOld = 0; await away("BG3", film: false); say("--- 前の作り方の写しの返事 \(home.debugOld)秒(-1は、離れているあいだに来なかった)")
         check("フィルターのボタンがXに出る", (sites[2] ?? x).debugSift); say("--- 写し \(LastScreen.debugList)")
@@ -340,7 +372,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var onAccount: ((Accounts.Pick) -> Void)?
     private lazy var pill = BackPill(side, in: view) { [weak self] in self?.onAccount?($0) }
     private var look: [NSKeyValueObservation] = [], dead = false, shown = true
-    init(_ k: Kind, _ h: Browser) { let id = Accounts.now(k == .youtube ? "yt" : "x"); whose = id; kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(id)); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
+    init(_ k: Kind, _ h: Browser) { let id = Accounts.now(k == .youtube ? "yt" : "x"); whose = id; kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(id, run: k == .x)); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = Browser.paper
@@ -433,8 +465,9 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         // 「流れているか」では決めない。iPhoneが先に動画を止めて、その知らせが先に届くと、流れていなかったことになる(試験 #49)。自分で止めた動画は、ページのほうで流さない
         guard let w = cinema.map({ $0.mode != .closed }) == true ? film?.web : kind == .x && shown ? web : nil else { return }
         // 必ず終わりを告げる。ページが止まると返事が来ないことがあり、返事を待ったままだと、iPhoneがアプリごと終わらせてしまう
-        let end = UIApplication.shared.brief(8)
-        Task { for _ in 0..<12 { w.evaluateJavaScript("dispatchEvent(new Event('nf-bg'));0", completionHandler: nil); try? await Task.sleep(for: .milliseconds(300)) }; end() }
+        // 音の出ている動画がなければ、すぐに終える(アプリを離れた直後に動き続けると、次に開いたアプリのじゃまになる)
+        let end = UIApplication.shared.brief(8), js = "(()=>{const on=[...document.querySelectorAll('video')].some(v=>!v.muted&&v.currentTime>0&&!v.ended);if(on)dispatchEvent(new Event('nf-bg'));return on})()"; var none = false
+        Task { for _ in 0..<12 where !none { w.evaluateJavaScript(js) { r, _ in if r as? Bool == false { none = true } }; try? await Task.sleep(for: .milliseconds(300)) }; end() }
     }
     // MARK: 開く・戻る
     private func slid(_ k: String, _ d: [String: Any]) {
@@ -509,13 +542,13 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         UISelectionFeedbackGenerator().selectionChanged(); page.past = []; dock.selected = i; go(Self.roots[i])
     }
     private func showReels(_ id: String?) {
-        guard kind == .youtube else { return }; web.endEditing(true); if cinema?.mode == .mini { cinema?.close() }; if cinema?.mode != .full { dropFilm() }   // 使っていない動画の画面は手放して、その分を先読みに回す
+        guard kind == .youtube else { return }; Room.use("shorts"); web.endEditing(true); if cinema?.mode == .mini { cinema?.close() }; if cinema?.mode != .full { dropFilm() }   // 使っていない動画の画面は手放して、その分を先読みに回す
         awayFrom = nil; web.still(true); if !reels.isOpen { lit = dock.selected == 1 ? 0 : dock.selected }; reels.open(id, fromList: id != nil); medal.stopAnimating(); dress(); setNeedsStatusBarAppearanceUpdate()
     }
     private func hideReels() { guard reels.isOpen else { return }; reels.close(); dock.selected = lit; web.still(!shown); home.front = page; dress(); setNeedsStatusBarAppearanceUpdate() }
     private func prepareFilm() {
         guard kind == .youtube, film == nil else { return }
-        let w = WKWebView(frame: view.bounds, configuration: home.made(whose)), t = Tab(w, "youtube", home), c = Cinema(w); film = t; cinema = c
+        let w = WKWebView(frame: view.bounds, configuration: home.made(whose, run: true)), t = Tab(w, "youtube", home), c = Cinema(w); film = t; cinema = c
         #if DEBUG
         w.isInspectable = true
         #endif
@@ -536,7 +569,9 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         guard let u = URL(string: href, relativeTo: URL(string: "https://m.youtube.com/")), fits(u), u.path == "/watch", let id = URLComponents(url: u, resolvingAgainstBaseURL: true)?.queryItems?.first(where: { $0.name == "v" })?.value else { return }
         prepareFilm(); guard let c = cinema else { return }; var thumb: UIView?
         if let r = d["at"] as? [Double], r.count == 4, r[2] > 100, r[3] > 50 { thumb = web.resizableSnapshotView(from: CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), afterScreenUpdates: false, withCapInsets: .zero) }
-        c.open(id, thumb: thumb); c.web.still(false)
+        c.open(id, thumb: thumb); c.web.still(false); if c.web.napping { Task { try? await Task.sleep(for: .milliseconds(20)); c.web.wake(); watch(c, u, href) } } else { watch(c, u, href) }   // せり上がる動きを先に始めてから起こす
+    }
+    private func watch(_ c: Cinema, _ u: URL, _ href: String) {
         if warm { Task { _ = try? await c.web.callAsyncJavaScript("dispatchEvent(new CustomEvent('nf-go', { detail: p }))", arguments: ["p": href], contentWorld: .page) } }
         else if var q = URLComponents(url: u, resolvingAgainstBaseURL: true) { q.fragment = "nfplayer"; if let u = q.url { c.web.load(URLRequest(url: u)) } }
     }
@@ -577,14 +612,20 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if !kept { kept = true; Task { try? await Task.sleep(for: .seconds(2.5)); keep() } }
         if whole, !fresh { noted("ページごと"); settled() }; warmUp(); guard web.alpha == 0 else { return }; UIView.animate(withDuration: 0.25) { self.web.alpha = 1; self.setNeedsStatusBarAppearanceUpdate() } }
     /// 一覧が出て落ち着いたら、動画の画面を裏で用意しておく(押してすぐ始まるように)
-    private func warmUp() {
-        guard kind == .youtube, film == nil else { return }
-        Task {   // 重い読み込みなので、一覧を送っている最中には始めない(指が止まって4秒たってから)
+    private var warming = false
+    func warmUp() {
+        guard kind == .youtube, film == nil, !warming, !Room.tired else { return }; warming = true
+        Task { defer { warming = false }   // 重い読み込みなので、一覧を送っている最中には始めない(指が止まって4秒たってから)
             var still = 0, y = web.scrollView.contentOffset.y; while film == nil, shown, still < 4 { try? await Task.sleep(for: .seconds(1)); let n = web.scrollView.contentOffset.y; still = n == y && !path.hasPrefix("/shorts") && !reels.isOpen ? still + 1 : 0; y = n }
-            guard film == nil, shown, UIApplication.shared.applicationState == .active else { return }; prepareFilm(); film?.web.load(URLRequest(url: URL(string: "https://m.youtube.com/#nfplayer")!))
-            try? await Task.sleep(for: .seconds(5)); if shown, !reels.isOpen, cinema?.mode == .closed, UIApplication.shared.applicationState == .active { reels.warm() } }
+            guard film == nil, shown, UIApplication.shared.applicationState == .active, !Room.tired else { return }; prepareFilm(); film?.web.load(URLRequest(url: URL(string: "https://m.youtube.com/#nfplayer")!))
+            try? await Task.sleep(for: .seconds(5)); if shown, !Room.small || Room.lately("shorts"), !reels.isOpen, cinema?.mode == .closed, UIApplication.shared.applicationState == .active { reels.warm() } }
     }
-    override func didReceiveMemoryWarning() { super.didReceiveMemoryWarning(); page.past = []; if cinema?.mode == .closed { dropFilm() }; if reels.isOpen { reels.lean() } else { reels.clear() } }
+    override func didReceiveMemoryWarning() { super.didReceiveMemoryWarning(); page.past = []; slim() }
+    /// 使っていない用意(閉じてある動画の画面と、ショートの先読み)を手放して、メモリをiPhoneに返す
+    func slim() { if cinema?.mode == .closed { dropFilm() }; if reels.isOpen { reels.lean() } else { reels.clear() } }
+    /// ほかのSNSを見ているあいだ、一覧のページを窓から外して休ませる(App/Nap.swift)。小窓の動画は別のページなので、音は止まらない
+    func nap(_ yes: Bool) { if !yes { web.wake() } else if !shown, arrived, ghost == nil, stale == nil, !turning, !pull.busy, !pull.rising { web.nap(); if cinema?.mode == .closed { film?.web.nap() } } }
+    var list: WKWebView { web }
     private func dropFilm() { if let f = film { home.release(f) }; cinema?.removeFromSuperview(); film = nil; cinema = nil; warm = false }
     func pause(_ yes: Bool) {
         shown = !yes; let m = cinema?.mode ?? .closed; web.still(yes || m != .closed || reels.isOpen); reels.pause(yes)
@@ -592,7 +633,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if yes, m != .closed, !sounding, let f = film, let c = cinema {
             Task { let on = (try? await f.web.evaluateJavaScript("(()=>{const v=document.querySelector('video');return !!v&&!v.paused&&!v.ended})()")) as? Bool == true; guard self.film === f else { return }; if on { c.sure() } else if !self.shown { f.web.still(true) } }
         } else { film?.web.still(m == .closed || (yes && !sounding)) }
-        if !yes, dead { dead = false; cover(); web.reload() } }
+        if !yes { if dead { dead = false; cover(); web.reload() } else if arrived { warmUp() } } }
     /// 今見えている所に、文字を読み終わっていない絵があるか
     func reading() async -> Bool { (try? await web.evaluateJavaScript("[...document.querySelectorAll('.nf-ocr-wait')].some(e=>{const r=e.getBoundingClientRect();return r.height>0&&r.bottom>0&&r.top<innerHeight})")) as? Bool == true }
     func close() { shown = false; look = []; dropFilm(); reels.clear(); home.release(page) }
