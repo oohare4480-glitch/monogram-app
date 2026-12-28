@@ -492,9 +492,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func heard(_ d: [String: Any], _ t: Tab) {
         let nav = d["nav"] as? Bool == true; defer { crest(t) }
         if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", whose, name: "@" + me.trimmingCharacters(in: ["/"])) } }
-        t.menu = d["bar"] as? Bool == true
-        if t === current { if nav { known = true }; let on = known && d["bar"] as? Bool == true, still = t === tabs[0] && d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
-            let hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
+        let has = d["bar"] as? Bool == true, still = d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
+        if has || !still { t.menu = has }
+        if t === current { if nav { known = true }; let on = known && has, hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
         if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; gate = true; bar.isHidden = true }
         if t === tabs[0], nav, gate { gate = false; if t.ready { prepare() } }   // ログインできたら、ほかの画面の用意を始める
         if t === tabs[0] { pill.show(!nav && index == 0 && (d["login"] as? Bool == true || t.web.url?.path.hasPrefix("/accounts/login") == true)) }
