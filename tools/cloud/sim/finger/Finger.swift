@@ -1,5 +1,6 @@
 import XCTest
 import ObjectiveC
+import UIKit
 
 /// 模擬のiPhoneの画面を、本物の指と同じ触り方でさわる。アプリの中から位置を書き換える試験(-demo)では出ない、指を離した瞬間のはね返りや、指の速さの違いを見るため
 final class Finger: XCTestCase {
@@ -47,7 +48,8 @@ final class Finger: XCTestCase {
 /// iPadの画面を、縦と横で順に開いて写真に撮る(tools/cloud/sim/pad.sh)。前半はにせのサイト、後半は本物のYouTubeとX(ログインなし)の並びを見る
 final class Pad: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.yoshihama.checkerapp"), env = ProcessInfo.processInfo.environment
-    private var w: CGFloat = 820, h: CGFloat = 1180, way = "p", count = 0, top: CGFloat { 46 }   // top: 上の段(ロゴ)の真ん中
+    private var w: CGFloat = 820, h: CGFloat = 1180, way = "p", count = 0
+    private let top: CGFloat = 46   // 上の段(ロゴ)の真ん中
     override class func setUp() { super.setUp(); Finger.hurry() }
     private func note(_ s: String) {
         let l = String(format: "%.1f ", Date().timeIntervalSince1970) + s + "\n", out = env["OUT"] ?? "/tmp/pad.txt"

@@ -316,11 +316,22 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             await until("3つとも開く", 240) { home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true }; await nap(4)
             for land in [false, true] {
                 await turn(land); if at != 1 { await swipe(1) }; guard let ig = home.debugHome?.web else { continue }; await show("ig"); await size("インスタ", ig); edges("インスタ", ig); await pull("ig", home.debugPuller, ig) { home.debugHome?.resting == true }
+                _ = try? await ig.evaluateJavaScript("(document.querySelector('a[href=\"/user1/\"]')?.click(),1)"); await until("アカウントが開く", 25) { home.debugGuest?.url?.path == "/user1/" }; await nap(2.5); await show("ig-user"); await size("アカウント", home.debugGuest); home.debugClose(); await nap(2); await show("ig-closed", 2.5)
+                home.settings(); await nap(1.5); await show("ig-settings", 2.5); presentedViewController?.dismiss(animated: false); home.dismiss(animated: false); await nap(1)
                 await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
                 await swipe(1); await swipe(0); guard let y = sites[0] else { continue }; await show("yt"); await size("YouTube", y.debugWeb); await pull("yt", y.debugPuller, y.debugWeb) { y.debugState.rest }
                 y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 90) { y.sounding }; await nap(2); await show("film"); await size("動画", y.debugFilm); await turn(!land); await show("film-turned"); await turn(land); y.debugShrink(); await nap(1.5); await show("mini"); y.debugClose(); await nap(1)
             }
-            await turn(false); await swipe(1); await show("ig-again"); say("END"); return
+            await turn(false); await swipe(1); await show("ig-again")
+            // ほかのアプリと並べた細い窓のまね(iPadだけ)。窓の幅を変えて、3つとも見る
+            if Pad.on, let win = view.window { let was = win.frame
+                for (n, w) in [("n", CGFloat(400)), ("m", 600)] {
+                    way = n; win.frame = CGRect(x: 0, y: 0, width: w, height: was.height); await nap(2.5); say("--- 細い窓 画面\(Int(view.bounds.width))x\(Int(view.bounds.height))"); await show("ig"); await size("インスタ", home.debugHome?.web)
+                    await swipe(2); await show("x"); await size("X", sites[2]?.debugWeb); await swipe(1); await swipe(0); await show("yt"); await size("YouTube", sites[0]?.debugWeb); await swipe(1)
+                }
+                win.frame = was; await nap(2); way = "p"; await show("ig-wide-again")
+            }
+            say("END"); return
         }
         while !home.canHost { await nap(0.2) }; prepare(0); jump(0); guard let y = sites[0] else { say("END"); return }
         y.debugWeb.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=%E5%A4%A9%E6%B0%97")!)); await nap(16)
