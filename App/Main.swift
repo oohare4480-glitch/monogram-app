@@ -186,6 +186,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     @objc private func back() { if tabs[0]?.ready == true { prepare() } }
     #if DEBUG
+    /// 自動の試験(Deck の demo)から見るところ
+    var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, !crown.isHidden, $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
+    func debugRefresh() { if let t = tabs[0] { refresh(t) } }
     private var args: [String] { ProcessInfo.processInfo.arguments }
     /// 起動からの経過(ms)。どこで待たせているかを見る
     private var marks: [String] = []

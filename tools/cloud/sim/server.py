@@ -1,0 +1,56 @@
+"""試験用のにせのサイト(インスタ・YouTube・X)。GitHubの使い捨てのMacの中だけで動かす。
+その Mac の /etc/hosts で、3つのサイトの名前をこのサーバーへ向けるので、本物のサイトには一度もつながらない。
+  sudo python3 server.py 証明書.pem 鍵.pem 動画.mp4 記録ファイル"""
+import http.server, json, socket, ssl, sys, time
+from urllib.parse import urlparse
+CERT, KEY, CLIP, LOG = sys.argv[1:5]; MOVIE = open(CLIP, 'rb').read()
+HEAD = '<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+GOOD = ['駅前のパン屋でくるみパンを買った。焼きたてでとてもおいしかった', '夕焼けがきれいだったので、川まで歩いた', '猫が膝の上で寝ているので動けない', '新しいカメラで花の写真をたくさん撮った', '友だちとカレーを作って食べた']
+IG = HEAD + '''<style>body{margin:0;background:#fff;font:15px system-ui}@media(prefers-color-scheme:dark){body{background:#0c1014;color:#fff}}.top{position:fixed;top:0;left:0;right:0;z-index:5;background:#e44;display:flex;height:44px;align-items:center;justify-content:space-between;padding:0 16px;box-sizing:border-box;transition:transform .3s}.top.off{transform:translateY(-60px)}h1{margin:0}#nav{position:fixed;bottom:0;left:0;right:0;height:50px;background:#fff}article{padding:12px 16px 40px;border-bottom:1px solid #999}.p{height:380px;margin:10px 0}main{padding-top:44px}</style>
+<div class="top" id="top"><h1><div role="button"><svg aria-label="Instagram" width="100" height="28"></svg></div></h1><a id="plus" href="#"><svg width="24" height="24"></svg></a><a href="/notifications/"><svg width="24" height="24"></svg><span style="background:rgb(255,48,64);width:8px;height:8px;display:inline-block"></span></a></div>
+<main id="list"></main><div id="nav"><a href="/"></a><a href="/direct/inbox/"></a><a href="/explore/"></a><a href="/me_test/"><img alt=""></a></div>
+<script>const G=%s,add=(k)=>{for(let i=0;i<k;i++){const n=list.childElementCount,a=document.createElement('article');a.innerHTML=`<header><a href="/user${n}/">user${n}</a></header><div class="p" style="background:hsl(${n*47%%360} 60%% 70%%)"></div><section><a href="/p/x${n}/"><time datetime="2026-12-26">1時間</time></a></section><div><span dir="auto">${G[n%%5]} ${n}</span></div>`;list.append(a)}};
+// 本物と同じく、起動の画面(まっ白)のあとに、少し遅れて一覧が出る
+setTimeout(()=>add(14),700);const t=document.getElementById('top');let l=0;addEventListener('scroll',()=>{if(Math.abs(scrollY-l)>4){t.classList.toggle('off',scrollY>l&&scrollY>60);l=scrollY}if(scrollY+innerHeight>document.body.scrollHeight-900)add(6)})</script></html>''' % GOOD
+X = HEAD + '''<meta name="theme-color" content="#FFFFFF"><style>body{margin:0;font:15px system-ui;background:#fff}</style><div id="react-root"><div id="top" style="position:fixed;top:0;left:0;right:0;background:#fff;z-index:3;transition:transform .2s"><div style="height:53px;display:flex;align-items:center;padding:0 16px"><div><button data-testid="DashButton_ProfileIcon_Link" style="width:32px;height:32px;padding:0;border:0"><img src="data:," width=32 height=32></button></div></div><div style="height:53px;border-bottom:1px solid #ddd;padding:16px;box-sizing:border-box">おすすめ　　フォロー中</div></div>
+<main style="padding-top:106px"><div id="feed" style="position:relative"></div></main><a data-testid="AppTabBar_Home_Link" href="/home" style="position:fixed;bottom:0;left:0;right:0;height:80px;background:#fff">ホーム</a></div><div id="layers"></div><script>
+const G=%s,feed=document.getElementById('feed'),H=300,cells=[];let gen=0;feed.style.height='90000px';
+const html=(n)=>`<article data-testid="tweet" role="article"><div style="padding:12px 16px;border-bottom:1px solid #ddd;height:275px;background:hsl(${(n*31+gen*90)%%360} 70%% 95%%)"><a href="/u${n}">なまえ${n}</a> <a href="/u${n}/status/${n}"><time datetime="2026-12-28">${n}分</time></a><div data-testid="tweetText" lang="ja" dir="auto"><span>${gen?'新しい投稿 ':''}${G[n%%5]} #${n}</span></div></div></article>`;
+const draw=()=>{const a=Math.max(0,Math.floor(scrollY/H)-3);for(let n=a;n<a+12;n++){const c=cells[n%%12];if(c.n===n+'/'+gen)continue;c.n=n+'/'+gen;c.style.transform=`translateY(${n*H}px)`;c.innerHTML=html(n)}};
+setTimeout(()=>{for(let i=0;i<12;i++){const c=document.createElement('div');c.dataset.testid='cellInnerDiv';c.style.cssText='position:absolute;left:0;right:0';feed.append(c);cells.push(c)}draw()},600);
+let l=0;addEventListener('scroll',()=>{document.getElementById('top').style.transform=scrollY>l&&scrollY>60?'translateY(-53px)':'';l=scrollY;if(cells.length)draw()});
+document.querySelector('[data-testid=AppTabBar_Home_Link]').addEventListener('click',async(e)=>{e.preventDefault();await fetch('/i/api/graphql/abc/HomeTimeline?x=1');gen++;draw()});
+document.querySelector('[data-testid=DashButton_ProfileIcon_Link]').addEventListener('click',()=>{layers.innerHTML='<div data-testid="mask" style="position:fixed;inset:0;background:#0006;z-index:9"></div><div style="position:fixed;inset:0 25%% 0 0;background:#fff;z-index:10;padding:30px">プロフィール<br>ブックマーク</div>'})</script></html>''' % GOOD
+YT = '''<meta name="theme-color" content="#ffffff"><style>body{margin:0;font:15px system-ui;background:#fff}ytm-mobile-topbar-renderer{display:block;height:48px;position:fixed;top:0;left:0;right:0;background:#4e4;z-index:3}ytm-rich-item-renderer{display:block;height:290px}.t{height:220px}</style><ytm-app><ytm-mobile-topbar-renderer><button class="topbar-button-search-button">検索</button></ytm-mobile-topbar-renderer><div class="page-container" style="padding-top:48px"></div></ytm-app><script>
+const G=%s;setTimeout(()=>{for(let i=0;i<40;i++){const a=document.createElement('ytm-rich-item-renderer');a.innerHTML=`<a href="/watch?v=aaaaaaaaa${10+i}"><div class="t" style="background:hsl(${i*67%%360} 60%% 60%%)"></div>${G[i%%5]} ${i}</a>`;document.querySelector('.page-container').append(a)}},900)</script>''' % GOOD
+# 動画の画面。本物と同じく、画面が隠れたら自分で止めようとする。1秒ごとに、どこまで流れたかをサーバーへ知らせる
+FILM = '''<div style="height:48px"></div><div id="player-container-id"><div id="movie_player"><video id="v" playsinline webkit-playsinline style="width:100%;aspect-ratio:16/9;background:#000"></video></div></div><p>試験の動画</p><script>
+const go=()=>{if(location.pathname!=='/watch')return;v.src='/clip.mp4';v.play().catch(e=>fetch('/tick?err='+encodeURIComponent(e)))};go();
+document.addEventListener('visibilitychange',()=>{fetch('/tick?page-saw='+document.visibilityState,{keepalive:true});if(document.hidden)v.pause()});
+document.addEventListener('click',(e)=>{const a=e.target.closest('a[href]');if(a){e.preventDefault();history.pushState({},'',a.href);go()}});
+setInterval(()=>fetch('/tick?t='+v.currentTime.toFixed(1)+'&paused='+v.paused+'&vis='+document.visibilityState,{keepalive:true}).catch(()=>{}),1000)</script>'''
+# 動画の画面は、住所の最後が #nfplayer(サーバーからは見えない)なので、ページの中で選ぶ
+TUBE = HEAD + '<body style="margin:0;background:#fff"><script>const P=%s;document.write(P[+(location.pathname==="/watch"||location.hash==="#nfplayer")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
+class S(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    def log_message(self, *a): pass
+    def out(self, body, kind='text/html; charset=utf-8', code=200, more={}):
+        self.send_response(code); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control', 'no-store')
+        for k, v in more.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        u, host = urlparse(self.path), self.headers.get('Host', ''); open(LOG, 'a').write('%.2f %s %s\n' % (time.time(), host, self.path[:160]))
+        if u.path == '/tick': return self.out(b'', 'text/plain')
+        if u.path == '/clip.mp4':
+            r = self.headers.get('Range', ''); n = len(MOVIE)
+            if not r.startswith('bytes='): return self.out(MOVIE, 'video/mp4', more={'Accept-Ranges': 'bytes'})
+            a, _, b = r[6:].partition('-'); a = int(a or 0); b = min(n - 1, int(b) if b else n - 1)
+            return self.out(MOVIE[a:b + 1], 'video/mp4', 206, {'Accept-Ranges': 'bytes', 'Content-Range': f'bytes {a}-{b}/{n}'})
+        if 'HomeTimeline' in u.path: time.sleep(0.4); return self.out(b'{}', 'application/json')
+        time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else TUBE
+        self.out(page.encode())
+    do_POST = do_GET
+class V(http.server.ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+    def server_bind(self): self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0); super().server_bind()
+s = V(('::', int(sys.argv[5]) if len(sys.argv) > 5 else 443), S); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(CERT, KEY); s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()

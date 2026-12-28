@@ -1,5 +1,5 @@
 # iPhoneアプリを GitHub の Mac で作る(手元に Mac がないため)。自動では動かない。
-# 動かすのは手元から: python tools/cloud/ios.py --run build(作れるか試すだけ) / --run upload(TestFlight へ)
+# 動かすのは手元から: python tools/cloud/ios.py --run build(作れるか試すだけ) / --run test(iPhoneの模擬機で動かす) / --run upload(TestFlight へ)
 # 公開の置き場(monogram-app)で動かす。無料で使えるが、動かした記録もだれでも見られる。署名の記録には開発者の本名が出るので、
 #   ・画面に出る記録は、名前のところを *** にしてから出す
 #   ・残すファイル(Artifacts)は、名前の入らないものだけを1つずつ選ぶ
@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "build=作れるか試すだけ(Apple の鍵は使わない) / upload=署名して TestFlight に上げる"
+        description: "build=作れるか試すだけ(Apple の鍵は使わない) / test=にせのサイトとiPhoneの模擬機で動かして確かめる / upload=署名して TestFlight に上げる"
         type: choice
-        options: [build, upload]
+        options: [build, test, upload]
         default: build
       mac:
         description: "使う Mac。macos-26(Apple のチップ)が混んでいるときは、Intel の macos-26-intel"
@@ -40,6 +40,10 @@ jobs:
         if: inputs.mode == 'build'
         run: bash tools/cloud/build_ios.sh build
 
+      - name: iPhoneの模擬機で動かして確かめる(鍵は使わない)
+        if: inputs.mode == 'test'
+        run: bash tools/cloud/sim/run.sh
+
       - name: 署名して TestFlight に上げる
         if: inputs.mode == 'upload'
         env:
@@ -60,6 +64,7 @@ jobs:
         with:
           name: ios-logs-${{ github.run_number }}
           path: |
+            build/sim/out
             build/ios/logs/archive.log
             build/ios/logs/info.txt
             build/ios/logs/xcode-version.txt

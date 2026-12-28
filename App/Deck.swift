@@ -20,7 +20,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(forget), name: UIApplication.didEnterBackgroundNotification, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Deck, _: UITraitCollection) in me.forget() }
         #if DEBUG
-        let a = ProcessInfo.processInfo.arguments
+        let a = ProcessInfo.processInfo.arguments; if a.contains("-demo") { Task { await demo() } }
         if let i = a.firstIndex(of: "-site"), let n = Int(a[i + 1]) { Task { while !home.canHost { try? await Task.sleep(for: .milliseconds(100)) }; prepare(n); jump(n)
             if a.contains("-reeltest"), let t = sites[n] { await t.reelTest(); return }   // ショートを自動で送り、次が始まるまでの時間を測る
             guard let k = a.firstIndex(of: "-sitejs"), let w = sites[n]?.debugWeb, let u = URL(string: a[k + 1]) else { return }   // -sitejs URL 秒 JSファイル : その画面で測る
@@ -133,6 +133,53 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         super.didReceiveMemoryWarning(); tight = true; looks = [:]; guard !moving else { return }
         for (k, s) in sites where k != at && !s.sounding { s.close(); s.willMove(toParent: nil); s.view.removeFromSuperview(); s.removeFromParent(); sites[k] = nil }
     }
+    #if DEBUG
+    private final class Pulse { var last = 0.0, gaps: [Double] = []; @objc func tick(_ l: CADisplayLink) { if last > 0 { gaps.append((l.timestamp - last) * 1000) }; last = l.timestamp } }
+    /// -demo : にせのサイトで、切り替え・読み直し・流し続けるのを自動で試し、書類フォルダの demo.txt に書く(tools/cloud/sim)
+    private func demo() async {
+        var lines: [String] = []; let out = URL.documentsDirectory.appending(path: "demo.txt"), clock = CACurrentMediaTime
+        func say(_ s: String) { lines.append(String(format: "%.2f ", Date().timeIntervalSince1970) + s); try? lines.joined(separator: "\n").write(to: out, atomically: true, encoding: .utf8) }
+        func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func check(_ n: String, _ ok: Bool, _ more: String = "") { say((ok ? "OK " : "NG ") + n + " " + more) }
+        func until(_ n: String, _ most: Double, _ f: () -> Bool) async { let t = clock(); while !f() { if clock() - t > most { say("NG " + n + " 待っても来ない"); return }; await nap(25) }; say("OK \(n) \(Int((clock() - t) * 1000))ms") }
+        func roll(_ w: WKWebView, _ d: CGFloat, _ n: Int, _ see: () -> Void) async { for _ in 0..<n { let s = w.scrollView; s.contentOffset.y = max(0, s.contentOffset.y + d); await nap(16); see() } }
+        func beat(_ n: String, _ f: () async -> Void) async { let p = Pulse(), l = CADisplayLink(target: p, selector: #selector(Pulse.tick)); l.add(to: .main, forMode: .common); await f(); l.invalidate(); say("--- \(n): \(p.gaps.count)コマ 34ms超え\(p.gaps.filter { $0 > 34 }.count)回 最大\(Int(p.gaps.max() ?? 0))ms") }
+        func clean() -> Bool { !moving && cards.isEmpty && stage.isHidden && cap.isHidden && [0, 1, 2].allSatisfy { page($0)?.view.isHidden != ($0 == at) } }
+        func js(_ w: WKWebView?, _ s: String) async -> String { guard let w else { return "-" }; return (try? await w.callAsyncJavaScript("return String(" + s + ")", contentWorld: .page)) as? String ?? "失敗" }
+        /// 指で引く動きのまね
+        func swipe(_ to: Int, hold: Int = 0) async {
+            let t = clock(); lift(); let cost = Int((clock() - t) * 1000), from = pos; for k in 1...16 { place(from + (CGFloat(to) - from) * 0.5 * CGFloat(k) / 16); await nap(12) }; await nap(hold)
+            say("--- 写しを取る\(cost)ms"); settle(to, 2)
+        }
+        await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }; guard let ig = home.debugHome?.web else { say("END"); return }; await nap(800)
+        var gone = 0; let see = { if self.home.debugHome?.crown != true { gone += 1 } }
+        await beat("インスタを送る") { await roll(ig, 24, 80, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see) }; check("送ってもロゴの段が消えない", gone == 0, "消えた\(gone)回 位置\(Int(ig.scrollView.contentOffset.y))"); await nap(500)
+
+        await beat("Xへ") { await swipe(2, hold: 1200); await until("めくり終わる", 5) { clean() } }; await until("Xのホームが出る", 30) { sites[2]?.debugWeb.alpha == 1 && sites[2]?.debugState.bar == true }; guard let x = sites[2] else { say("END"); return }; await nap(1200)
+        let y0 = x.debugState.top; var moved = 0; let eye = { let s = x.debugState; if s.top != y0 || !s.bar { moved += 1 } }
+        await beat("Xを送る") { await roll(x.debugWeb, 24, 80, eye); await roll(x.debugWeb, -18, 40, eye); await roll(x.debugWeb, 30, 40, eye) }; check("Xを送っても、上の段と画面の位置が変わらない", moved == 0, "変わった\(moved)回 高さ\(y0)"); await nap(500)
+        x.debugWeb.scrollView.contentOffset.y = 0; await nap(300); await beat("Xの読み直し") { x.debugAgain(); await nap(250); await until("Xの読み直しが終わる", 12) { x.debugState.rest } }
+        check("Xは中身だけ新しくなる", await js(x.debugWeb, "document.body.innerText.includes('新しい投稿')") == "true" && x.debugWeb.scrollView.transform == .identity); await nap(500)
+        _ = await js(x.debugWeb, "dispatchEvent(new Event('nf-me'))"); await nap(1200); check("Xのメニューが開いたら段が引っ込む", !x.debugState.bar && x.debugState.top == y0); _ = await js(x.debugWeb, "(layers.innerHTML='',1)"); await nap(600); check("閉じたら戻る", x.debugState.bar && x.debugState.top == y0)
+
+        await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; gone = 0; await nap(300)
+        await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
+        for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
+        ig.scrollView.contentOffset.y = 0; await nap(300); await beat("インスタの読み直し") { home.debugRefresh(); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(400)
+
+        await swipe(0); await until("めくり終わる", 5) { clean() }; await until("YouTubeのホームが出る", 30) { sites[0]?.debugWeb.alpha == 1 }; guard let y = sites[0] else { say("END"); return }; await nap(1000)
+        await beat("YouTubeの読み直し") { y.debugAgain(); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; await nap(500)
+        y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 20) { y.sounding }; await nap(2500)
+        func away(_ n: String) async {
+            let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
+            while UIApplication.shared.applicationState != .background { if clock() - t > 40 { say("NG 閉じられない"); return }; await nap(100) }; let left = clock()
+            while UIApplication.shared.applicationState != .active { await nap(200) }; let off = clock() - left, b = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1
+            check(n + " アプリを閉じているあいだも流れ続ける", b - a > off * 0.85, String(format: "閉じていた%.1f秒 進んだ%.1f秒", off, b - a) + " 再生中=\(y.sounding)")
+        }
+        await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); await away("BG2"); await nap(1000)
+        say("END")
+    }
+    #endif
     // 上の段から横向きに払い始めたときだけ動く。その間は、画面側のスクロールや戻る動きより先に見る
     private func top(_ g: UIGestureRecognizer) -> Bool { g.location(in: view).y < brim + 6 }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { t.location(in: view).y < brim + 6 && presentedViewController == nil && (moving || ((at != 1 || home.canSwitch) && sites[at]?.watching != true)) }
@@ -405,6 +452,10 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var debugFilm: WKWebView? { film?.web }
     var debugReels: Reels { reels }
     func debugShorts() { tapped(1) }
+    var debugState: (top: CGFloat, bar: Bool, rest: Bool) { (top.constant, !bar.isHidden, !turning && !pull.busy && stale == nil) }
+    func debugAgain() { again() }
+    func debugPlay(_ s: String) { play(s, [:]) }
+    func debugShrink() { cinema?.shrink() }
     private final class Beat { var last = 0.0, gaps: [Double] = []; @objc func tick(_ l: CADisplayLink) { if last > 0 { gaps.append((l.timestamp - last) * 1000) }; last = l.timestamp } }
     func reelTest() async {
         func now() -> Double { CACurrentMediaTime() * 1000 }; var log = ["ロックダウン=\(home.conf.defaultWebpagePreferences.isLockdownModeEnabled) 発熱=\(ProcessInfo.processInfo.thermalState.rawValue)"]

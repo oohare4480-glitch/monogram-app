@@ -364,11 +364,11 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   const push0 = history.pushState;
   history.pushState = function (a, b, u) {
     try { const p = u == null ? location.pathname : new URL(u, location.href).pathname; if (p !== at) { if (performance.now() - tapAt < 2000) slid(p, tapBack); at = p; step(p, tapBack); } } catch {}
-    return push0.apply(this, arguments);
+    const r = push0.apply(this, arguments); setTimeout(checkCrown, 0); return r;   // 画面が替わったら、アプリの段もすぐ引っ込める
   };
   const swap0 = history.replaceState;
   history.replaceState = function () { const v = swap0.apply(this, arguments); const p = location.pathname; if (p !== at) { at = p; if (guest) trail[trail.length - 1] = p; } return v; };
-  addEventListener("popstate", () => { const p = location.pathname; if (p !== at) { if (tapBack && performance.now() - tapAt < 2000) slid(p, true); at = p; step(p, true); } }, true);
+  addEventListener("popstate", () => { const p = location.pathname; if (p !== at) { if (tapBack && performance.now() - tapAt < 2000) slid(p, true); at = p; step(p, true); } setTimeout(checkCrown, 0); }, true);
   // 投稿に失敗したとき、Web版は理由を出さないことがあるので、インスタの返事を伝える
   const open0 = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (m, u) {
