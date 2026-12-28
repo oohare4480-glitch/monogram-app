@@ -332,8 +332,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             for land in [false, true] {
                 await turn(land); if at != 1 { await swipe(1) }; guard let ig = home.debugHome?.web else { continue }; await show("ig"); await size("インスタ", ig); edges("インスタ", ig); await pull("ig", home.debugPuller, ig) { home.debugHome?.resting == true }
                 _ = try? await ig.evaluateJavaScript("(document.querySelector('a[href=\"/user1/\"]')?.click(),1)"); await until("アカウントが開く", 25) { home.debugGuest?.url?.path == "/user1/" }; await nap(2.5); await show("ig-user"); await size("アカウント", home.debugGuest); home.debugClose(); await nap(2); await show("ig-closed", 2.5)
-                home.settings(); await nap(1.5); await show("ig-settings", 2.5); presentedViewController?.dismiss(animated: false); home.dismiss(animated: false); await nap(1)
-                await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
+                home.settings(); await until("設定の窓が出る", 20) { home.debugSheet != nil }; await nap(1.5); await show("ig-settings", 2.5); say("--- 設定の窓 \(home.debugSheet ?? .zero)"); home.dismiss(animated: false); await until("設定の窓が閉じる", 10) { home.debugSheet == nil }; await nap(1)
+                await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); x.debugSettings(); await until("Xでも設定の窓が出る", 20) { home.debugSheet != nil }; await nap(1); home.dismiss(animated: false); await until("Xでも設定の窓が閉じる", 10) { home.debugSheet == nil }; await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
                 await swipe(1); await swipe(0); guard let y = sites[0] else { continue }; await show("yt"); await size("YouTube", y.debugWeb); await pull("yt", y.debugPuller, y.debugWeb) { y.debugState.rest }
                 y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 90) { y.sounding }; await nap(2); await show("film"); await size("動画", y.debugFilm); await turn(!land); await show("film-turned"); await turn(land); y.debugShrink(); await nap(1.5); await show("mini"); y.debugClose(); await nap(1)
             }
@@ -823,6 +823,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func debugTop() { tapped(0) }
     var debugPill: Bool { !pill.isHidden }
     var debugGhost: Bool { ghost != nil }
+    func debugSettings() { sift.sendActions(for: .touchUpInside) }
     var debugSift: Bool { !sift.isHidden && sift.alpha > 0 && sift.superview != nil }
     func debugHome() { heard(["home": true, "top": Double(web.bounds.height - 80)]) }
     var debugTrace: [CGFloat] { pull.trace }

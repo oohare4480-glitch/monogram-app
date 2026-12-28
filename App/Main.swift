@@ -256,6 +256,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var debugPill: Bool { !pill.isHidden }
     var debugOld = 0.0
     var debugTrace: [CGFloat] { tabs[0]?.pull?.trace ?? [] }
+    /// 開いている設定の窓の大きさ(開いていなければ nil)
+    var debugSheet: CGSize? { presentedViewController.flatMap { $0.isBeingDismissed ? nil : $0.viewIfLoaded?.bounds.size } }
     var debugPuller: Pull? { tabs[0]?.pull }
     var debugGuest: WKWebView? { host == nil ? nil : guest?.web }
     func debugClose() { close() }
@@ -642,7 +644,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func webExtensionController(_ c: WKWebExtensionController, openWindowsFor x: WKWebExtensionContext) -> [any WKWebExtensionWindow] { [self] }
     func webExtensionController(_ c: WKWebExtensionController, focusedWindowFor x: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { self }
     func webExtensionController(_ c: WKWebExtensionController, presentActionPopup a: WKWebExtension.Action, for x: WKWebExtensionContext) async throws {
-        guard let p = a.popupViewController else { return }
+        guard let p = a.popupViewController else { return }; if Pad.on { present(Pad.framed(p), animated: true); return }
         p.modalPresentationStyle = .pageSheet; p.sheetPresentationController?.detents = [.medium(), .large()]; p.sheetPresentationController?.prefersGrabberVisible = true
         present(p, animated: true)
     }

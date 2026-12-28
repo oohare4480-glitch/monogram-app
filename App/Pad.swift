@@ -38,6 +38,11 @@ import WebKit
     static func edge(_ t: Any, _ a: Selector) -> UIPanGestureRecognizer {
         if on { return Margin(target: t, action: a) }; let g = UIScreenEdgePanGestureRecognizer(target: t, action: a); g.edges = .left; return g
     }
+    /// フィルターの設定の窓を、真ん中に出る枠に入れる。WebKitは、iPadでは「ボタンから出る吹き出し」として作るので、そのまま出すと、出す場所がなくて落ちる(試験 #115)
+    static func framed(_ p: UIViewController) -> UIViewController {
+        let n = UINavigationController(rootViewController: p), b = n.navigationBar; b.scrollEdgeAppearance = b.standardAppearance; p.navigationItem.title = "フィルターの設定"
+        n.modalPresentationStyle = .formSheet; n.preferredContentSize = CGSize(width: 440, height: 660); n.overrideUserInterfaceStyle = .light; return n
+    }
     /// 出す場所を決めないとiPadで落ちるもの(下から出るメニューなど)を、真ん中に出す
     static func center(_ c: UIViewController, on v: UIView) {
         guard let p = c.popoverPresentationController else { return }
