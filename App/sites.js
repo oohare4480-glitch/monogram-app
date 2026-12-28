@@ -164,7 +164,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
     if (film) return movie(); if (reel) return reelState();
     const p = location.pathname;
-    ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > (!YT && /^\/(login|i\/flow)/.test(p) && D.querySelector("input") ? 0 : 40) && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
+    ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > (!YT && /^\/(login|i\/(flow|jf))/.test(p) && D.querySelector("input") ? 0 : 40) && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
     if (YT) {
       if (loud && /^\/shorts\//.test(p)) { const v = D.querySelector("#movie_player video"), m = D.querySelector("#movie_player"); if (v?.currentTime > 0 && !v.paused) { loud = false; try { if (m.isMuted?.()) m.unMute(); } catch {} } }   // 自分で開いたショートは、音を出す
       if (/^\/shorts\//.test(p)) return { mode: "none", ready };   // ショートの最中は、位置を測らない(払っている途中の引っかかりになる)
@@ -175,7 +175,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     }
     // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
     if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
-    return { mode: p === "/" || /^\/(login|i\/flow)/.test(p) ? "bar" : "none", n: 0, ready };
+    return { mode: p === "/" || /^\/(login|i\/(flow|jf))/.test(p) ? "bar" : "none", n: 0, ready };
   };
   const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };
   const soon = () => { wait ||= setTimeout(tell, YT && shown && !film && location.pathname === "/" ? 250 : 60); };   // YouTubeの一覧では上の段が変わらないので、たまに見るだけにする

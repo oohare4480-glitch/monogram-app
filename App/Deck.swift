@@ -395,9 +395,11 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if let o = d["open"] as? String { play(o, d); return }
         if let id = d["short"] as? String { showReels(id); return }
         if let ok = d["fresh"] as? Bool { guard turning else { return }; if ok { turning = false; pull.finish { [weak self] in self?.dress() } } else { rough = true; hard() }; return }
-        if fresh { return }; if d["ready"] as? Bool == true { reveal() }; state = d; dress(); if d["signed"] as? Bool == true { Accounts.seen(side, name: d["who"] as? String) }; if let u = d["me"] as? String { portrait(u) }; if kind == .x, path == "/" || path.hasPrefix("/login") || path.hasPrefix("/i/flow") { LastScreen.clear(side: side); uncover() }
+        if fresh { return }; if d["ready"] as? Bool == true { reveal() }; state = d; dress(); if d["signed"] as? Bool == true { Accounts.seen(side, name: d["who"] as? String) }; if let u = d["me"] as? String { portrait(u) }; if kind == .x, signing { LastScreen.clear(side: side); uncover() }
     }
     private var path: String { web.url?.path ?? "/" }
+    /// Xの、ログインしていないときの画面か
+    private var signing: Bool { let p = path; return p == "/" || ["/login", "/logout", "/i/flow", "/i/jf"].contains { p.hasPrefix($0) } }
     /// アプリを閉じたとき、流れていた動画の続きを流してもらう(流すかどうかは App/sites.js が決める)
     @objc private func left() {
         keep()
@@ -517,7 +519,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         let host = web.url?.host ?? "", mine = kind.inside.prefix(2).contains { host == $0 || host.hasSuffix("." + $0) } || host.isEmpty
         let m = reels.isOpen ? "none" : mine ? state["mode"] as? String ?? "bar" : "none", n = CGFloat(truncating: state["n"] as? NSNumber ?? 0)
         strip.isHidden = m != "bar"; bar.isHidden = m != "bar"; sift.isHidden = m != "bar"; find.isHidden = kind == .x || m != "bar"; face.isHidden = kind != .x || m != "bar" || (n == 0 && state["feed"] as? Bool != true); face.showsMenuAsPrimaryAction = n == 0; find.alpha = state["find"] as? Bool == true ? 1 : 0
-        pill.show(!host.isEmpty && !reels.isOpen && (!mine || (kind == .x && (path == "/" || path == "/login" || path.hasPrefix("/i/flow") || path.hasPrefix("/logout")))))
+        pill.show(!host.isEmpty && !reels.isOpen && (!mine || (kind == .x && signing)))
         page.free = !mine; if !mine { LastScreen.clear(side: side); uncover() }; if web.isOpaque == mine { web.isOpaque = !mine; web.backgroundColor = mine ? .clear : .white; web.scrollView.backgroundColor = web.backgroundColor; web.overrideUserInterfaceStyle = mine ? .unspecified : .light }   // AppleやGoogleのログイン画面は地の色を持たないことがあり、黒い地に黒い字になる
         if kind == .youtube {
             let p = path, deep = (m == "bar" || p == "/results") && mine && !Self.roots.contains(p) && p != "/feed/library" && !p.hasPrefix("/shorts") && web.canGoBack; aback.isHidden = !deep && !(reels.isOpen && reels.fromList); if deep { sift.isHidden = true }
