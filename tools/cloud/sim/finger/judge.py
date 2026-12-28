@@ -15,9 +15,8 @@ for l in open(sys.argv[1], encoding='utf8'):
         runs[-1]['a'].append((t, v, f, float(p[5]) if len(p) > 5 else 0)); runs[-1]['top'] = float(p[6]) if len(p) > 6 else 115
 # 離したところ(指→待)と、読み直しが済んで戻るところ
 cut = []
-for i, r in enumerate(runs):
-    a = r['a']; go = next((k for k in range(1, len(a)) if '待' in a[k][2] and '待' not in a[k - 1][2]), None); done = next((k for k in range(len(a) - 1, 0, -1) if a[k][1] > 50), None)
-    r['go'], r['done'], r['n'] = go, done, '%d-%s' % (i + 1, r['host'].split('.')[-2])
+def find(a): return next((k for k in range(1, len(a)) if '待' in a[k][2] and '待' not in a[k - 1][2]), None), next((k for k in range(len(a) - 1, 0, -1) if a[k][1] > 50), None)
+for i, r in enumerate(runs): (r['go'], r['done']), r['n'] = find(r['a']), '%d-%s' % (i + 1, r['host'].split('.')[-2])
 if '--frames' in sys.argv:
     # 最後の2つは、比べる絵(一覧が元の位置にあるとき)の時刻と、一覧の上の端
     for i, r in enumerate(runs):
@@ -31,23 +30,38 @@ if len(sys.argv) > 2:
     for l in open(sys.argv[2], encoding='utf8'):
         p = l.split()
         if len(p) in (6, 7) and p[0] == '見た目': seen.setdefault(p[1], []).append(tuple(map(float, p[2:])))
+def blink(r):
+    """戻り始める1コマだけ、申告が0になることがある(動きを頼んだ直後、描く係に届く前の値を読んだだけ)。録画にも、そのとき上へ跳んだコマが写っていなければ、数えない"""
+    a, pics = r['a'], [x for n, v in seen.items() if n.startswith(r['n'] + '-') for x in v if x[2] < 14]; skip = 0
+    for k in range(len(a) - 2, 0, -1):
+        if a[k][1] < 1 and a[k - 1][1] > 20 and a[k + 1][1] > 20:
+            near = [x for x in pics if a[k - 1][0] - .02 < x[0] < a[k + 1][0] + .04]
+            if len(near) > 1 and min(x[1] for x in near) > a[min(k + 3, len(a) - 1)][1] - 8: del a[k]; skip += 1
+    if skip: print('--', r['n'], '録画に写っていない「1コマだけ0」を%d回とばした' % skip); r['go'], r['done'] = find(a)
 def look(r, part):
     """録画に写っている位置が、アプリの申告どおりか。描かれるまでに1〜2コマかかるので、いちばん合う遅れを探してからくらべる"""
     n = r['n'] + '-' + part; s = [x for x in seen.get(n, []) if x[2] < 14]; a = r['a']
+    b_ = [b for b in a if '流' not in b[2] or b[1] > .5]   # 一番上へ流れている途中は、写っているのが別の投稿なので、位置をくらべられない(#167)
+    if '流' in a[0][2] and b_: s = [x for x in s if x[0] > b_[0][0] - .03]
     if not seen: return
     if len(s) < 5: ok(n + ' 見た目: 録画から位置を測れる', len(seen.get(n, [])) == 0 and '流' in a[0][2], '測れたコマ%d/%d' % (len(s), len(seen.get(n, [])))); return
-    def off(late):   # 記録のない時刻のコマは、くらべない
-        d = [min(q) for q in ([abs(x[1] - b[1]) for b in a if abs(b[0] - (x[0] - late)) < .026] for x in s) if q]; return sorted(d) if len(d) >= max(5, len(s) * .3) else [99] * 5
-    late = min((k * .01 for k in range(-6, 7)), key=lambda k: sum(min(20, v) for v in off(k)) / len(off(k))); d = off(late)
+    def off(late):
+        d = []
+        for x in s:   # 前後1コマの申告の間に入っていれば、合っている。申告が抜けている間(離した瞬間に写しを作っていて、30ミリ秒より長くあく)と、記録のない時刻のコマは、くらべない
+            t = x[0] - late; p, q = [b for b in b_ if b[0] <= t], [b for b in b_ if b[0] > t]; w = [b[1] for b in b_ if abs(b[0] - t) < .026]
+            if w and not (p and q and q[0][0] - p[-1][0] > .03): d.append(max(0, min(w) - x[1], x[1] - max(w)))
+        return sorted(d) if len(d) >= max(5, len(s) * .3) else [99] * 5
+    late = min((k * .01 for k in range(-6, 7)), key=lambda k: (round(sum(min(20, v) for v in off(k)) / len(off(k)), 2), abs(k))); d = off(late)
     ok(n + ' 見た目: 申告した位置に描かれている', d[int(len(d) * .9)] < 4, '測れたコマ%d/%d 録画の遅れ%.2f秒 ずれ 真ん中%.1f 9割%.1f 最大%.1f' % (len(s), len(seen[n]), late, d[len(d) // 2], d[int(len(d) * .9)], d[-1]))
-    rest = [x[1] for x in s if any('待' in b[2] and abs(b[1] - 56) < .6 for b in a if abs(b[0] - (x[0] - late)) < .02)]
+    def told(x): return min(b_, key=lambda b: abs(b[0] - (x[0] - late)))   # そのコマのとき、アプリが申告していた位置
+    rest = [x[1] for x in s if '待' in told(x)[2] and abs(told(x)[1] - 56) < .6 and abs(told(x)[0] - (x[0] - late)) < .02]
     if part == '離す' and rest: ok(n + ' 見た目: 下がったまま待つ', all(abs(v - 56) < 4 for v in rest), '%.1f〜%.1f %dコマ' % (min(rest), max(rest), len(rest)))
     ok(n + ' 見た目: 下のメニューが動かない', max(x[3] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[3] for x in s))
     if len(s[0]) > 4 and not (part == '離す' and '流' in a[0][2]): ok(n + ' 見た目: 上の段が動かない', max(x[4] for x in s) < 6, '明るさの変わり方 最大%.1f' % max(x[4] for x in s))   # Xの「おすすめ・フォロー中」と、アプリの帯
 def ok(n, c, more=''):
     global bad; bad += not c; print(('OK ' if c else 'NG ') + n, more)
 for r in runs:
-    a, n, go = r['a'], r['n'], r['go']; top = max(x[1] for x in a); hand = [x for x in a if '指' in x[2] and '待' not in x[2]]
+    blink(r); a, n, go = r['a'], r['n'], r['go']; top = max(x[1] for x in a); hand = [x for x in a if '指' in x[2] and '待' not in x[2]]
     if hand and max(x[3] for x in hand) > 40:
         # iPhoneの一覧は、端より先へ引くと、指の動きをこの式で縮めて付いてくる
         far = max(hand, key=lambda x: x[3]); want = (1 - 1 / (far[3] * .55 / 800 + 1)) * 800; ok(n + ' 引いているあいだ、指に付いてくる', want * .8 < far[1] < want * 1.25, '指%.0f 一覧%.0f ふつうは%.0f' % (far[3], far[1], want))
