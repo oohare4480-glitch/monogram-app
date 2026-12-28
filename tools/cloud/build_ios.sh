@@ -37,6 +37,9 @@ APP="$ARCHIVE/Products/Applications/Checker.app"
 for K in CFBundleIdentifier CFBundleDisplayName CFBundleShortVersionString CFBundleVersion MinimumOSVersion ITSAppUsesNonExemptEncryption; do
   printf '%s = %s\n' "$K" "$(/usr/libexec/PlistBuddy -c "Print :$K" "$APP/Info.plist" 2>/dev/null || echo '(なし)')"
 done | tee "$LOGS/info.txt"
+# iPhone(1)とiPad(2)の両方で使えるか。iPadは縦と横の4つの向き、iPhoneは縦だけ
+for K in UIDeviceFamily UISupportedInterfaceOrientations "UISupportedInterfaceOrientations~ipad"; do printf '%s = %s\n' "$K" "$(/usr/libexec/PlistBuddy -c "Print :$K" "$APP/Info.plist" 2>/dev/null | tr -s ' \n' ' ')"; done | tee -a "$LOGS/info.txt"
+grep -q '^UIDeviceFamily = .*1.*2' "$LOGS/info.txt" || { echo "iPadで使える作りになっていません"; exit 1; }
 grep -qx "CFBundleIdentifier = $BUNDLE_ID" "$LOGS/info.txt" || { echo "アプリのIDが $BUNDLE_ID ではありません"; exit 1; }
 for f in pre.js sites.js ext/manifest.json ext/lexicon_words.js ext/rules/ads.json Assets.car; do
   [ -s "$APP/$f" ] || { echo "アプリの中に $f がありません"; exit 1; }
