@@ -45,7 +45,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
     private func reshape() {
         looks = [:]; guard moving else { return }
-        turn += 1; strip.halt(); cards.values.forEach { $0.removeFromSuperview() }; cards = [:]; stage.isHidden = true; cap.isHidden = true; moving = false; drawn = true; jump(at)
+        turn += 1; strip.halt(); cards.values.forEach { $0.removeFromSuperview() }; cards = [:]; stage.isHidden = true; cap.isHidden = true; moving = false; blank = []; jump(at)
     }
     override var childForStatusBarStyle: UIViewController? { page(at) }
     private func page(_ i: Int) -> UIViewController? { i == 1 ? home : sites[i] }
@@ -119,7 +119,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     // MARK: めくる
     /// 今の画面を写しに取り、台に並べる。動いている途中でつかんだら、見えている位置からそのまま続ける
     private func lift() {
-        turn += 1
+        turn += 1; stage.isUserInteractionEnabled = true
         if moving {
             let q = strip.shown; strip.halt(); for v in cards.values { v.layer.removeAllAnimations() }
             for v in [stage, cap] { v.layer.removeAllAnimations(); v.alpha = 1; v.isHidden = false }; place(q); return
@@ -180,10 +180,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         // 休んでいたページは、滑り始めてから起こす(起こした直後は少し止まるが、滑る動きはiPhoneの別の所が描いているので引っかからない)
         Task { try? await Task.sleep(for: .milliseconds(30)); if at == i { rouse(i) } }
     }
-    private var drawn = true, roused = 0.0   // 起こしたページが、もう描かれたか。起こしてから描かれるまでの時間(試験で見る)
+    private var blank: Set<Int> = [], roused = 0.0, lag = 0   // blank: 起こしたばかりで、まだ描かれていない画面。roused: 起こしてから描かれるまでの時間、lag: 起きるのが遅いページのまね(どちらも試験用)
     private func rouse(_ i: Int) {
-        guard let w = i == 1 ? home.current?.web : sites[i]?.list, w.napping else { return }; drawn = false; let n = turn, t0 = CACurrentMediaTime(); nap(i, false)
-        Task { _ = try? await w.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); roused = CACurrentMediaTime() - t0; if n == turn { drawn = true } }
+        guard let w = i == 1 ? home.current?.web : sites[i]?.list, w.napping else { return }; blank.insert(i); let t0 = CACurrentMediaTime(); nap(i, false)
+        Task { _ = try? await w.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); roused = CACurrentMediaTime() - t0; if lag > 0 { try? await Task.sleep(for: .milliseconds(lag)) }; blank.remove(i) }
     }
     private func nap(_ i: Int, _ yes: Bool) { if i == 1 { home.nap(yes) } else { sites[i]?.nap(yes) } }
     /// めくり終わって落ち着いたら、見ていない画面のページを休ませる。そのまま20秒戻ってこなければ、使っていない用意も閉じる
@@ -196,10 +196,11 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private func land(_ n: Int) {
         guard n == turn else { return }
         for (k, v) in cards { if k != at, v.tag == 1 { looks[k] = v } }; looks[at] = nil
-        jump(at)
-        let by = CACurrentMediaTime() + 0.4; Task {   // 起こしたばかりのページは、描かれるまで写しを出しておく
-            while !drawn, n == turn, CACurrentMediaTime() < by { try? await Task.sleep(for: .milliseconds(15)) }
-            guard n == turn else { return }; drawn = true
+        jump(at); stage.isUserInteractionEnabled = false   // ここからは、写しの上から触っても、下のページに届く
+        let by = CACurrentMediaTime() + 2, s = (at == 1 ? home.current?.web : sites[at]?.list)?.scrollView; Task {
+            // 起こしたばかりのページは、描かれるまで写しを出しておく(前は0.4秒であきらめたので、iPhoneが忙しいと真っ白な画面が見えた。試験 #151)。ページを送り始めたら、もう待たない
+            while blank.contains(at), n == turn, CACurrentMediaTime() < by, s?.isDragging != true, s?.isDecelerating != true { try? await Task.sleep(for: .milliseconds(15)) }
+            guard n == turn else { return }; blank.remove(at)
             // 写しと本物は同じ絵なので、溶かすと入れ替わりが見えない
             UIView.animate(withDuration: 0.18, delay: 0.03, options: [.allowUserInteraction]) { self.stage.alpha = 0; self.cap.alpha = 0 } completion: { [weak self] _ in
                 guard let self, n == self.turn else { return }
@@ -432,7 +433,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         check("Xの絵を読んで、合わない投稿を消す", still == "false", "\(Int(clock() - since))秒")
         func starve() { UIApplication.shared.perform(Selector(("_performMemoryWarning"))) }
         for k in 0..<4 { starve(); await nap(120); await swipe(k % 2 == 0 ? 1 : 2, hold: 80); starve(); await until("メモリが足りないまま切り替える\(k + 1)", 8) { clean() } }; check("下のメニューは、ページより手前のまま", home.debugOver); await until("Xを開き直せる", 30) { at == 2 && sites[2]?.arrived == true }; tight = false; await nap(500)
-        await beat("インスタへ戻る") { await swipe(1); await until("めくり終わる", 5) { clean() } }; await paint("インスタ", ig); say("--- 起こしてから描かれるまで\(Int(roused * 1000))ms"); check("戻ったインスタのページは起きている", !ig.napping && ig.window != nil); gone = 0; await nap(300)
+        await until("離れたインスタが休む", 8) { ig.napping }; lag = 1200; var held = 0.0, reach = false; let mid = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        await beat("インスタへ戻る") { await swipe(1); let t = clock(); while stage.alpha > 0, !stage.isHidden, clock() - t < 6 { if awake == 1 { reach = reach || view.hitTest(mid, with: nil)?.isDescendant(of: ig) == true }; await nap(15) }; held = clock() - t; lag = 0; await until("めくり終わる", 5) { clean() } }
+        check("起きるのが遅いページは、描かれるまで前の絵を出しておく", held > 1.15 && reach, "\(Int(held * 1000))ms 待つあいだも触れる=\(reach)"); await paint("インスタ", ig); say("--- 起こしてから描かれるまで\(Int(roused * 1000))ms"); check("戻ったインスタのページは起きている", !ig.napping && ig.window != nil); gone = 0; await nap(300)
         await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
         for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
         await roll(ig, 60, 50, see); await nap(300); say("SAMPLE"); await nap(2500); let eye2 = Blink({ self.home.debugHome?.crown == true && self.home.debugBar }); await beat("インスタの読み直し") { await flow("インスタ", ig, { home.debugTap() }, { home.debugTrace }); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; do { let k = eye2.stop(); check("読み直すあいだも、ロゴの段と下のメニューが消えない", k == 0, "消えた\(k)回") }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
