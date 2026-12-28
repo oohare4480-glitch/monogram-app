@@ -132,16 +132,23 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
 
   const seen = (e) => { const r = e?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? r : null; };
   // 見えている投稿の判定が済んでから、まとめて見せる(すき間だらけの一覧を見せない)。長くても2秒
-  const CARD = YT ? "ytm-rich-item-renderer, ytm-video-with-context-renderer" : "article"; let since = 0, tall = 0, me = null;
+  const CARD = YT ? "ytm-rich-item-renderer, ytm-video-with-context-renderer" : "article"; let since = 0, tall = 0, me = null, posts = 0;
   const judged = () => {
     if (!D.documentElement.dataset.nfActive) return true; const a = [...D.querySelectorAll(CARD)].slice(0, 3); if (!a.length) return true;
     since ||= performance.now(); return performance.now() - since > 2000 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
   };
   // Xのホームの、いちばん上の段(自分の絵・ロゴ)。ここはアプリの帯で隠すので、高さを一度だけ測る
+  // 印の名前が変わっても見つかるように、上の左にある自分の絵からも探す(見つからないと、段の高さも測れない)
+  const mine = () => {
+    const a = D.querySelector('[data-testid="DashButton_ProfileIcon_Link"]'); if (seen(a)) return a;
+    for (const i of D.querySelectorAll('img[src*="/profile_images/"], img[src*="default_profile"]')) { if (i.closest("article, nav, #layers, [role='dialog']")) continue; const r = seen(i); if (r && r.top > -4 && r.top < 90 && r.left < 90 && r.width < 64) return i.closest("button, a, [role='button']") || i; }
+    return null;
+  };
+  const house = () => D.querySelector('[data-testid="AppTabBar_Home_Link"]') || [...D.querySelectorAll('a[href="/home"]')].find((a) => !a.closest("article") && a.getBoundingClientRect().top > innerHeight / 2);
   const crest = () => {
-    if (me?.isConnected) return true; const e = D.querySelector('[data-testid="DashButton_ProfileIcon_Link"]'), r = seen(e); if (!r) return !!tall;
+    if (me?.isConnected) return true; const e = mine(); if (!e) return !!tall;
     let row = e; for (let p = e.parentElement; p; p = p.parentElement) { const h = p.getBoundingClientRect().height; if (h > 70 || h < row.getBoundingClientRect().height) break; row = p; }
-    const h = Math.round(row.getBoundingClientRect().height); me = e; tall = h > 39 ? h : 53; row.setAttribute("data-nf-top", ""); return true;
+    const h = Math.round(row.getBoundingClientRect().height); if (!tall && row.getBoundingClientRect().top > 12) return false; me = e; tall = h > 39 ? h : 53; row.setAttribute("data-nf-top", ""); return true;
   };
   // 自分のメニューや共有など、上にかぶさる窓が出ているか。出ているあいだは、アプリの帯を引っ込める
   const lid = () => !!D.querySelector('#layers :is([data-testid="mask"], [data-testid="sheetDialog"], [aria-modal="true"])');
@@ -149,7 +156,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
     if (film) return movie(); if (reel) return reelState();
     const p = location.pathname;
-    ready ||= !!D.body && (YT || p !== "/home" || (crest() && !!D.querySelector("article")) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > 40 && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
+    ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > 40 && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
     if (YT) {
       if (loud && /^\/shorts\//.test(p)) { const v = D.querySelector("#movie_player video"), m = D.querySelector("#movie_player"); if (v?.currentTime > 0 && !v.paused) { loud = false; try { if (m.isMuted?.()) m.unMute(); } catch {} } }   // 自分で開いたショートは、音を出す
       if (/^\/shorts\//.test(p)) return { mode: "none", ready };   // ショートの最中は、位置を測らない(払っている途中の引っかかりになる)
@@ -159,7 +166,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready };
     }
     // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
-    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: me?.querySelector("img")?.src || "", ready } : { mode: "bar", n: 0, ready };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
+    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", ready } : { mode: "bar", n: 0, ready, feed: !!D.querySelector("article") };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/flow)/.test(p) ? "bar" : "none", n: 0, ready };
   };
   const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => {}); } };
@@ -171,12 +178,12 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     addEventListener("nf-me", () => me?.click());
     // ホームをもう一度押したとき: Xは一瞬で一番上へ飛ぶ。それを止めて、アプリの側で流れるように戻してから読み直す
     addEventListener("click", (e) => {
-      const a = e.isTrusted && h && ready && location.pathname === "/home" && e.target.closest?.('[data-testid="AppTabBar_Home_Link"]'); if (!a) return;
-      e.preventDefault(); e.stopImmediatePropagation(); say({ home: true, top: Math.round((a.closest('[data-testid="BottomBar"]') || a).getBoundingClientRect().top) });
+      const a = e.isTrusted && h && ready && location.pathname === "/home" && e.target.closest?.('a[href="/home"], [data-testid="AppTabBar_Home_Link"]'); if (!a || a !== house()) return;
+      e.preventDefault(); e.stopImmediatePropagation(); say({ home: true, top: Math.round((a.closest('[data-testid="BottomBar"], nav') || a).getBoundingClientRect().top) });
     }, true);
     // 読み直し: ページごと読み直さず、ホームの印をもう一度押したのと同じにする(新しい投稿だけが届く)。届いたかどうかは、通信の記録で見る
     addEventListener("nf-fresh", () => {
-      const b = D.querySelector('[data-testid="AppTabBar_Home_Link"]'), t0 = performance.now(); let over = false, late = 0, eye = null;
+      const b = house(), t0 = performance.now(); let over = false, late = 0, eye = null;
       const end = (ok) => { if (over) return; over = true; clearTimeout(late); eye?.disconnect(); say({ fresh: ok }); };
       if (!b || location.pathname !== "/home" || typeof PerformanceObserver === "undefined") return end(false);
       late = setTimeout(() => end(false), 3500);

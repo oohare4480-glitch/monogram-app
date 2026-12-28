@@ -182,8 +182,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
     @objc private func leave() {
         guard index == 0, host == nil, let t = tabs[0], t.ready, t.stale == nil, !bar.isHidden, t.web.url?.path == "/", t.web.scrollView.contentOffset.y < 60 else { return }
-        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, id = UIApplication.shared.beginBackgroundTask()
-        t.web.takeSnapshot(with: nil) { i, _ in if let i { LastScreen.save(i, dark: dark, me: me) }; UIApplication.shared.endBackgroundTask(id) }
+        let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
+        t.web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, dark: dark, me: me) }; end() }
+        #if DEBUG
+        if args.contains("-demo") { let t0 = Date(); debugOld = -1; t.web.takeSnapshot(with: nil) { [weak self] _, _ in self?.debugOld = Date().timeIntervalSince(t0) } }   // 前の作り方だと、裏にいるあいだに返事が来るか
+        #endif
     }
     @objc private func back() { if tabs[0]?.ready == true { prepare() } }
     #if DEBUG
@@ -192,6 +195,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugRefresh() { if let t = tabs[0] { refresh(t) } }
     func debugTap() { tapped(0) }
+    var debugOld = 0.0
     var debugTrace: [CGFloat] { tabs[0]?.pull?.trace ?? [] }
     private var args: [String] { ProcessInfo.processInfo.arguments }
     /// 起動からの経過(ms)。どこで待たせているかを見る
@@ -265,7 +269,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     override var preferredStatusBarStyle: UIStatusBarStyle { index == 1 && current?.full != false ? .lightContent : .default }
     private func tapped(_ i: Int) {
-        origin = nil
+        origin = nil; if i > 1 { var u = UserDefaults.standard.dictionary(forKey: "used") as? [String: Double] ?? [:]; u["\(i)"] = Date().timeIntervalSince1970; UserDefaults.standard.set(u, forKey: "used") }
         if i == index, host == i { close(); return }
         guard i == index, let t = current else { if !roots[i].isEmpty { show(i) }; return }
         // 今いるメニューをもう一度押したとき: 奥にいれば最初の画面へ、最初の画面なら上へ戻って読み直す
@@ -426,20 +430,34 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         mark(t === guest ? "重ねる画面" : "表示\(tabs.firstIndex { $0 === t } ?? -1)")
         #endif
         // ホームが出たら、ショート動画・検索・プロフィールを裏で先に開いておく
-        if t === tabs[0], nav { prepare(); onReady?(); onReady = nil }
+        if t === tabs[0], nav { if onReady != nil { timed() }; onReady?(); onReady = nil; prepare() }
+    }
+    /// 速さの記録(このiPhoneの中だけ)。画面が出るまでの秒数と、短い計算にかかった時間
+    private func timed() {
+        Trail.shared.note(String(format: "インスタが出るまで%.1f秒 ロックダウン%@", CACurrentMediaTime() - Trail.start, conf.defaultWebpagePreferences.isLockdownModeEnabled ? "あり" : "なし"))
+        Task { [weak self] in try? await Task.sleep(for: .seconds(25)); guard let w = self?.tabs[0]?.web, UIApplication.shared.applicationState == .active else { return }
+            if let ms = try? await w.callAsyncJavaScript("const t=performance.now();let s=0;for(let i=0;i<2e6;i++)s=(s+i*7)%1013;return performance.now()-t+s*0", contentWorld: .defaultClient) as? Double { Trail.shared.note("計算の速さ \(Int(ms))ms") } }
     }
     /// 足りない画面を、1つずつ間を空けて裏で開く。メモリが足りないと言われたあとは、よく使う2つだけにする
     private func prepare() {
         guard !preparing else { return }; preparing = true
         Task {
             defer { preparing = false }
-            for (i, wait) in lean ? [(1, 1.0), (5, 3)] : [(1, 1.0), (5, 2), (2, 2), (3, 3), (4, 4)] {
+            for i in order() {
                 if i == 5 ? guest != nil : tabs[i] != nil { continue }
-                try? await Task.sleep(for: .seconds(wait)); while rolling || (hold && i != 1) { try? await Task.sleep(for: .milliseconds(400)) }   // 送っている最中に画面を作ると引っかかる
+                try? await Task.sleep(for: .seconds(1)); while rolling || hold { try? await Task.sleep(for: .milliseconds(400)) }   // 送っている最中に画面を作ると引っかかる
                 guard UIApplication.shared.applicationState == .active, !away else { return }
                 if i == 5 { if guest == nil, !roots[4].isEmpty { make(5) } } else if tabs[i] == nil, !roots[i].isEmpty { make(i) }
+                // 1つできあがってから、次を始める。まとめて開くと、いま見ている画面まで遅くなる
+                for _ in 0..<40 { guard let t = i == 5 ? guest : tabs[i], !t.ready, !away else { break }; try? await Task.sleep(for: .milliseconds(250)) }
             }
         }
+    }
+    /// 先に開いておく画面。ショートと、重ねる画面のほかは、この3日で開いたものだけ(メモリの少ないiPhoneでは2つまで)。使わない画面が裏で動いていると、全体が遅くなる
+    private func order() -> [Int] {
+        if lean { return [1, 5] }; let used = UserDefaults.standard.dictionary(forKey: "used") as? [String: Double] ?? [:], now = Date().timeIntervalSince1970, when = { (i: Int) in used["\(i)"] ?? 0 }
+        let recent = [2, 3, 4].filter { now - when($0) < 3 * 86400 }.sorted { when($0) > when($1) }
+        return [1, 5] + (ProcessInfo.processInfo.physicalMemory > 5_000_000_000 ? recent : Array(recent.prefix(2)))
     }
     private func shut(_ i: Int) {
         guard let t = tabs[i] else { return }

@@ -14,19 +14,19 @@ enum LastScreen {
     }
     static func load(dark: Bool, scale: CGFloat) -> UIImage? { (try? Data(contentsOf: file(dark))).flatMap { UIImage(data: $0, scale: scale) } }
     static func me(scale: CGFloat) -> UIImage? { (try? Data(contentsOf: face)).flatMap { UIImage(data: $0, scale: scale)?.withRenderingMode(.alwaysOriginal) } }
-    // ---- X: 前回の一番上の画面。Xの用意ができるまで出しておく。ログアウトしたら消す
-    private static func xFile(_ dark: Bool) -> URL { dir.appending(path: dark ? "x-dark.jpg" : "x-light.jpg") }
+    // ---- YouTube("yt")と X("x"): 前回の一番上の画面。用意ができるまで出しておく。ログインし直すときに消す
+    private static func file(_ side: String, _ dark: Bool) -> URL { dir.appending(path: side + (dark ? "-dark.jpg" : "-light.jpg")) }
     /// 起動したときに裏で開いておいた絵(切り替えの動きの途中で絵を開くと、引っかかるため)
-    @MainActor static var x: UIImage?
-    @MainActor static func warmX(dark: Bool, scale: CGFloat) async {
-        let u = xFile(dark); x = await Task.detached(priority: .userInitiated) { (try? Data(contentsOf: u)).flatMap { UIImage(data: $0, scale: scale) }?.preparingForDisplay() }.value
+    @MainActor static var sides: [String: UIImage] = [:]
+    @MainActor static func warm(dark: Bool, scale: CGFloat) async {
+        for n in ["x", "yt"] { let u = file(n, dark); sides[n] = await Task.detached(priority: .userInitiated) { (try? Data(contentsOf: u)).flatMap { UIImage(data: $0, scale: scale) }?.preparingForDisplay() }.value }
     }
-    static func saveX(_ i: UIImage, dark: Bool) {
+    static func save(_ i: UIImage, side: String, dark: Bool) {
         Task.detached(priority: .utility) {
             guard let d = i.jpegData(compressionQuality: 0.8) else { return }
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); try? d.write(to: xFile(dark), options: [.atomic, .completeFileProtection])
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); try? d.write(to: file(side, dark), options: [.atomic, .completeFileProtection])
         }
     }
-    @MainActor static func clearX() { x = nil; for d in [true, false] { try? FileManager.default.removeItem(at: xFile(d)) } }
+    @MainActor static func clear(side: String) { sides[side] = nil; for d in [true, false] { try? FileManager.default.removeItem(at: file(side, d)) } }
     static func clear() { try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "last")); try? FileManager.default.removeItem(at: dir) }
 }
