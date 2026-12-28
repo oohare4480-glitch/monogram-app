@@ -50,9 +50,18 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             let last = UserDefaults.standard.object(forKey: "deckLast") as? Int ?? 0
             for (i, wait) in [(last, 6.0), (last == 0 ? 2 : 0, 14)] {
                 try? await Task.sleep(for: .seconds(wait)); while let me = self, me.moving || me.home.rolling || UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(500)) }
-                guard let self, !self.tight else { return }; guard self.sites[i] == nil else { continue }; self.prepare(i); if self.at != i { self.sites[i]?.pause(true) }
+                guard let self, !self.tight else { return }; guard self.sites[i] == nil else { continue }; self.prepare(i); guard let s = self.sites[i] else { continue }; await self.peek(s, i)
             }
         }
+    }
+    /// 先に開いた隣の画面を、今の画面の後ろで描かせて写しを取る。最初にめくったときから、中身が見えるように
+    private func peek(_ s: Site, _ i: Int) async {
+        guard at != i else { return }; view.sendSubviewToBack(s.view); s.view.isHidden = false; let end = CACurrentMediaTime() + 20
+        while !s.arrived, CACurrentMediaTime() < end, at != i, !moving { try? await Task.sleep(for: .milliseconds(200)) }
+        if at != i, !moving { try? await Task.sleep(for: .milliseconds(900)) }
+        guard sites[i] === s, at != i else { return }
+        if s.arrived, !moving, view.window != nil, let v = s.view.resizableSnapshotView(from: CGRect(x: 0, y: brim, width: view.bounds.width, height: view.bounds.height - brim), afterScreenUpdates: false, withCapInsets: .zero) { looks[i] = frame(v, i) }
+        s.view.isHidden = true; s.pause(true)
     }
     /// 薄く見えている隣の印を押したとき
     private func go(_ i: Int) { guard !moving, i != at, at != 1 || home.canSwitch else { return }; lift(); settle(i) }
@@ -155,6 +164,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         var gone = 0; let see = { if self.home.debugHome?.crown != true { gone += 1 } }
         await beat("インスタを送る") { await roll(ig, 24, 80, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see) }; check("送ってもロゴの段が消えない", gone == 0, "消えた\(gone)回 位置\(Int(ig.scrollView.contentOffset.y))"); await nap(500)
 
+        await until("隣の画面の写しがそろう", 60) { looks.count == 2 }; await nap(300)
         await beat("Xへ") { await swipe(2, hold: 1200); await until("めくり終わる", 5) { clean() } }; await until("Xのホームが出る", 30) { sites[2]?.debugWeb.alpha == 1 && sites[2]?.debugState.bar == true }; guard let x = sites[2] else { say("END"); return }; await nap(1200)
         let y0 = x.debugState.top; var moved = 0; let eye = { let s = x.debugState; if s.top != y0 || !s.bar { moved += 1 } }
         await beat("Xを送る") { await roll(x.debugWeb, 24, 80, eye); await roll(x.debugWeb, -18, 40, eye); await roll(x.debugWeb, 30, 40, eye) }; check("Xを送っても、上の段と画面の位置が変わらない", moved == 0, "変わった\(moved)回 高さ\(y0)"); await nap(500)
@@ -206,6 +216,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     /// 小窓の動画が鳴っているか。ほかのSNSへ移っても、音は止めない
     var sounding: Bool { cinema.map { $0.mode != .closed && $0.running } ?? false }
     var tone: UIColor { bar.backgroundColor ?? Browser.paper }
+    var arrived: Bool { web.alpha == 1 }
     var style: UIUserInterfaceStyle { strip.overrideUserInterfaceStyle }
     private(set) var page: Tab!
     private var look: [NSKeyValueObservation] = [], dead = false, shown = true
