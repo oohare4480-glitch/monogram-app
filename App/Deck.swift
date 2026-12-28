@@ -16,7 +16,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         home.onAccount = { [weak self] in self?.account(1, $0) }
         home.onReady = { [weak self] in
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
-            self?.stock(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger", "-ready"].contains($0) }) { Trail.shared.ask(on: me) }
+            self?.stock(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger", "-ready", "-tour"].contains($0) }) { Trail.shared.ask(on: me) }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(gone), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let s = self.flatMap({ $0.sites[$0.at] }), s.arrived { s.warmUp() } } }
@@ -25,7 +25,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Deck, _: UITraitCollection) in me.forget(); Task { await LastScreen.warm(dark: me.traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) } }
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments; if a.contains("-demo") { Task { await demo() } }; if a.contains("-accounts") { Task { await people() } }
-        if a.contains("-finger") { home.debugLean(); stamp() }; if a.contains("-ready") { home.debugLean(); ready() }; if a.contains("-finger") || a.contains("-pages") { Task { await pages() } }
+        if a.contains("-finger") { home.debugLean(); stamp() }; if a.contains("-ready") { home.debugLean(); ready() }; if a.contains("-tour") { home.debugLean(); Task { await tour() } }; if a.contains("-finger") || a.contains("-pages") { Task { await pages() } }
         if let i = a.firstIndex(of: "-site"), let n = Int(a[i + 1]) { Task { while !home.canHost { try? await Task.sleep(for: .milliseconds(100)) }; prepare(n); jump(n)
             if a.contains("-reeltest"), let t = sites[n] { await t.reelTest(); return }   // ショートを自動で送り、次が始まるまでの時間を測る
             guard let k = a.firstIndex(of: "-sitejs"), let w = sites[n]?.debugWeb, let u = URL(string: a[k + 1]) else { return }   // -sitejs URL 秒 JSファイル : その画面で測る
@@ -212,7 +212,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     /// アプリを離れた。使っていない用意を閉じて、ほかのアプリにメモリをゆずる(ゆずらないと、iPhone全体が詰まって、このアプリごと終わらされる)
     @objc private func gone() { looks = [:]; guard Room.small else { return }; home.slim(); for s in sites.values { s.slim() } }
     #if DEBUG
-    private static let trying = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-demo", "-finger", "-pages", "-ready"])   // 試験では、使った記録がなくても3つとも開く
+    private static let trying = !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-demo", "-finger", "-pages", "-ready", "-tour"])   // 試験では、使った記録がなくても3つとも開く
     #else
     private static let trying = false
     #endif
@@ -284,6 +284,56 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             say("--- 写し \(LastScreen.debugList)"); account(i, .to("")); await until(t + "の画面が替わる", 5) { pan.isEnabled }; check(t + "は、前回の画面がすぐ出る", i == 1 ? home.debugHome?.resting == false : sites[i]?.debugGhost == true); await until(t + "を1つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(1つ目)", await js("localStorage.who") == "a" && Accounts.now(s).isEmpty); await nap(800)
             account(i, .to(two)); await until(t + "を2つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(2つ目)", await js("localStorage.who") == "b" && Accounts.now(s) == two); await nap(800)
             account(i, .to("")); await until(t + "を1つ目へ戻す", 40) { here() }; Accounts.drop(s, two); await gone(t + "の2つ目を外して、中身が消える"); check(t + "は1つに戻る", names(s) == first && Accounts.face(s, two) == nil, "\(names(s))")
+        }
+        say("END")
+    }
+    /// -tour : 画面を、縦と横で順に開いて見せる。1つ見せるたびに tour.txt へ SNAP と書き、外の係(tools/cloud/sim/tour.sh)が写真に撮る。指は使わないので、遅い Mac でも動く。
+    /// -noig を付けると、本物のYouTubeとX(ログインなし)を見る
+    private func tour() async {
+        var lines: [String] = [], way = "p"; let out = URL.documentsDirectory.appending(path: "tour.txt")
+        func say(_ s: String) { lines.append(s); try? lines.joined(separator: "\n").write(to: out, atomically: true, encoding: .utf8) }
+        func nap(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        func show(_ n: String, _ s: Double = 3.5) async { say("SNAP \(way)-\(n)"); await nap(s) }
+        func until(_ n: String, _ most: Double, _ f: () -> Bool) async { let t = CACurrentMediaTime(); while !f() { if CACurrentMediaTime() - t > most { say("NG \(n) 待っても来ない"); return }; await nap(0.2) } }
+        func turn(_ land: Bool) async {
+            way = land ? "l" : "p"; view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: land ? .landscapeRight : .portrait)) { e in say("向きを変えられない \(e.localizedDescription)") }; await nap(3)
+            let i = view.safeAreaInsets; say("--- \(way) 画面\(Int(view.bounds.width))x\(Int(view.bounds.height)) 余白 上\(i.top) 下\(i.bottom) 左\(i.left)"); if Pad.on, land != (view.bounds.width > view.bounds.height) { say("NG 向きが変わっていない") }
+        }
+        /// ページに伝わっている大きさと、画面の中での場所
+        func size(_ n: String, _ w: WKWebView?) async {
+            guard let w else { say("NG \(n)のページがない"); return }
+            let r = (try? await w.callAsyncJavaScript("const r=e=>{const q=e?.getBoundingClientRect();return q?[q.x,q.y,q.width,q.height].map(Math.round).join(','):'-'},C='ytm-rich-item-renderer, ytm-video-with-context-renderer, article',c=[...document.querySelectorAll(C)].map(e=>e.getBoundingClientRect()).filter(q=>q.height>40);return JSON.stringify({ua:navigator.userAgent.slice(12,60),on:navigator.platform,inner:innerWidth+'x'+innerHeight,wide:document.documentElement.scrollWidth,scale:visualViewport.scale,path:location.pathname,cards:c.length,columns:new Set(c.map(q=>Math.round(q.x))).size,first:r(document.querySelector(C)),player:r(document.querySelector('#movie_player')),video:r(document.querySelector('video'))})", contentWorld: .page)) as? String ?? "失敗"
+            let f = w.convert(w.bounds, to: view); say("--- \(n) \(r) 画面での場所 \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) 大きく\(w.pageZoom)")
+        }
+        /// 左右の余白に触れても、真ん中のページが受け取るか
+        func edges(_ n: String, _ w: WKWebView) { for x in [CGFloat(12), view.bounds.width - 12] { let v = view.hitTest(CGPoint(x: x, y: view.bounds.height * 0.5), with: nil), ok = v.map { $0 === w.scrollView || $0.isDescendant(of: w) } ?? false; say((ok ? "OK " : "NG ") + "\(n)の余白(\(Int(x)))に触れると、ページが受け取る") } }
+        /// 引いて止めたところ・離して待っているところ
+        func pull(_ n: String, _ p: Pull?, _ w: WKWebView, _ rest: () -> Bool) async {
+            guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); p.debugPull(64); await show(n + "-pull"); p.debugLet(); await nap(0.5); say("SNAP \(way)-\(n)-wait"); await until(n + "の読み直しが終わる", 40, rest); await nap(1); await show(n + "-after", 2.5); if !p.debugClean { say("NG \(n)の動きの後片付けが残っている") }
+        }
+        func swipe(_ to: Int) async { lift(); let a = pos; for k in 1...12 { place(a + (CGFloat(to) - a) * 0.45 * CGFloat(k) / 12); await nap(0.016) }; if abs(CGFloat(to) - a) > 0.5 { await show("swipe\(to)", 2.5) }; settle(to, 2); await until("めくり終わる", 20) { !moving }; await nap(1.5) }
+        guard ProcessInfo.processInfo.arguments.contains("-noig") else {
+            await until("3つとも開く", 240) { home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true }; await nap(4)
+            for land in [false, true] {
+                await turn(land); if at != 1 { await swipe(1) }; guard let ig = home.debugHome?.web else { continue }; await show("ig"); await size("インスタ", ig); edges("インスタ", ig); await pull("ig", home.debugPuller, ig) { home.debugHome?.resting == true }
+                await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
+                await swipe(1); await swipe(0); guard let y = sites[0] else { continue }; await show("yt"); await size("YouTube", y.debugWeb); await pull("yt", y.debugPuller, y.debugWeb) { y.debugState.rest }
+                y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 90) { y.sounding }; await nap(2); await show("film"); await size("動画", y.debugFilm); await turn(!land); await show("film-turned"); await turn(land); y.debugShrink(); await nap(1.5); await show("mini"); y.debugClose(); await nap(1)
+            }
+            await turn(false); await swipe(1); await show("ig-again"); say("END"); return
+        }
+        while !home.canHost { await nap(0.2) }; prepare(0); jump(0); guard let y = sites[0] else { say("END"); return }
+        y.debugWeb.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=%E5%A4%A9%E6%B0%97")!)); await nap(16)
+        for land in [false, true] {
+            await turn(land); await nap(3); await show("yt-list"); await size("YouTubeの一覧", y.debugWeb)
+            let h = (try? await y.debugWeb.callAsyncJavaScript("return [...document.querySelectorAll('a[href*=\"/watch?v=\"]')].find(a=>a.getBoundingClientRect().height>40)?.getAttribute('href')||''", contentWorld: .page)) as? String ?? ""; say("--- 開く動画 \(h.isEmpty ? "見つからない" : "あり")")
+            if !h.isEmpty { y.debugPlay(h); await until("動画が始まる", 60) { y.sounding }; await nap(4); await show("yt-film"); await size("動画", y.debugFilm); await turn(!land); await nap(2); await show("yt-film-turned"); await size("動画(向きを変えた)", y.debugFilm); await turn(land); await nap(1); y.debugShrink(); await nap(1.5); await show("yt-mini"); y.debugClose(); await nap(1) }
+            y.debugShorts(); await nap(20); await show("yt-shorts"); await size("ショート", y.debugReels.current?.web); await turn(!land); await show("yt-shorts-turned"); await turn(land); y.debugTop(); await nap(4)
+            if y.debugWeb.url?.path != "/results" { y.debugWeb.load(URLRequest(url: URL(string: "https://m.youtube.com/results?search_query=%E5%A4%A9%E6%B0%97")!)); await nap(10) }
+        }
+        await turn(false); prepare(2); jump(2); if let x = sites[2] {
+            await nap(12); await show("x-home"); await size("Xの入口", x.debugWeb); x.debugWeb.load(URLRequest(url: URL(string: "https://x.com/NASA")!)); await nap(14)
+            for land in [false, true] { await turn(land); await show("x-user"); await size("Xのプロフィール", x.debugWeb); edges("X", x.debugWeb) }
         }
         say("END")
     }
@@ -754,6 +804,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var debugPuller: Pull { pull }
     func debugPlay(_ s: String) { play(s, [:]) }
     func debugShrink() { cinema?.shrink() }
+    func debugClose() { cinema?.close() }
     private final class Beat { var last = 0.0, gaps: [Double] = []; @objc func tick(_ l: CADisplayLink) { if last > 0 { gaps.append((l.timestamp - last) * 1000) }; last = l.timestamp } }
     func reelTest() async {
         func now() -> Double { CACurrentMediaTime() * 1000 }; var log = ["ロックダウン=\(home.conf.defaultWebpagePreferences.isLockdownModeEnabled) 発熱=\(ProcessInfo.processInfo.thermalState.rawValue)"]

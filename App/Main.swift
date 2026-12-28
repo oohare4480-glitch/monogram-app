@@ -252,6 +252,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var debugPill: Bool { !pill.isHidden }
     var debugOld = 0.0
     var debugTrace: [CGFloat] { tabs[0]?.pull?.trace ?? [] }
+    var debugPuller: Pull? { tabs[0]?.pull }
     private var args: [String] { ProcessInfo.processInfo.arguments }
     /// 起動からの経過(ms)。どこで待たせているかを見る
     private var marks: [String] = []

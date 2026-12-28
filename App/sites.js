@@ -149,15 +149,13 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     return null;
   };
   const house = () => D.querySelector('[data-testid="AppTabBar_Home_Link"]') || [...D.querySelectorAll('a[href="/home"]')].find((a) => !a.closest("article") && a.getBoundingClientRect().top > innerHeight / 2);
-  // Xの下のメニューの上の端。読み直すときに一覧だけを下げ、メニューは動かないように見せるために使う。一度だけ測る
-  let base2 = 0; const low = () => { if (!base2) { const a = house(), r = a && seen(a.closest('[data-testid="BottomBar"], nav') || a); if (r && r.top > innerHeight * 0.7) base2 = Math.round(r.top); } return base2; };
+  // Xの下のメニューの上の端。読み直すときに一覧だけを下げ、メニューは動かないように見せるために使う。画面の高さが変わったとき(上の段が決まったとき・iPadの向き)だけ、測り直す
+  let base2 = 0, tallness = 0; const low = () => { if (tallness !== innerHeight) { tallness = innerHeight; base2 = 0; } if (!base2) { const a = house(), r = a && seen(a.closest('[data-testid="BottomBar"], nav') || a); if (r && r.top > innerHeight * 0.7) base2 = Math.round(r.top); } return base2; };
   // 「おすすめ・フォロー中」の段の下の端。引いて読み直すとき、本物のアプリと同じように、この段は動かさない。一番上にいるときに一度だけ測る(送っているあいだは引っ込んでいる)
   let brim = 0; const hem = () => {
     if (brim || scrollY > 3 || !tall) return brim; const l = [...D.querySelectorAll('[role="tablist"]')].find((e) => !e.closest("article, #layers")), r = seen(l); if (!r || r.top < tall - 8 || r.bottom > tall + 88 || r.height < 30) return 0;
     let b = r.bottom; for (let p = l.parentElement; p && p !== D.body; p = p.parentElement) { const q = p.getBoundingClientRect().bottom; if (q > r.bottom + 4) break; b = Math.max(b, q); } return brim = Math.round(b);
   };
-  // iPadの向きや窓の大きさが変わったら、測り直す(iPhoneでは、ここまで大きくは変わらない)
-  let room = [innerWidth, innerHeight]; addEventListener("resize", () => { if (Math.abs(innerWidth - room[0]) > 2 || Math.abs(innerHeight - room[1]) > 120) { room = [innerWidth, innerHeight]; base2 = brim = 0; told = ""; } }, true);
   const crest = () => {
     if (me?.isConnected) return true; const e = mine(); if (!e) return !!tall;
     let row = e; for (let p = e.parentElement; p; p = p.parentElement) { const h = p.getBoundingClientRect().height; if (h > 70 || h < row.getBoundingClientRect().height) break; row = p; }
