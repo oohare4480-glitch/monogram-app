@@ -64,11 +64,13 @@ actor TextReader {
             for u in Self.sizes(url) { let (d, r) = try await session.data(from: u); if (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes { got = d; break } }
             guard let got else { throw Failure("画像を取れません") }; data = got
         } else { throw Failure("読めない場所の画像です") }
-        return try await Task.detached(priority: .utility) { try autoreleasepool { try Self.recognize(data) } }.value
+        // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。両方読んで、合わせる
+        let sizes = url.host?.hasSuffix("ytimg.com") == true ? [1280, 320] : [1280]
+        return try await Task.detached(priority: .utility) { try sizes.flatMap { n in try autoreleasepool { try Self.recognize(data, n) } } }.value
     }
 
-    private static func recognize(_ data: Data) throws -> [[String: Any]] {
-        let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1280]
+    private static func recognize(_ data: Data, _ most: Int) throws -> [[String: Any]] {
+        let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most]
         guard let s = CGImageSourceCreateWithData(data as CFData, nil), let img = CGImageSourceCreateThumbnailAtIndex(s, 0, o as CFDictionary) else { throw Failure("画像を開けません") }
         let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
         try VNImageRequestHandler(cgImage: img).perform([q])
