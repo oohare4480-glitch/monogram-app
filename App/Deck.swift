@@ -238,8 +238,20 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private func ready() {
         Task {
             while !(home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true) { try? await Task.sleep(for: .milliseconds(500)) }   // 開けないままなら、触る側が開き直す
+            let e = Ear(); e.cancelsTouchesInView = false; e.delaysTouchesEnded = false; view.window?.addGestureRecognizer(e)
             try? await Task.sleep(for: .seconds(5)); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8)
         }
+    }
+    /// 届いた指と、それを受け取った部品を touch.txt に残す。押したのに何も起きなかったとき、アプリまで届いていたのかを見分ける(忙しいMacで、指が1回だけ効かなかった。試験 #142・#146)
+    private final class Ear: UIGestureRecognizer {
+        private var lines: [String] = []; private let desk = DispatchQueue(label: "touch")
+        private func hear(_ s: String, _ ts: Set<UITouch>) {
+            for t in ts { let p = t.location(in: nil), w = t.view.map { String(describing: type(of: $0)) } ?? "-"; lines.append(String(format: "%.2f ", Date().timeIntervalSince1970) + "\(s) \(Int(p.x)),\(Int(p.y)) \(w)") }
+            let all = lines.joined(separator: "\n"); desk.async { try? all.write(to: URL.documentsDirectory.appending(path: "touch.txt"), atomically: true, encoding: .utf8) }
+        }
+        override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) { hear("下", ts) }
+        override func touchesEnded(_ ts: Set<UITouch>, with e: UIEvent) { hear("上", ts); state = .failed }
+        override func touchesCancelled(_ ts: Set<UITouch>, with e: UIEvent) { hear("消", ts); state = .failed }
     }
     private let watch = UILabel(), code = UIView()
     @objc private func ticked() {
