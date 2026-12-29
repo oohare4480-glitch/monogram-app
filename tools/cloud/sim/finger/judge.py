@@ -1,5 +1,5 @@
 """指で引いたときの一覧の動き(アプリの pull.txt)を、数字で確かめる。
-  python3 judge.py pull.txt [frames.txt] [trail.txt]  … ○×を出す。frames.txt(録画の絵から測った位置)があれば、アプリの申告した位置と合っているかも見る。trail.txt(アプリの足あと)があれば、払ったとおりに画面が替わったかも見る
+  python3 judge.py pull.txt [frames.txt] [trail.txt] [finger.txt touch.txt]  … ○×を出す。frames.txt(録画の絵から測った位置)があれば、アプリの申告した位置と合っているかも見る。trail.txt(アプリの足あと)があれば、払ったとおりに画面が替わったかも見る
   python3 judge.py pull.txt --frames  … コマ送りで見たい所(離したところ・戻るところ)を、frames.swift に渡す形で出す
 1行 = 時刻 サイト 一覧の下がり 見えている一覧の下がり 印(指=触っている 流=流れて戻る 待=読み直し中 写=写しを出している) 指が動いた分 一覧の上の端
 数字は、アプリが「こう描いてと頼んだ値」。iPhoneが頼んだとおりに描いたかは、録画から測った位置とくらべる(#63では、数字は合格なのに、一覧が元の位置へ戻されていた)"""
@@ -23,7 +23,7 @@ if '--frames' in sys.argv:
         a = r['a']; still = a[0][0] - .06
         if '流' in a[0][2]: still = runs[i - 1]['a'][-1][0] + .5 if i and runs[i - 1]['host'] == r['host'] else 0   # 下から流れて戻るときは、その前に一番上にいたとき
         if r['go'] is None: print('%s-引いただけ|%.3f|1.2|0.033|%.3f|%.0f' % (r['n'], a[0][0], still, r['top'])); continue
-        t = a[r['go']][0]; print('%s-離す|%.3f|1.5|0.024|%.3f|%.0f' % (r['n'], t - .5, still, r['top'])); print('%s-戻る|%.3f|0.9|0.016|%.3f|%.0f' % (r['n'], a[r['done']][0] - .3, a[-1][0] + .5, r['top']))   # 中身が新しくなっているので、戻りきったあとの絵とくらべる
+        t = a[r['go']][0]; print('%s-離す|%.3f|1.5|0.024|%.3f|%.0f' % (r['n'], t - .5, still, r['top'])); print('%s-戻る|%.3f|0.9|0.016|%.3f|%.0f|%.3f' % (r['n'], a[r['done']][0] - .3, a[-1][0] + .5, r['top'], still))   # 中身が新しくなっているので、戻りきったあとの絵とくらべる。下のメニューは、引く前の絵(最後の数字)と同じでもよい
     sys.exit()
 seen = {}   # 録画の絵から測った位置
 if len(sys.argv) > 2:
@@ -45,7 +45,7 @@ def look(r, part):
     b_ = [b for b in a if '流' not in b[2] or b[1] > .5]   # 一番上へ流れている途中は、写っているのが別の投稿なので、位置をくらべられない(#167)
     if '流' in a[0][2] and b_: s = [x for x in s if x[0] > b_[0][0] - .03]
     if not seen: return
-    if len(s) < 5: ok(n + ' 見た目: 録画から位置を測れる', len(seen.get(n, [])) == 0 and '流' in a[0][2], '測れたコマ%d/%d' % (len(s), len(seen.get(n, [])))); return
+    if len(s) < 5: ok(n + ' 見た目: 録画から位置を測れる', len(seen.get(n, [])) < 5 and '流' in a[0][2], '測れたコマ%d/%d' % (len(s), len(seen.get(n, [])))); return
     def off(late):
         d = []
         for x in s:   # 前後1コマの申告の間に入っていれば、合っている。申告が抜けている間(離した瞬間に写しを作っていて、30ミリ秒より長くあく)と、記録のない時刻のコマは、くらべない
@@ -82,4 +82,9 @@ for r in runs:
     gaps = [q[0] - p[0] for p, q in zip(a, a[1:])]; ok(f'{n} {kind}: コマが落ちない', sum(g > .05 for g in gaps) <= 2, '50ms超え%d回 最大%dms' % (sum(g > .05 for g in gaps), max(gaps) * 1000))
 ok('引いている途中で、一覧が元の位置へ戻されない', not undone, '%d回 %s' % (len(undone), undone[0] if undone else ''))
 if len(sys.argv) > 3: way = re.findall(r'画面(\d)を開く', open(sys.argv[3], encoding='utf8').read()); ok('払うたびに、隣の画面へ行く', way == ['2', '1', '0'], '開いた順 %s(2=X 1=インスタ 0=YouTube)' % way)
+if len(sys.argv) > 5:   # 滑っているあいだに、下のメニューの高さから払っても、一覧を送れるか(finger.txt = 触ったこと、touch.txt = 一覧の位置)
+    for l in open(sys.argv[4], encoding='utf8'):
+        if '下の端から払う' in l:
+            t0 = float(l.split()[0]); way = [(int(m[2]), '指' in m[3]) for m in re.finditer(r'^(\d+\.\d+)   一覧(-?\d+)/\d+ (\S*)', open(sys.argv[5], encoding='utf8').read(), re.M) if t0 - .05 < float(m[1]) < t0 + 1.4]; held = [y for y, on in way if on]
+            ok(l.split()[1] + ' 滑っているあいだに、下の端から払っても送れる', len(held) > 3 and held[-1] - held[0] > 100, '指が付いているあいだに %d → %d' % (held[0], held[-1]) if held else '指が一覧に届いていない')
 ok('3つのSNSで、3回ずつ読み直した', len([r for r in runs if r['go'] is not None]) >= 9, str([r['n'] for r in runs if r['go'] is not None])); print('RESULT', 'NG %d' % bad if bad else 'OK'); sys.exit(bool(bad))

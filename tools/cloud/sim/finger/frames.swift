@@ -13,8 +13,8 @@ let a = CommandLine.arguments, sync = Double(a[3])!
 var W = 432, H = 940   // 録画を読む大きさ。GitHubのMacでは、大きさによっては2コマ目から読めないことがある(試験 #66の302×656)。読めなければ、下で小さくして読み直す
 var pt: Double { 402.0 / Double(W) }   // 1画素が何ptか
 let dw = 302, upper = 290, lower = 76, g = 4, tall = upper + g + lower   // 写真に並べるときの、1コマの幅・上の部分・下の部分・すき間・高さ
-struct Want { let name: String, from, len, step, still, top: Double; var shots: [(Double, CGImage)] = [], rows: [(Double, [Float])] = [], base: [Float] = [] }
-let asked = a.dropFirst(4).map { s -> Want in let p = s.split(separator: "|").map(String.init); return Want(name: p[0], from: Double(p[1])!, len: Double(p[2])!, step: Double(p[3])!, still: p.count > 4 ? Double(p[4])! : 0, top: p.count > 5 ? Double(p[5])! : 115) }
+struct Want { let name: String, from, len, step, still, top, before: Double; var shots: [(Double, CGImage)] = [], rows: [(Double, [Float])] = [], base: [Float] = [], old: [Float] = [] }   // before・old: 引く前の絵(下のメニューのまわりに見える投稿は、読み直すと替わるので、前と後のどちらかと同じならよい)
+let asked = a.dropFirst(4).map { s -> Want in let p = s.split(separator: "|").map(String.init); return Want(name: p[0], from: Double(p[1])!, len: Double(p[2])!, step: Double(p[3])!, still: p.count > 4 ? Double(p[4])! : 0, top: p.count > 5 ? Double(p[5])! : 115, before: p.count > 6 ? Double(p[6])! : 0) }
 var wants = asked
 /// 横1行ごとの明るさ。左の端から75%まで(右上は動く印があることがあるので見ない)
 func rows(_ b: CVPixelBuffer) -> [Float] {
@@ -69,10 +69,11 @@ out.alwaysCopiesSampleData = false; reader.add(out); reader.startReading(); want
 while let s = out.copyNextSampleBuffer() {
     guard let b = CMSampleBufferGetImageBuffer(s) else { continue }; count += 1
     guard count <= times.count, times[count - 1] > 0 else { continue }; let now = times[count - 1]; var img: CGImage?
-    if wants.contains(where: { $0.still > 0 && now > min($0.still, $0.from) - 4 && now < max($0.still, $0.from + $0.len) + 4 }) {
+    if wants.contains(where: { $0.still > 0 && now > min($0.still, $0.from, $0.before > 0 ? $0.before : $0.from) - 4 && now < max($0.still, $0.from + $0.len) + 4 }) {
         let r = rows(b)
         for i in wants.indices where wants[i].still > 0 {
             if wants[i].base.isEmpty, now > wants[i].still { wants[i].base = prior?.1 ?? r }   // 動きがない間はコマが来ないので、その時刻より前の、いちばん新しい絵を使う
+            if wants[i].old.isEmpty, wants[i].before > 0, now > wants[i].before { wants[i].old = prior?.1 ?? r }
             if now >= wants[i].from - 0.02, now <= wants[i].from + wants[i].len { wants[i].rows.append((now, r)) }
         }
         prior = (now, r)
@@ -92,7 +93,7 @@ for i in wants.indices where wants[i].still > 0 {
     if wants[i].base.isEmpty { wants[i].base = prior?.1 ?? [] }; guard !wants[i].base.isEmpty else { print("比べる絵なし", wants[i].name); continue }; let b = wants[i].base
     // 動いてはいけない所: いちばん下のメニューと、一覧のすぐ上の段(Xでは「おすすめ・フォロー中」、ほかはアプリの帯)
     let foot = Int(Double(H) - 74 / pt)..<Int(Double(H) - 30 / pt), head = Int((wants[i].top - 48) / pt)..<Int((wants[i].top - 3) / pt)
-    for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top); func off(_ k: Range<Int>) -> Float { var s: Float = 0; for y in k { s += abs(r[y] - b[y]) }; return s / Float(max(1, k.count)) }; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f %.1f", wants[i].name, t, d, g, off(foot), off(head))) }
+    for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top); func off(_ k: Range<Int>, _ b: [Float]) -> Float { var s: Float = 0; for y in k { s += abs(r[y] - b[y]) }; return s / Float(max(1, k.count)) }; let o = wants[i].old; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f %.1f", wants[i].name, t, d, g, min(off(foot, b), o.isEmpty ? .infinity : off(foot, o)), off(head, b))) }
 }
 for w in wants {
     guard !w.shots.isEmpty else { print("コマなし", w.name); continue }; let n = min(w.shots.count, 60), cols = min(10, n), rows = (n + cols - 1) / cols, top = 18

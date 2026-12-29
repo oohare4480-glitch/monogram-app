@@ -227,11 +227,17 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   // Xは、送るたびに全部の行の style が変わる。それを見張ると送っているあいだずっと測り直しになるので、部品の出入りだけを見る
   if (h) { new MutationObserver(soon).observe(D, YT ? { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] } : { childList: true, subtree: true }); for (const n of YT ? ["scroll", "popstate", "resize", "load", "transitionend"] : ["popstate", "resize", "load"]) addEventListener(n, after, { passive: true, capture: true }); }
   if (!YT) {
-    for (const n of ["touchstart", "click"]) addEventListener(n, (e) => { if (e.isTrusted) hands = true; }, { passive: true, capture: true });
+    for (const n of ["touchstart", "click"]) addEventListener(n, (e) => { if (e.isTrusted) hands = true; if (e.isTrusted && n === "click") real = performance.now(); }, { passive: true, capture: true });
     D.addEventListener("visibilitychange", () => { const n = performance.now(); if (D.hidden) gone = n; else { if (!hands || n - gone > 3e5) { came = n; hands = false; } soon(); } }, true);
     addEventListener("nf-me", () => me?.click());
     // 一覧が滑っているあいだに下のメニューを押したとき(iPhoneは押したことにしないので、アプリから場所が届く)
-    let foot = false; addEventListener("nf-tap", (e) => { const [x, y] = e.detail || []; const a = D.elementFromPoint(x, y)?.closest('a[data-testid^="AppTabBar_"], [data-testid="BottomBar"] a, [data-testid="BottomBar"] [role="tab"], nav a, [data-bottom-bar] button, [data-bottom-bar] ~ *'); if (a) { foot = true; try { a.click(); } finally { foot = false; } } });
+    let foot = false, real = -1e9; const push = (a) => { foot = true; try { a.click(); } finally { foot = false; } }, ROUND = "[data-bottom-bar] button";
+    addEventListener("nf-tap", (e) => {
+      if (performance.now() - real < 300) return;   // iPhoneが、ふつうに押したことにしていた
+      const [x, y] = e.detail || [], at = () => D.elementFromPoint(x, y)?.closest(`a[data-testid^="AppTabBar_"], [data-testid="BottomBar"] a, [data-testid="BottomBar"] [role="tab"], nav a, ${ROUND}, [data-bottom-bar] ~ *`), a = at(); if (!a) return; if (!a.matches(ROUND)) return push(a);
+      // 新しいXの、丸く縮んだメニュー: 押すと広がり、下へ送ると縮む。一覧が止まりきってから押す(先に押すと、滑りの残りで、広がった直後にまた縮む)
+      let l = scrollY, still = 0, n = 0; const look = () => { if (scrollY === l) still++; else { l = scrollY; still = 0; } if (still < 3 && ++n < 40) return requestAnimationFrame(look); const b = at(); if (b?.matches(ROUND)) push(b); }; requestAnimationFrame(look);
+    });
     // ホームをもう一度押したとき: Xは一瞬で一番上へ飛ぶ。それを止めて、アプリの側で流れるように戻してから読み直す
     addEventListener("click", (e) => {
       const a = (e.isTrusted || foot) && h && ready && location.pathname === "/home" && e.target.closest?.('a[href="/home"], [data-testid="AppTabBar_Home_Link"]'); if (!a || a !== house()) return;

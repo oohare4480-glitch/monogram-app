@@ -42,7 +42,8 @@ import WebKit
         let far = to - shift, was = ring.center.y, low = fill.center.y; runs += 1; let key = "glide\(runs)"
         func run(_ l: CALayer, _ path: String, _ d: CGFloat) {
             guard !calm, abs(d) > 0.1 else { return }; let a = CASpringAnimation(keyPath: path); a.mass = 1; a.stiffness = 330; a.damping = 2 * sqrt(330); a.isAdditive = true
-            a.fromValue = -d; a.toValue = 0; a.initialVelocity = abs(far) > 1 ? speed / far : 0; a.duration = a.settlingDuration; if delay > 0 { a.beginTime = l.convertTime(CACurrentMediaTime(), from: nil) + delay; a.fillMode = .backwards }; l.add(a, forKey: key)
+            a.fromValue = -d; a.toValue = 0; a.initialVelocity = abs(far) > 1 ? speed / far : 0; a.duration = a.settlingDuration
+            a.beginTime = l.convertTime(CACurrentMediaTime(), from: nil) + delay; a.fillMode = .backwards; l.add(a, forKey: key)   // 始まりの時刻を決めておく。決めないと、描く係に届くまでの1コマだけ、動き終わった所が見えることがある(試験 #66・#255)
         }
         CATransaction.begin(); CATransaction.setDisableActions(true); CATransaction.setCompletionBlock(done)
         run(bed, "sublayerTransform.translation.y", far); if let v = leaf { run(v.layer, "transform.translation.y", far); v.transform = v.transform.translatedBy(x: 0, y: far) }
@@ -207,6 +208,8 @@ import WebKit
         // 待っているあいだに送られていたら、その分は戻さない(読んでいる所を動かさない)
         if shot == nil, !s.isTracking, !s.isDecelerating { let k = min(shift, max(0, s.contentOffset.y - rest)); if k > 0 { s.contentOffset.y -= k; slip(shift - k) } }
         UIView.animate(withDuration: 0.16, delay: left, options: [.curveLinear, .allowUserInteraction]) { shot?.alpha = 0 }
+        // 下のメニューの写しは、一覧が戻りきるころに、うすくして外す。新しいXのメニューは浮いていて、まわりに投稿が見えるので、いきなり外すと、その投稿だけが急に替わって見えた
+        if let b = sole, !calm { UIView.animate(withDuration: 0.16, delay: left + 0.32, options: [.curveLinear, .allowUserInteraction]) { b.alpha = 0 } }
         glide(0, delay: left + (shot == nil ? 0 : 0.07)) { [weak self] in
             shot?.removeFromSuperview(); l?.superview?.removeFromSuperview(); guard let self else { done?(); return }
             self.leaf = nil; self.bare(); self.den.isHidden = true; self.ring.reset(); self.ending = false; self.busy = false; self.tell(); done?()

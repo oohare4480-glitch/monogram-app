@@ -562,7 +562,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
 
 /// YouTube か X の画面1枚。中のメニューはWeb版のものをそのまま使い、フィルターはインスタと同じものが効く
 /// 見えない板。on のあいだだけ指を受け取り、ふだんは下のページへそのまま通す
-private final class Lid: UIView { var on: (() -> Bool)?; override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { super.point(inside: p, with: e) && on?() == true } }
+/// Xの下のメニューの所に重ねておく、見えない板。指は受け取らず、触れた瞬間に一覧が滑っていたかだけを覚えて、下のページへ渡す(指が着くと一覧はすぐ止まるので、あとからは分からない)。
+/// 前は、滑っているあいだはこの板が指を受け取っていた。新しいXのメニューは浮いた丸い形で、まわりに投稿が見えているので、そこから払っても送れず、押しても一覧が止まらなかった(試験 #255)
+private final class Lid: UIView { var on: (() -> Bool)?; private(set) var hit = false; override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { hit = super.point(inside: p, with: e) && on?() == true; return false } }
 final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDelegate, WKUIDelegate {
     enum Kind { case youtube, x
         var url: URL { URL(string: self == .youtube ? "https://m.youtube.com/" : "https://x.com/home")! }
@@ -625,7 +627,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         low = web.bottomAnchor.constraint(equalTo: kind == .youtube ? dock.topAnchor : view.bottomAnchor); dock.isHidden = kind == .x; dock.backgroundColor = Browser.paper; dock.onTap = { [weak self] in self?.tapped($0) }
         aback.setImage(Symbols.get("chevron.left", 19, .medium), for: .normal); aback.tintColor = .label; aback.accessibilityLabel = "戻る"; aback.isHidden = true; aback.addAction(UIAction { [weak self] _ in guard let self else { return }; if self.reels.isOpen { self.hideReels() } else { self.back() } }, for: .touchUpInside)
         let e = Pad.edge(self, #selector(turned)); e.delegate = self; e.name = "turn"; web.addGestureRecognizer(e); web.scrollView.panGestureRecognizer.require(toFail: e)
-        if kind == .x { lid.on = { [weak self] in self.map { $0.web.scrollView.isDecelerating && !$0.pull.rising && !$0.pull.busy } ?? false }; lid.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(footed))); view.insertSubview(lid, aboveSubview: web) }
+        if kind == .x { lid.on = { [weak self] in self.map { $0.web.scrollView.isDecelerating && !$0.pull.rising && !$0.pull.busy } ?? false }; let t = UITapGestureRecognizer(target: self, action: #selector(footed)); t.name = "foot"; t.delegate = self; t.cancelsTouchesInView = false; web.addGestureRecognizer(t); view.insertSubview(lid, aboveSubview: web) }
         NSLayoutConstraint.activate([dock.leadingAnchor.constraint(equalTo: view.leadingAnchor), dock.trailingAnchor.constraint(equalTo: view.trailingAnchor), dock.bottomAnchor.constraint(equalTo: view.bottomAnchor), dock.topAnchor.constraint(equalTo: g.bottomAnchor, constant: -Dock.height),
             aback.centerYAnchor.constraint(equalTo: sift.centerYAnchor), aback.widthAnchor.constraint(equalToConstant: 44), aback.heightAnchor.constraint(equalToConstant: 44)])
         NSLayoutConstraint.activate([top, low, web.leadingAnchor.constraint(equalTo: lane.leadingAnchor), web.trailingAnchor.constraint(equalTo: lane.trailingAnchor),
@@ -715,7 +717,10 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     @objc private func footed(_ g: UITapGestureRecognizer) {
         let p = g.location(in: web); web.evaluateJavaScript("dispatchEvent(new CustomEvent('nf-tap',{detail:[\(Int(p.x / zoom)),\(Int((p.y - web.scrollView.adjustedContentInset.top) / zoom))]}));0")
     }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { g.name != "foot" || lid.hit }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { g.name == "foot" }   // 滑っている一覧に触れると、送る係がすぐ指を取る。それと一緒に効くように
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g.name == "foot" { return true }
         guard g.name == "turn", stale == nil, let b = web.backForwardList.backItem?.url.path else { return false }
         while let l = page.past.last, l.path != b { page.past.removeLast() }
         return !page.past.isEmpty
