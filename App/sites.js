@@ -141,9 +141,10 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     since ||= performance.now(); return performance.now() - since > 1200 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
   };
   // 出るまでの、どこで時間を使ったか(速さの記録に残す秒数だけ。見ていた物は入らない)。並び: 読み始めた時刻、最初の返事、組み立て、一覧を頼んだ、一覧が届いた、投稿が並んだ、上の段、出した
+  const ASK = /\/graphql\/[\w-]+\/\w*Timeline\b/;   // Xが一覧を頼む先。おすすめ・フォロー中のほか、上に並べたリストやコミュニティも(名前は、サイトの作りが変わると変わる)
   let laid = 0, crested = 0, lapped = false;
   const laps = () => {
-    const n = performance.getEntriesByType("navigation")[0], q = performance.getEntriesByType("resource").find((e) => (YT ? /\/youtubei\/v1\/browse/ : /\/Home(Latest)?Timeline\b/).test(e.name));
+    const n = performance.getEntriesByType("navigation")[0], q = performance.getEntriesByType("resource").find((e) => (YT ? /\/youtubei\/v1\/browse/ : ASK).test(e.name));
     return [performance.timeOrigin, n?.responseStart, n?.domInteractive, q?.startTime, q?.responseEnd, laid, crested, performance.now()].map((x) => Math.round(x || 0));
   };
   // 見えている2枚の絵が出そろったか(読み直しが済んだかを見る)
@@ -215,7 +216,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       const b = house(), t0 = performance.now(), firsts = () => [...D.querySelectorAll('article a[href*="/status/"]')].slice(0, 2).map((a) => a.getAttribute("href")).join(), was = firsts(); let over = false, got = 0, eye = null;
       const end = (ok) => { if (over) return; over = true; eye?.disconnect(); delete D.documentElement.dataset.nfTurn; say({ fresh: ok }); };
       if (!b || location.pathname !== "/home") return say({ fresh: false, no: true });   // ホームの印が見つからない: アプリが、ページごと読み直す
-      try { eye = new PerformanceObserver((l) => { if (!got && l.getEntries().some((e) => e.startTime >= t0 - 5 && /\/Home(Latest)?Timeline\b/.test(e.name))) { got = performance.now(); since = 0; } }); eye.observe({ type: "resource" }); } catch {}
+      try { eye = new PerformanceObserver((l) => { if (!got && l.getEntries().some((e) => e.startTime >= t0 - 5 && ASK.test(e.name))) { got = performance.now(); since = 0; } }); eye.observe({ type: "resource" }); } catch {}
       D.documentElement.dataset.nfTurn = "1"; scrollTo(0, 0); b.click();   // nfTurn: X自身の読み込みの輪を隠す(アプリの輪と2つ並ぶため)
       const look = () => {
         const n = performance.now(), f = firsts(); if (!got && f && f !== was) { got = n; since = 0; }
