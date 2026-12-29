@@ -713,7 +713,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if b { if !page.past.isEmpty { page.past.removeLast() } } else if let s = slide.shot, let f = d["from"] as? String { page.past.append((f, s)); if page.past.count > 5 { page.past.removeFirst() } }
     }
     private func back() { web.evaluateJavaScript("dispatchEvent(new Event('nf-turn'));0") }
-    /// Xの下のメニューはページの中にあるので、一覧がまだ滑っているときに押すと、iPhoneは「止めるために触った」と受け取り、押したことにならない。本物のアプリは1回で効くので、そのときだけ、上に重ねた板で受け取り、こちらから押す
+    /// Xの下のメニューはページの中にあるので、一覧がまだ滑っているときに押すと、iPhoneは「止めるために触った」と受け取り、押したことにならない。本物のアプリは1回で効くので、そのときだけ、こちらから押す。下の帯に重ねた板は、触ったときに滑っていたかを覚えるだけで、指は受け取らない(受け取ると、丸いメニューのまわりの投稿から払っても送れなくなる)
     private let lid = Lid()
     @objc private func footed(_ g: UITapGestureRecognizer) {
         let p = g.location(in: web); web.evaluateJavaScript("dispatchEvent(new CustomEvent('nf-tap',{detail:[\(Int(p.x / zoom)),\(Int((p.y - web.scrollView.adjustedContentInset.top) / zoom))]}));0")
