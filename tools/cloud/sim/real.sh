@@ -1,6 +1,7 @@
 #!/bin/bash
 # iPhoneの模擬機で、本物のX(ログインなし)を開き、アプリが落ちないかを見る。本物のYouTube(ログインなし)では、ページごとの計算の時間とメモリ、送ったときのコマを、フィルターあり・なしで測る。GitHubの使い捨てのMacの中だけで動かす。
 # インスタへの通信は -noig で全部止める。いいね・投稿・ログインはしない。開いて、送って、切り替えるだけ
+# real.sh shorts : 本物のYouTube(ログインなし)で、ショートを25本続けて払えるかだけを見る
 set -uo pipefail
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "GitHubのMacの中だけで動かしてください"; exit 2; }
 cd "$(dirname "$0")/../../.."; W="$PWD/build/sim"; O="$W/out"; B=com.yoshihama.checkerapp; rm -rf "$W"; mkdir -p "$O/shots"
@@ -14,6 +15,13 @@ c.sort(key=lambda a:(not a[1].startswith('iPhone 17'),'Pro' in a[1],a[1])); prin
 ( xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null ) & BOOT=$!
 xcodebuild -project Checker.xcodeproj -scheme Checker -configuration Debug -sdk iphonesimulator -destination "id=$U" -derivedDataPath "$W/dd" CODE_SIGNING_ALLOWED=NO build > "$O/build.log" 2>&1 || { grep -E "error:" "$O/build.log" | sort -u | head -40; exit 1; }
 wait $BOOT; xcrun simctl install "$U" "$W/dd/Build/Products/Debug-iphonesimulator/Checker.app" || exit 1
+if [ "${1:-}" = shorts ]; then
+  for N in 1 2; do
+    xcrun simctl launch --terminate-running-process "$U" $B -noig -noread -site 0 -reelfar >/dev/null; D=$(xcrun simctl get_app_container "$U" $B data)/Documents; sleep 3; rm -f "$D/site.txt"
+    for k in $(seq 1 140); do sleep 2; [ $((k % 10)) = 0 ] && xcrun simctl io "$U" screenshot --type=jpeg "$O/shots/s$N-$(printf %03d $((k*2))).jpg" >/dev/null 2>&1; grep -qE '^(OK|NG) ' "$D/site.txt" 2>/dev/null && break; done
+    cp "$D/site.txt" "$O/site$N.txt"; cp "$D/trail.txt" "$O/trail$N.txt"; echo "=== ${N}回目"; cat "$O/site$N.txt"; echo; grep ショート "$O/trail$N.txt"
+  done; sips -Z 700 "$O"/shots/*.jpg >/dev/null 2>&1; [ "$(cat "$O"/site?.txt | grep -c '^OK ')" = 2 ]; exit
+fi
 BAD=0; N=0
 for A in "-noig -site 2" "-noig -lockdown -site 2"; do
   N=$((N+1)); P=$(xcrun simctl launch --terminate-running-process "$U" $B $A | awk '{print $2}'); echo "$N 始め: $A (番号 $P)"

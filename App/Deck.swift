@@ -27,6 +27,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         let a = ProcessInfo.processInfo.arguments; if a.contains("-demo") || a.contains("-accounts") || a.contains("-stall") { Stall.shared.start() }; if a.contains("-demo") { Task { await demo() } }; if a.contains("-accounts") { Task { await people() } }
         if a.contains("-finger") { home.debugLean(); stamp() }; if a.contains("-ready") { home.debugLean(); ready() }; if a.contains("-tour") { home.debugLean(); Task { await tour() } }; if a.contains("-finger") || a.contains("-pages") { Task { await pages() } }
         if let i = a.firstIndex(of: "-site"), let n = Int(a[i + 1]) { Task { while !home.canHost { try? await Task.sleep(for: .milliseconds(100)) }; prepare(n); jump(n)
+            if a.contains("-reelfar"), let t = sites[n] { await t.reelFar(); return }   // ショートを25本続けて払い、続きが途切れないかを見る(tools/cloud/sim/real.sh shorts)
             if a.contains("-reeltest"), let t = sites[n] { await t.reelTest(); return }   // ショートを自動で送り、次が始まるまでの時間を測る
             guard let k = a.firstIndex(of: "-sitejs"), let w = sites[n]?.debugWeb, let u = URL(string: a[k + 1]) else { return }   // -sitejs URL 秒 JSファイル : その画面で測る
             w.load(URLRequest(url: u)); try? await Task.sleep(for: .seconds(Double(a[k + 2])!))
@@ -964,6 +965,18 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func debugShrink() { cinema?.shrink() }
     func debugClose() { cinema?.close() }
     private final class Beat { var last = 0.0, gaps: [Double] = []; @objc func tick(_ l: CADisplayLink) { if last > 0 { gaps.append((l.timestamp - last) * 1000) }; last = l.timestamp } }
+    /// 本物のYouTube(ログインなし)で、ショートを続けて払えるか。最初に届く番号は10本前後なので、25本進めれば、続きをもらえていることになる。1本ごとに、番号が届くまで待った秒数と、映るまでの秒数を site.txt に残す。
+    /// GitHubのMacからは、動画が流れない(ロボットでないかの確認になる)ことがある。それでも番号は届くので、映らなくても先へ進む
+    func reelFar() async {
+        func now() -> Double { CACurrentMediaTime() }; var log: [String] = [], late = 0, dark = 0; func put(_ s: String) { log.append(s); try? log.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "site.txt"), atomically: true, encoding: .utf8) }
+        func shown(_ most: Double) async -> Double { let t = now(); while now() - t < most { if reels.current?.can == true { return now() - t }; try? await Task.sleep(for: .milliseconds(50)) }; return -1 }
+        while web.alpha == 0 { try? await Task.sleep(for: .milliseconds(200)) }; try? await Task.sleep(for: .seconds(2)); reels.lean(); debugShorts(); put(String(format: "開いてから映るまで%.1f秒 ", await shown(20)) + reels.debugState)
+        for k in 1...25 {
+            let t = now(); while !reels.debugTurn(1) { if now() - t > 40 { put("NG \(k)本目へ進めない \(reels.debugState)"); return }; try? await Task.sleep(for: .milliseconds(200)) }
+            let held = now() - t, c = await shown(8); late += held > 1 ? 1 : 0; dark += c < 0 ? 1 : 0; put(String(format: "%d 番号待ち%.1f 映るまで%.1f 残り%d ", k, held, c, reels.debugLeft) + reels.debugState); try? await Task.sleep(for: .milliseconds(900))
+        }
+        put("OK ショートを25本続けて払えた 番号を待った\(late)回 映らなかった\(dark)本 \(reels.debugState)")
+    }
     func reelTest() async {
         func now() -> Double { CACurrentMediaTime() * 1000 }; var log = ["ロックダウン=\(home.conf.defaultWebpagePreferences.isLockdownModeEnabled) 発熱=\(ProcessInfo.processInfo.thermalState.rawValue)"]
         func running() async -> Bool { guard let w = reels.current?.web else { return false }; return (try? await w.callAsyncJavaScript("const v=document.querySelector('#movie_player video');return !!v&&!v.paused&&v.currentTime>0&&v.readyState>2&&location.pathname.includes(id)", arguments: ["id": reels.current?.id ?? "-"], contentWorld: .page)) as? Bool ?? false }
