@@ -28,11 +28,13 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   let reel = false; try { if (location.hash.startsWith("#nfreel")) sessionStorage.nfreel = "1"; reel = YT && sessionStorage.nfreel === "1"; } catch {}
   const say = (v) => h?.postMessage(v).catch(() => {});
   // Xの新しいサイトは、自分でも「引っ張って更新」を付ける(一覧を包む箱の先頭に、輪を出す場所 role=status を置き、指の動きを見張る)。アプリの動きと二重になって一覧が余分に下がり、矢印と輪が2つ出るうえ、
-  // 指の動きのたびにページの返事を待つので、送り始めも遅れる。箱に指の見張りを付けるところだけを断り、読み込み中に箱を下げるのも、上の決まり([data-nf-pull])で止める(2026-12-29に、公開ページの作りで確かめた)
+  // 指の動きのたびにページの返事を待つので、送り始めも遅れる。箱に指の見張りを付けるところだけを断り、読み込み中に箱を下げるのも、上の決まり([data-nf-pull])で止める(2026-12-29に、公開ページの作りで確かめた)。
+  // 断った見張り(pulls)は取っておき、通知やプロフィールなどを読み直すときに、X自身の「その場で新しくする」を呼び出すのに使う
+  const pulls = new WeakMap();
   if (!YT && h) {
     const add = EventTarget.prototype.addEventListener;
     HTMLDivElement.prototype.addEventListener = function (n) {
-      const f = typeof n === "string" && n.startsWith("touch") && this.firstElementChild; if (f && f.getAttribute("role") === "status" && f.hasAttribute("aria-busy")) { this.dataset.nfPull = "1"; return; }
+      const f = typeof n === "string" && n.startsWith("touch") && this.firstElementChild; if (f && f.getAttribute("role") === "status" && f.hasAttribute("aria-busy")) { if (!pulls.has(this)) pulls.set(this, {}); pulls.get(this)[n] = arguments[1]; this.dataset.nfPull = "1"; return; }
       return add.apply(this, arguments);
     };
   }
@@ -236,8 +238,21 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       e.preventDefault(); e.stopImmediatePropagation(); say({ home: true, top: Math.round((a.closest('[data-testid="BottomBar"], nav') || a).getBoundingClientRect().top) });
     }, true);
     // 読み直し: ページごと読み直さず、ホームの印をもう一度押したのと同じにする(新しい投稿だけが届く)。届いたかどうかは、通信の記録か、一番上の投稿が替わったかで見る
+    // ホームのほかの画面: X自身の「引っ張って更新」に、下まで引いて離した、と伝える。輪の印(aria-busy)が消えたら済み。できない画面なら、アプリがページごと読み直す
+    const busy = (e) => e.isConnected && e.firstElementChild?.getAttribute("aria-busy") === "true";
+    const tug = () => {
+      const e = [...D.querySelectorAll("[data-nf-pull]")].find((e) => pulls.get(e)?.touchend && seen(e)), f = e && pulls.get(e), t = (y) => ({ touches: [{ clientX: 0, clientY: y }], cancelable: false, defaultPrevented: false, preventDefault() {} });
+      try { scrollTo(0, 0); f.touchstart(t(0)); f.touchmove(t(400)); f.touchend(t(400)); } catch { return null; } return busy(e) ? e : null;
+    };
+    const elsewhere = () => {
+      const e = tug(), t0 = performance.now(); let got = 0; if (!e) return say({ fresh: false, no: true, other: true }); D.documentElement.dataset.nfTurn = "1";
+      const look = () => {
+        const n = performance.now(); if (!got && !busy(e)) { got = n; since = 0; flag()?.click(); }
+        if (got ? n - got > 1500 || (n - got > 200 && judged()) : n - t0 > 8500) { delete D.documentElement.dataset.nfTurn; return say({ fresh: !!got, other: true }); } setTimeout(look, 60);
+      }; setTimeout(look, 60);
+    };
     addEventListener("nf-fresh", () => {
-      if (location.pathname !== "/home") return say({ fresh: false, no: true });
+      if (location.pathname !== "/home") return elsewhere();
       const t0 = performance.now(), firsts = () => [...D.querySelectorAll('article a[href*="/status/"]')].slice(0, 2).map((a) => a.getAttribute("href")).join(), was = firsts(); let over = false, first = 0, asked = 0, times = 0, got = 0, lost = 0, moved = 0, opened = 0, eye = null;
       const end = (v) => { if (over) return; over = true; eye?.disconnect(); delete D.documentElement.dataset.nfTurn; say(v); };
       const ask = () => { const b = house(); if (!b) return false; asked = performance.now(); first ||= asked; times++; b.click(); return true; };

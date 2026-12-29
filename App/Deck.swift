@@ -683,7 +683,8 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if let ok = d["fresh"] as? Bool {
             guard turning, !fresh else { return }
             // Xで新しい投稿が届かなかったときは、いちど普通に終える(新しい投稿がなかっただけのことが多い)。続けて2回届かなければ、ページごと読み直す
-            if ok || (kind == .x && d["no"] == nil && !missed) { missed = !ok; lost = 0; noted(ok ? "中身だけ" : "新しい投稿なし"); settled() }
+            if ok || (kind == .x && d["no"] == nil && d["other"] == nil && !missed) { missed = !ok; lost = 0; noted(ok ? "中身だけ" : "新しい投稿なし"); settled() }
+            else if d["other"] != nil { hard() }   // Xのホームのほかで、その場では新しくできない画面
             else { missed = false; lost += 1; rough = lost > 1; Trail.shared.note("\(side)の読み直し 中身だけでは届かず"); hard() }   // 続けて2回だめなら、この画面では、はじめからページごと読み直す
             return
         }
@@ -733,12 +734,12 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         default: break
         }
     }
-    /// 読み直す。Xのホームは中身だけを新しくし、ほかはページごと読み直す(そのあいだは今の一覧の写しを出しておき、サイトの起動ロゴを見せない)
+    /// 読み直す。中身だけを新しくし、できない画面はページごと読み直す(そのあいだは今の一覧の写しを出しておき、サイトの起動ロゴを見せない)
     private func again(pulled: Bool = false, felt: Bool = false) {
         guard !turning else { return }; guard web.alpha == 1 else { page.past = []; medal.startAnimating(); fresh = true; web.reload(); return }
         turning = true; turnNo += 1; turnAt = CACurrentMediaTime(); let n = turnNo; if !pulled { if !felt { UIImpactFeedbackGenerator(style: .light).impactOccurred() }; pull.start() }
-        // ホームは、ホームをもう一度押したのと同じにして、新しい一覧だけを受け取る(App/sites.js の nf-fresh)。YouTubeは中身が丸ごと入れ替わるので、そのあいだは今の一覧の写しを出しておく
-        guard !rough, path == (kind == .x ? "/home" : "/") else { hard(); return }
+        // ホームは、ホームをもう一度押したのと同じにして、新しい一覧だけを受け取る(App/sites.js の nf-fresh)。Xのほかの画面も、X自身がその場で新しくできれば、そうする。YouTubeは中身が丸ごと入れ替わるので、そのあいだは今の一覧の写しを出しておく
+        guard !rough, kind == .x || path == "/" else { hard(); return }
         if kind == .youtube { stale = pull.freeze() }
         Task { [weak self] in
             _ = try? await self?.web.evaluateJavaScript("dispatchEvent(new Event('nf-fresh'));0")
