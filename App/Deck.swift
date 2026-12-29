@@ -530,6 +530,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         check("サムネの文字で消す(2枚目=殺す 4枚目=縦書き だけが消える)", left == want, "\(left) \(Int(clock() - since))秒"); say("--- テキスト認識表示の1枚ごとの秒数(xは時間切れ) " + Live.debugTimes.joined(separator: " ") + " 用意中=\(Live.late)")
          await seen("YouTube", y.debugWeb, "ytm-rich-item-renderer")
         await roll(y.debugWeb, 60, 50, {}); await nap(300); _ = await js(y.debugWeb, "window.__same=1"); await beat("YouTubeの読み直し") { await flow("YouTube", y.debugWeb, { y.debugTop() }, { y.debugTrace }); await nap(600); await until("YouTubeの読み直しが終わる", 16) { y.debugState.rest } }; check("YouTubeは、ページごとではなく中身だけ新しくなる", await js(y.debugWeb, "window.__same===1&&document.body.innerText.includes('新しい動画')") == "true"); check("動きの後片付けが残っていない", y.debugPuller.debugClean); await nap(1500); await seen("読み直したYouTube", y.debugWeb, "ytm-rich-item-renderer"); await nap(2500); y.debugWeb.scrollView.contentOffset.y = 40; await nap(1500); await seen("少し送ったYouTube", y.debugWeb, "ytm-rich-item-renderer")
+        // ショート: 続けて払っても、行き止まりにならないか。続きの番号は、住所から開いたときにしか届かない(本物も同じ。前は9本ほどで払えなくなった)。メモリの少ないiPhoneと同じ、2枚の持ち方で試す
+        let r = y.debugReels; func flick(_ n: Int) async -> (Int, Int, Double) {
+            var done = 0, wall = 0, slow = 0.0
+            for _ in 0..<n { if !r.debugTurn(1) { wall += 1; let t = clock(); while clock() - t < 20, !r.debugTurn(1) { await nap(250) }; if clock() - t >= 20 { break } }; done += 1; let t = clock(); while r.current?.can != true, clock() - t < 20 { await nap(50) }; slow = max(slow, clock() - t); await nap(1000) }
+            return (done, wall, slow)
+        }
+        r.lean(); y.debugShorts(); await until("ショートが始まる", 60) { r.current?.can == true }; await nap(1500); var f = await flick(26); check("ショートを26本続けて払っても、行き止まりにならない", f.0 == 26 && f.1 == 0, "払えた\(f.0) 行き止まり\(f.1)回 次が映るまで最大\(Int(f.2 * 1000))ms \(r.debugState)")
+        r.open("shortvid500", fromList: true); await until("一覧で選んだショートが始まる", 40) { r.current?.can == true && r.current?.id == "shortvid500" }; await until("続きの番号が届く", 30) { r.debugLeft > 3 }; f = await flick(8); check("一覧で選んだ1本からも、続けて払える", f.0 == 8 && f.1 == 0, "払えた\(f.0) 行き止まり\(f.1)回 \(r.debugState)"); y.debugTop(); await nap(1200); check("ショートを閉じると、元の一覧に戻る", !r.isOpen)
         y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 60) { y.sounding }; await nap(2500)
         func away(_ n: String, film: Bool = true) async {
             let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
@@ -668,6 +676,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if d["done"] as? Bool == true { slide.show(); return }
         if let k = d["slide"] as? String { slid(k, d); return }
         if kind == .x, let y = d["top"] as? Double, y > 0 { foot = max(0, web.bounds.height - web.scrollView.adjustedContentInset.top - y * zoom); pull.foot = foot; lid.frame = foot > 20 && foot < 160 ? CGRect(x: web.frame.minX, y: web.frame.maxY - foot, width: web.frame.width, height: foot) : .zero }
+        if kind == .x, let k = d["knob"] as? [Double] { let t = web.scrollView.adjustedContentInset.top; pull.knob = k.count == 4 ? CGRect(x: k[0] * zoom, y: t + k[1] * zoom, width: k[2] * zoom, height: k[3] * zoom) : .zero }
         if d["home"] as? Bool == true { climb(); return }
         if let o = d["open"] as? String { play(o, d); return }
         if let id = d["short"] as? String { showReels(id); return }

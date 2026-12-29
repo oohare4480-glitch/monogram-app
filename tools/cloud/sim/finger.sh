@@ -1,7 +1,7 @@
 #!/bin/bash
 # 本物の指と同じ触り方で、引っ張って読み直すのを試す。動きは録画して、離したところと戻るところを1コマずつ並べた写真にする。
-# 用意は setup.sh、触り方は finger/Finger.swift、数字での確かめは finger/judge.py
-IG_SOFT=1; source "$(dirname "$0")/setup.sh"; F="$H/finger"
+# Xは新しい作りの(xnew.html)で試す。用意は setup.sh、触り方は finger/Finger.swift、数字での確かめは finger/judge.py
+IG_SOFT=1; XNEW=1; source "$(dirname "$0")/setup.sh"; F="$H/finger"
 echo "== 触る道具を用意する"
 python3 "$F/make.py" "$W/finger"; swiftc -O "$F/frames.swift" -o "$W/frames" 2>"$O/frames-build.txt" & T=$!
 xcodebuild build-for-testing -project "$W/finger/Finger.xcodeproj" -scheme Finger -destination "id=$U" -derivedDataPath "$W/fd" > "$O/finger-build.log" 2>&1 || { grep -E "error:" "$O/finger-build.log" | sort -u | head -20; tail -15 "$O/finger-build.log"; exit 1; }
@@ -16,4 +16,4 @@ echo "== コマ送り"
 [ -f "$O/pull.txt" ] && [ -f "$O/sync.txt" ] || { echo "アプリの記録がありません"; tail -30 "$O/finger-run.log"; exit 1; }
 WANT=(); while IFS= read -r l; do WANT+=("$l"); done < <(python3 "$F/judge.py" "$O/pull.txt" --frames); mkdir -p "$O/frames"; "$W/frames" "$W/finger.mp4" "$O/frames" "$(cat "$O/sync.txt")" "${WANT[@]}" > "$O/frames.txt"; grep -v "^見た目" "$O/frames.txt"
 echo "== 計算の時間"; python3 "$H/ps.py" --sum "$O/ps.txt" "$O/pages.txt" | tee "$O/ps-sum.txt"
-echo "== 結果"; cat "$O/trail.txt"; echo; python3 "$F/judge.py" "$O/pull.txt" "$O/frames.txt" "$O/trail.txt" | tee "$O/judge.txt"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && exit 1; grep -q '^RESULT OK' "$O/judge.txt"
+echo "== 結果"; cat "$O/trail.txt"; echo; python3 "$F/judge.py" "$O/pull.txt" "$O/frames.txt" "$O/trail.txt" | tee "$O/judge.txt"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && exit 1; ! grep -q ' NG ' "$O/finger.txt" && grep -q '^RESULT OK' "$O/judge.txt"

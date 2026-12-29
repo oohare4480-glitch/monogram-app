@@ -1,0 +1,43 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#FFFFFF">
+<!-- 試験用のにせのX(新しい作り)。2026-12-29に公開ページで見た動きを、自分で書いてまねたもの。印の名前(data-testid)は無く、投稿は div[role=article] の中の article。
+     まねている癖: 一番上へ戻ると自分でも新しい投稿を取りに行く・その最中に頼んだ読み直しは捨てる・自分で取ってきた分は札の後ろにしまう・自分でも「引っ張って更新」を付ける・下の丸いメニューは送ると縮む -->
+<style>
+html,body{overscroll-behavior-y:contain}body{margin:0;font:15px system-ui;background:#fff}ul{list-style:none;margin:0;padding:0}button{font:inherit;border:0;background:none;padding:0;color:inherit}a{color:inherit;text-decoration:none}
+#chrome{position:sticky;top:0;z-index:10;background:#fff;transition:transform .3s}#tabs{height:52px;display:flex;border-bottom:1px solid #ddd}#tabs button{flex:1}
+#spin{position:absolute;left:0;right:0;top:-64px;height:64px;display:flex;align-items:center;justify-content:center;background:#fdd}
+#feed>li{position:absolute;left:0;right:0}.more{height:64px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #ddd}.more button{height:36px;padding:0 16px;border-radius:18px;background:#1d9bf0;color:#fff}
+#dock{pointer-events:none;position:sticky;bottom:calc(max(4px,env(safe-area-inset-bottom)) + 4px);z-index:20;margin:0 auto;display:grid;width:calc(100% - 32px);max-width:512px}
+#dock nav{pointer-events:auto;grid-row:2;display:flex;box-sizing:border-box;width:100%;height:64px;border-radius:32px;border:1px solid #ccc;background:#ffffffb3;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);overflow:hidden;transition:width .2s,height .2s}
+#dock nav.small{width:48px;height:48px;align-self:end}#dock nav>*{flex:1;display:flex}#dock nav>*>*{flex:1;display:flex;align-items:center;justify-content:center}
+#post{pointer-events:auto;grid-row:1;justify-self:end;width:48px;height:48px;border-radius:24px;margin-bottom:16px;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;transition:transform .3s}#dock.small #post{transform:translateY(80px)}
+.shade{position:fixed;inset:0;z-index:30}.shade>i{position:absolute;inset:0;background:#0006}.shade>div{position:absolute;inset:0 auto 0 0;width:72%;background:#fff;padding:70px 30px;box-sizing:border-box}
+</style><body><div data-app-frame style="min-height:100vh">
+<div id="chrome"><div style="height:53px;display:flex;align-items:center;padding:0 16px"><button type="button" id="my" aria-label="アカウントメニュー" style="width:32px;height:32px"><img alt="@me_test" src="https://pbs.twimg.com/profile_images/1/me_normal.jpg" width="32" height="32" style="border-radius:50%;display:block"></button></div>
+<div id="tabs" role="tablist"><button type="button" role="tab" aria-selected="true">おすすめ</button><button type="button" role="tab" aria-selected="false">フォロー中</button></div></div>
+<main><div style="position:relative;overflow:clip"><div id="box"><div id="spin" role="status" aria-busy="false" aria-hidden="true" aria-label="画面を引き下げて更新">↻</div><section><ul id="feed" style="position:relative"></ul></section></div></div></main>
+<div id="dock"><nav data-bottom-bar aria-label="メインナビゲーション"></nav><a id="post" href="/compose/post" aria-label="ポストする">＋</a></div></div>
+<script>
+const G=%GOOD%,H=300,$=(q)=>document.querySelector(q),feed=$('#feed'),box=$('#box'),spin=$('#spin'),nav=$('#dock nav'),opt=new URLSearchParams(location.search);
+// GAP: 前に札を出してから、次の札を出すまでの時間。NEW: 1回で届く新しい投稿の数。window.__x: 試験から見る数
+const GAP=window.__gap??20000,NEW=35;let serial=0,shown=[...Array(300)].map((_,i)=>'o'+i),held=[],pill=false,last=-1e9,busy=null,run=null,cells=[];window.__x={asked:0,lost:0,pull:0,open:0};
+const row=(id)=>{const n=+id.slice(1),neu=id[0]==='n';return `<div role="article" tabindex="0" data-href="/u${n}/status/${id}"><a aria-hidden="true" tabindex="-1" href="/u${n}/status/${id}"></a><article role="none"><div style="padding:12px 16px;border-bottom:1px solid #ddd;height:275px;box-sizing:content-box;background:hsl(${(n*31+(neu?90:0))%360} 70% 95%)"><div data-post-avatar="true"><img src="https://pbs.twimg.com/profile_images/${n}/a.jpg" width="40" height="40" alt="@u${n}" style="background:#ccc;border-radius:50%"></div><div><a href="/u${n}"><div dir="auto">なまえ${n}</div></a><span><a href="/u${n}/status/${id}">${neu?'1分':'17時間'}</a></span></div><div dir="auto" lang="ja"><span><span>${neu?'新しい投稿 ':''}${G[n%5]} #${n}</span></span></div><div role="group" aria-label="12件の返信"><button type="button">12</button></div></div></article></div>`};
+const off=()=>pill?64:0;
+const draw=()=>{const a=Math.max(0,Math.floor((scrollY-off())/H)-3);feed.style.height=shown.length*H+off()+'px';for(let i=a;i<a+12;i++){const c=cells[i%12],id=shown[i],k=id+'/'+i+'/'+off();if(!c||c.k===k)continue;const same=c.id===id;c.k=k;c.id=id;c.style.transform=`translateY(${i*H+off()}px)`;if(!same)c.innerHTML=id?row(id):''}
+let m=$('.more');if(pill&&!m){m=document.createElement('li');m.innerHTML=`<div class="more"><button type="button" class="group"><span>${held.length}件のポストを表示</span></button></div>`;m.querySelector('button').onclick=()=>{__x.open++;requestAnimationFrame(show)};feed.prepend(m)}else if(!pill&&m)m.remove();else if(m)m.querySelector('span').textContent=held.length+'件のポストを表示'};
+const show=()=>{if(held.length){shown=[...held,...shown];held=[]}pill=false;last=performance.now();draw()};
+const wheel=(on)=>{spin.setAttribute('aria-busy',on);box.style.transition='transform .2s';box.style.transform=on?'translateY(64px)':''};
+// 一番上の新しい分を取りに行く。kind: auto=自分から / pull=読み直し。どちらかの最中に頼まれた読み直しは、待つだけで捨てる
+const top_=(kind)=>{if(busy){if(kind==='pull'&&busy==='auto')__x.lost++;return run}busy=kind;__x.asked++;if(kind==='pull'){__x.pull++;wheel(true)}
+return run=(async()=>{try{await(await fetch('/i/api/graphql/abc/HomeTimeline?x='+__x.asked)).text();await new Promise(r=>setTimeout(r,40));const add=[...Array(kind==='pull'?3:NEW)].map(()=>'n'+serial++).reverse();held=[...add,...held];if(kind==='pull')show();else if(performance.now()-last>=GAP){pill=true;draw()}}catch{}finally{busy=null;if(kind==='pull')wheel(false)}})()};
+const NAV=[['/home','ホーム','⌂'],['/explore','話題を検索','⌕'],['/i/grok','Grok','∕'],['/notifications','通知','♡'],['/messages','チャット','✉']];let small=null;
+const bar=(s)=>{if(s===small)return;small=s;nav.className=$('#dock').className=s?'small':'';nav.innerHTML=NAV.map(([p,l,i],k)=>s&&k?'':`<div>${s?`<button type="button" aria-label="${l}">${i}</button>`:`<a href="${p}" aria-label="${l}">${i}</a>`}</div>`).join('')};bar(false);
+nav.addEventListener('click',(e)=>{const a=e.target.closest('a,button');if(!a)return;e.preventDefault();if(a.localName==='button')return bar(false);if(a.getAttribute('href')!=='/home')return;if(scrollY<=50)top_('pull');else{scrollTo(0,0);if(held.length)show()}});
+$('#my').onclick=()=>{const d=document.createElement('div');d.className='shade';d.innerHTML='<i></i><div role="dialog" aria-label="アカウントメニュー">プロフィール<br><br>ブックマーク<br><br>設定とプライバシー</div>';d.firstChild.onclick=()=>d.remove();document.body.append(d)};
+// 自分の「引っ張って更新」: 一番上にいるあいだだけ、指の動きを(返事を待たせる形で)見張る
+let y0=0,far=0,on=false;const S=(e)=>{y0=e.touches[0].clientY;far=0},M=(e)=>{const d=e.touches[0].clientY-y0;if(d>8&&scrollY<=0){e.preventDefault();far=d;box.style.transition='none';box.style.transform=`translateY(${d*.4}px)`}},E=()=>{if(far>160)top_('pull');else if(far)wheel(false);far=0};
+const watch=(v)=>{if(v===on)return;on=v;const f=v?'addEventListener':'removeEventListener';box[f]('touchstart',S,{passive:true});box[f]('touchmove',M,{passive:false});box[f]('touchend',E);box[f]('touchcancel',E)};
+let l=0,deep=false,tick=0;addEventListener('scroll',()=>{watch(scrollY<=0);const d=scrollY-l;$('#chrome').style.transform=d>0&&scrollY>60?'translateY(-53px)':d<0||scrollY<60?'':$('#chrome').style.transform;l=scrollY;if(cells.length)draw();if(scrollY>1200)deep=true;else if(deep&&scrollY<400){deep=false;top_('auto')}
+cancelAnimationFrame(tick);tick=requestAnimationFrame(()=>{if(scrollY<=16||d<-4)bar(false);else if(d>4)bar(true)})},{passive:true});
+// 開いたとき: 前に見ていた古い一覧を先に出し、少しあとに新しい分を取りに行く(新しい分は札の後ろ)
+setTimeout(()=>{for(let i=0;i<12;i++){const c=document.createElement('li');feed.append(c);cells.push(c)}draw();watch(scrollY<=0);if(!opt.has('calm'))setTimeout(()=>top_('auto'),500)},500);
+</script></body></html>

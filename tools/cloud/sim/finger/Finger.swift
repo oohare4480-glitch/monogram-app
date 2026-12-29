@@ -23,12 +23,17 @@ final class Finger: XCTestCase {
     private func drag(_ a: (CGFloat, CGFloat), _ b: (CGFloat, CGFloat), _ v: CGFloat, hold: Double = 0) { at(a.0, a.1).press(forDuration: 0.02, thenDragTo: at(b.0, b.1), withVelocity: XCUIGestureVelocity(v), thenHoldForDuration: hold) }
 
     /// どのSNSでも同じことをする: ゆっくり引いて離す・勢いよく引いて離す・少しだけ引く・下まで送って、まだ滑っているうちにホームを押す(本物のアプリは、滑っている途中でも1回で効く)
-    private func round(_ n: String, home: (CGFloat, CGFloat)) {
+    private func round(_ n: String, home: (CGFloat, CGFloat), folds: Bool = false) {
         note("\(n) ゆっくり引く"); drag((w / 2, 300), (w / 2, 520), 420, hold: 0.5); nap(4)
         note("\(n) 勢いよく引く"); drag((w / 2, 260), (w / 2, 600), 2600); nap(4)
         note("\(n) 少しだけ引く"); drag((w / 2, 300), (w / 2, 390), 500, hold: 0.2); nap(1.6)
         for _ in 0..<4 { drag((w / 2, 660), (w / 2, 220), 3200); nap(0.35) }
-        note("\(n) ホームを押す"); at(home.0, home.1).tap(); nap(5)
+        if folds { note("\(n) 縮んだメニューを広げる"); at(home.0, home.1).tap(); nap(0.8) }   // Xの新しい作りでは、送るとメニューが丸く縮み、1回目は広がるだけ
+        note("\(n) ホームを押す"); at(home.0, home.1).tap(); nap(6)
+        if folds {   // 一番上へ戻るとX自身も新しい分を取りに行き、読み直しの頼みが捨てられることがある。それでも新しい投稿が出て、「35件のポストを表示」の札が残っていないか
+            let left = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "件のポストを表示")).count, new = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "新しい投稿")).count
+            note((left == 0 && new > 0 ? "OK" : "NG") + " \(n) 読み直すと、新しい投稿が出て、札が残らない 札\(left) 新しい投稿\(new)")
+        }
     }
     func testAll() {
         continueAfterFailure = true; app.launchArguments = ["-finger"]
@@ -37,7 +42,7 @@ final class Finger: XCTestCase {
         if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった"); nap(1)
         let f = app.frame; if f.width > 0 { w = f.width; h = f.height }; note("大きさ \(w)x\(h)"); let strip = CGFloat(84)
         round("ig", home: (52, h - 51))
-        note("xへ払う"); drag((w - 70, strip), (60, strip), 1400); nap(5); round("x", home: (60, h - 40))
+        note("xへ払う"); drag((w - 70, strip), (60, strip), 1400); nap(5); round("x", home: (45, h - 64), folds: true)
         // 短く、速く払っても、隣へ行く
         note("igへ払う"); drag((w / 2 - 50, strip), (w / 2 + 40, strip), 1400); nap(2); note("ytへ払う"); drag((60, strip), (w - 70, strip), 1400); nap(6); round("yt", home: (50, h - 58))
         note("END")

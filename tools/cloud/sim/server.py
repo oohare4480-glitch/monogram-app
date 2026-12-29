@@ -45,6 +45,10 @@ if SPA: X = X.replace('</html>', '''<script>{const M=document.querySelector('mai
 const draw=()=>{const m=/^\\/u(\\d+)/.exec(location.pathname);let v=document.getElementById('post');if(m){if(!v){y=scrollY;v=document.createElement('div');v.id='post';M.before(v)}v.innerHTML='<div style="height:53px;display:flex;align-items:center;gap:24px;padding:0 16px"><button id="prev" aria-label="戻る" style="border:0;background:none;font-size:22px">←</button><b>ポスト</b></div>'+html(+m[1]);T.style.display=M.style.display='none';scrollTo(0,0)}else if(v){v.remove();T.style.display=M.style.display='';scrollTo(0,y)}};
 addEventListener('popstate',()=>setTimeout(draw,30));
 addEventListener('click',(e)=>{const a=e.target.closest?.('a[href^="/u"]');if(a){e.preventDefault();history.pushState({},'',a.getAttribute('href'));setTimeout(draw,120)}else if(e.target.closest?.('#prev'))history.back()})}</script></html>''')
+# XNEW を付けて動かすと、Xが新しい作りになる(2026-12-29に、本人のiPhoneで出ているのはこちら。xnew.html)
+def own(n): return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), n), encoding='utf8').read()
+SHORTS = own('shorts.html')   # ショート(続きの番号は、住所から開いたときにしか付かない)
+if os.environ.get('XNEW'): X = own('xnew.html').replace('window.__gap??20000', '5000').replace('%GOOD%', json.dumps(GOOD, ensure_ascii=False))
 # TAPS を付けて動かすと、ページに届いた指の場所を、サーバーの記録に残す(押したのに何も起きないとき、ページまで届いたのかを見分ける)
 if os.environ.get('TAPS'): IG, X = [h.replace('</html>', '''<script>for(const n of ['pointerdown','click'])addEventListener(n,(e)=>{const a=e.target.closest?.('a[href]');fetch('/tick?'+n+'='+Math.round(e.clientX)+','+Math.round(e.clientY)+'&on='+encodeURIComponent(a?a.getAttribute('href'):e.target.nodeName),{keepalive:true}).catch(()=>{})},true)</script></html>''') for h in (IG, X)]
 YT = '''<meta name="theme-color" content="#ffffff"><style>body{margin:0;font:15px system-ui;background:#fff}ytm-mobile-topbar-renderer{display:block;height:48px;position:fixed;top:0;left:0;right:0;background:#4e4;z-index:3}ytm-rich-item-renderer{display:block;height:290px}.t{height:220px}</style><ytm-app><ytm-mobile-topbar-renderer><button class="topbar-button-search-button">検索</button></ytm-mobile-topbar-renderer><div class="page-container" style="padding-top:48px"></div></ytm-app><script>
@@ -85,7 +89,7 @@ class S(http.server.BaseHTTPRequestHandler):
         if u.path == '/graphql/query': time.sleep(0.5); return self.out(json.dumps({'data': {'xdt_api__v1__feed__timeline__connection': {'edges': []}}, 'pad': 'x' * 600}).encode(), 'application/json')
         if 'HomeTimeline' in u.path or '/browse' in u.path: time.sleep(0.6); return self.out(b'{}', 'application/json')
         while time.time() < HANG[0]: time.sleep(0.2)   # 電波が悪くて、ページだけが届かないときのまね(/hang?秒数 で始まり、/hang?0 で終わる)
-        time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else TUBE
+        time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else SHORTS if u.path.startswith('/shorts') else TUBE
         # アカウントの切り替えの試験: ログインの画面と、名前の違うホーム
         two = 'acc=two' in self.headers.get('Cookie', ''); to = 'https://m.youtube.com/' if 'google' in host else '/home' if page is X else '/'
         if 'google' in host or u.path.startswith(('/accounts/login', '/i/flow/login')): page = LOGIN % ('type="password"', to)

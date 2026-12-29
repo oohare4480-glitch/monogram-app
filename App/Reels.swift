@@ -6,12 +6,13 @@ import WebKit
 @MainActor final class Reels: UIView {
     final class Slot {
         let tab: Tab, medal = Ring(size: 34); var id = "", seen = false, can = false, busy = false, asked = false
+        var scout = false   // 続きの番号をもらうためだけに開いているところ
         init(_ t: Tab) { tab = t }
         var web: WKWebView { tab.web }
     }
     var make: ((@escaping ([String: Any]) -> Void) -> Tab)!, drop: ((Tab) -> Void)?, onAway: ((String) -> Void)?, onFind: (() -> Void)?, onTurn: ((Tab) -> Void)?
     private(set) var isOpen = false, fromList = false
-    private var ids: [String] = [], at = 0, slots: [Slot] = [], off: CGFloat = 0, most = Room.small ? 2 : 3, mute = false, asleep = false, calm: Task<Void, Never>?
+    private var ids: [String] = [], at = 0, slots: [Slot] = [], off: CGFloat = 0, most = Room.small ? 2 : 3, mute = false, asleep = false, calm: Task<Void, Never>?, begged = -Double.infinity, tries = 0
     private let tick = UIImpactFeedbackGenerator(style: .light)
     var current: Slot? { slots.first { ids.indices.contains(at) ? $0.id == ids[at] : true } }
     var tabs: [Tab] { slots.map(\.tab) }
@@ -28,7 +29,7 @@ import WebKit
     /// id が nil なら、おすすめの続きから
     func open(_ id: String?, fromList list: Bool = false) {
         fromList = list; isOpen = true; isHidden = false; asleep = false
-        if let id, !(ids.indices.contains(at) && ids[at] == id) { ids = [id]; at = 0; off = 0 }
+        if let id, !(ids.indices.contains(at) && ids[at] == id) { ids = [id]; at = 0; off = 0; tries = 0; begged = -.infinity; for s in slots where s.scout { s.scout = false; s.id = "-" } }   // 前の動画の続きを頼んでいた分は、もう使わない
         fill(); place(); focus()
     }
     /// 見る前に、1本目だけ用意しておく
@@ -53,19 +54,32 @@ import WebKit
         var want = [at]; if ready, at + 1 < ids.count { want.append(at + 1); if at > 0, most > 2, slots.contains(where: { $0.id == ids[at + 1] && $0.can }) { want.append(at - 1) } }
         let keep = Set([at, at + 1, at - 1].filter(ids.indices.contains).map { ids[$0] })
         for i in want where !slots.contains(where: { $0.id == ids[i] }) {
-            if let s = slots.first(where: { !keep.contains($0.id) }) { load(s, ids[i]) }
+            // ページの中で次の動画へ移ると、YouTubeはその1本しか送ってこない(続きの番号は、住所から開いたときにだけ届く)。残りが少なくなったら、見る前の1枚を住所から開き直して、続きをもらっておく。
+            // これをしないと、最初に届いた9本ほどで行き止まりになり、払えなくなる(2026-12-29に本物で確かめた。開き直しは6本に1度ほど)
+            let whole = i > at && ids.count - i < 4
+            if let s = slots.first(where: { !keep.contains($0.id) }) { load(s, ids[i], whole: whole) }
             else if slots.count < most { load(add(), ids[i]) }
-            else if i >= at, let s = slots.first(where: { $0.id != ids[at] && (at + 1 >= ids.count || $0.id != ids[at + 1]) }) { load(s, ids[i]) }
+            else if i >= at, let s = slots.first(where: { $0.id != ids[at] && (at + 1 >= ids.count || $0.id != ids[at + 1]) }) { load(s, ids[i], whole: whole) }
         }
+        if ready, at + 1 >= ids.count { beg() }
+    }
+    /// 続きの番号が1つもないとき(一覧から選んだ1本をページの中で開いた直後や、続きが届かなかったとき): 裏の1枚で同じ動画を住所から開き、続きの番号をもらう。それでも届かなければ、次はおすすめを最初から開いて、そこで始まった1本を続きにする
+    private func beg() {
+        guard isOpen, !ids.isEmpty, at + 1 >= ids.count, CACurrentMediaTime() - begged > 8, let s = slots.first(where: { $0 !== current }) ?? (slots.count < most ? add() : nil) else { return }
+        begged = CACurrentMediaTime(); tries += 1; if tries > 1 { Trail.shared.note("ショートの続きが届かない \(tries)") }
+        load(s, "", whole: true, from: tries % 2 == 1 ? ids[at] : ""); s.scout = true; place()
+        if tries < 6 { Task { [weak self] in try? await Task.sleep(for: .seconds(9)); self?.beg() } }   // 届いていれば、何もしない
     }
     private func add() -> Slot {
         weak var me: Slot?; let t = make { [weak self] d in if let s = me { self?.heard(s, d) } }; let s = Slot(t); me = s; slots.append(s)
         s.web.isOpaque = false; s.web.backgroundColor = .black; s.web.scrollView.backgroundColor = .black; s.web.scrollView.contentInsetAdjustmentBehavior = .never; s.web.scrollView.bounces = false; s.web.allowsLinkPreview = false; t.free = false; s.web.allowsBackForwardNavigationGestures = false
         s.web.frame = CGRect(x: (bounds.width - wide) / 2, y: 0, width: wide, height: bounds.height); addSubview(s.web); s.web.addSubview(s.medal); return s
     }
-    private func load(_ s: Slot, _ id: String) {
-        let first = s.web.url == nil; s.id = id; s.seen = false; s.can = false; s.busy = false; s.asked = false; s.web.still(true); s.web.scrollView.alpha = 0; s.medal.startAnimating()
-        if first { s.web.load(URLRequest(url: URL(string: "https://m.youtube.com/shorts/\(id)#nfreel")!)) } else { send(s) }
+    /// whole: ページの中で移らず、住所から開き直す(続きの番号が届く)。from: 番号を決めないまま、この動画の続きをもらうとき
+    private func load(_ s: Slot, _ id: String, whole: Bool = false, from: String? = nil) {
+        let first = whole || s.web.url == nil; s.id = id; s.seen = false; s.can = false; s.busy = false; s.asked = false; s.scout = false; s.web.still(true); s.web.scrollView.alpha = 0; s.medal.startAnimating()
+        guard first, let u = URL(string: "https://m.youtube.com/shorts/\(from ?? id)#nfreel") else { send(s); return }
+        if s.web.url?.path == u.path { s.web.reload() } else { s.web.load(URLRequest(url: u)) }   // 同じ住所をもう一度開いても、#の違いだけなら読み直してくれない
     }
     /// ページの幅。iPadでは、縦長の動画がそのまま収まる幅にして、真ん中に出す(左右は黒)
     private var wide: CGFloat { Pad.on ? min(bounds.width, max(360, (bounds.height * 9 / 16).rounded())) : bounds.width }
@@ -95,9 +109,11 @@ import WebKit
         if let m = d["mute"] as? Bool { if s === current { mute = m }; return }
         if let u = d["away"] as? String { if s === current { if let r = u.range(of: #"^(https://(m|www)\.youtube\.com)?/shorts/[\w-]{11}"#, options: .regularExpression) { open(String(u[r].suffix(11)), fromList: fromList) } else { onAway?(u) } }; return }
         if d["find"] != nil { if s === current { onFind?() }; return }
-        if let q = d["seq"] as? [String] { if ids.isEmpty || s === current || ids.count - at < 4 { grow(q) }; return }
+        if let q = d["seq"] as? [String] { if ids.isEmpty || s.id.isEmpty || ids.contains(s.id) { grow(q) }; return }
         guard d["reel"] != nil else { return }; let v = d["v"] as? String ?? ""
-        if s.id.isEmpty, v.count == 11 { s.id = v; let more = ids.filter { $0 != v }; ids = [v] + more; at = 0
+        if s.id.isEmpty, v.count == 11 {
+            if s.scout { guard !ids.contains(v) else { return }; s.scout = false; s.id = v; ids.append(v); place() }
+            else { s.id = v; let more = ids.filter { $0 != v }; ids = [v] + more; at = 0 }
             // 番号なしの住所で開くと、番号が決まったあとに動画の読み込みが止まることがある。番号つきの住所に変わったところで読み直すほうが早い
             if d["can"] as? Bool != true { s.web.reload(); return } }
         guard v == s.id else { return }
@@ -105,7 +121,7 @@ import WebKit
         if !s.seen, d["face"] as? Bool == true || s.can { s.seen = true; s.medal.stopAnimating(); s.web.scrollView.alpha = 1 }
         if s.can != could { if isOpen { fill(); place() }; if s === current { tell(s) } }
     }
-    private func grow(_ q: [String]) { var had = Set(ids); for i in q where i.count == 11 && had.insert(i).inserted { ids.append(i) }; if isOpen { fill(); place() } }
+    private func grow(_ q: [String]) { let n = ids.count; var had = Set(ids); for i in q where i.count == 11 && had.insert(i).inserted { ids.append(i) }; if ids.count > n { tries = 0; begged = -.infinity }; if isOpen { fill(); place() } }
 
     // MARK: 払う
     private func pulled(_ s: Drag.Step, _ y: CGFloat, _ v: CGFloat) {
@@ -116,11 +132,11 @@ import WebKit
         case .ended, .stopped:
             slots.forEach { $0.web.scrollView.panGestureRecognizer.isEnabled = true }
             var to = at; if s == .ended { if off < -h * 0.22 && v < 200 || v < -350 && off < 0 { to = at + 1 } else if off > h * 0.22 && v > -200 || v > 350 && off > 0 { to = at - 1 } }
-            if !ids.indices.contains(to) { to = at }; turn(to, v)
+            if !ids.indices.contains(to) { if to > at { later(beg: true) }; to = at }; turn(to, v)
         }
     }
     /// 滑っているあいだは次の用意を始めない(動きと再生の始まりを先にする)
-    private func later() { calm?.cancel(); calm = Task { [weak self] in try? await Task.sleep(for: .milliseconds(600)); guard !Task.isCancelled, let self else { return }; self.calm = nil; if self.isOpen { self.fill(); self.place() } } }
+    private func later(beg more: Bool = false) { calm?.cancel(); calm = Task { [weak self] in try? await Task.sleep(for: .milliseconds(600)); guard !Task.isCancelled, let self else { return }; self.calm = nil; if self.isOpen { self.fill(); if more { self.beg() }; self.place() } } }
     private func turn(_ to: Int, _ v: CGFloat) {
         let h = bounds.height + 8, moved = to != at
         if moved { off += CGFloat(to - at) * h; at = to; if slots.contains(where: { $0.id == ids[at] }) { later() } else { fill() }; focus() }
@@ -130,7 +146,8 @@ import WebKit
     }
     #if DEBUG
     var debugState: String { "at=\(at) ids=\(ids.count) " + slots.map { "[\($0.id) \($0.can ? "済" : "-") \($0.busy ? "窓" : "")]" }.joined() }
-    func debugTurn(_ n: Int) -> Bool { guard ids.indices.contains(at + n) else { return false }; turn(at + n, n > 0 ? -1500 : 1500); return true }
+    func debugTurn(_ n: Int) -> Bool { guard ids.indices.contains(at + n) else { if n > 0 { beg() }; return false }; turn(at + n, n > 0 ? -1500 : 1500); return true }
+    var debugLeft: Int { ids.count - 1 - at }
     #endif
 }
 

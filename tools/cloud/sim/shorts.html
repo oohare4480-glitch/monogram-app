@@ -1,0 +1,14 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- 試験用のにせのショート。まねている癖(2026-12-29に本物で確かめた): 続きの番号(9本)が付くのは、番号つきの住所から開いたときだけ。ページの中で次へ移っても、その1本しか届かない。番号なしの住所では、番号が決まったあと動画が始まらない(アプリが読み直す)。
+     動画は、にせの部品(用意に少しかかり、頼むと進む) -->
+<style>body{margin:0;background:#000;color:#fff;font:15px system-ui}shorts-carousel{display:block;position:fixed;inset:0}#movie_player,video{display:block;width:100%;height:100%}ytm-reel-player-overlay-renderer{position:absolute;left:16px;bottom:120px;font-size:22px}</style>
+<body><shorts-carousel><div class="player-container" style="height:100%"><div id="movie_player"><video playsinline></video></div></div><ytm-reel-player-overlay-renderer><b id="cap"></b></ytm-reel-player-overlay-renderer></shorts-carousel><script>{
+const id=()=>/^\/shorts\/([\w-]{11})/.exec(location.pathname)?.[1]||'',nth=(n)=>'shortvid'+String(n%1000).padStart(3,'0'),num=()=>+id().slice(8)||0;
+if(id())window.ytInitialReelWatchSequenceResponse=JSON.stringify({entries:[...Array(9)].map((_,i)=>({command:{reelWatchEndpoint:{videoId:nth(num()+i)}}}))});
+const v=document.querySelector('video'),m=document.querySelector('#movie_player'),on=(n)=>v.dispatchEvent(new Event(n));let ok=false,run=false,t=0,mute=false,src='',job=0;
+for(const [k,f] of Object.entries({readyState:()=>ok?4:0,paused:()=>!run,currentTime:()=>t,src:()=>src,muted:()=>mute}))Object.defineProperty(v,k,{get:f,set(){}});
+v.play=async()=>{if(!run){run=true;on('playing')}};v.pause=()=>{if(run){run=false;on('pause')}};Object.assign(m,{playVideo:()=>v.play(),pauseVideo:()=>v.pause(),isMuted:()=>mute,mute(){mute=true},unMute(){mute=false}});
+setInterval(()=>{if(run){t+=.25;on('timeupdate')}},250);
+const open=()=>{ok=run=false;t=0;clearTimeout(job);job=setTimeout(()=>{src='blob:'+id();ok=true;cap.textContent='ショート '+num();document.body.style.background=`hsl(${num()*47%360} 50% 30%)`;on('loadeddata');on('canplay')},300)};
+if(id())open();else setTimeout(()=>history.replaceState({},'','/shorts/'+nth(1)),300);
+addEventListener('click',(e)=>{const a=e.target.closest('a[href]');if(!a||!/^\/shorts\//.test(new URL(a.href).pathname))return;e.preventDefault();history.pushState({},'',a.href);open()})}</script></body></html>

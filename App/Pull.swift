@@ -18,6 +18,7 @@ import WebKit
     /// すき間を埋める地の色。ページごと読み直すと、すき間からページの元の段や真っ白な画面がのぞくので、いつも埋めておく
     var paper: UIColor? { didSet { fill.backgroundColor = paper } }
     var foot: CGFloat = 0   // Web画面の下のうち、いつも同じ場所に出ている段(Xのメニュー)の高さ。一覧を下げても、ここは動かさない
+    var knob: CGRect = .zero   // その段の右上に浮いている、投稿のボタン(X)の場所。ここも動かさない
     var frozen = true   // 読み直すあいだ、今の一覧の写しを出しておくか。中身だけが入れ替わるXでは出さない(そのまま触れるように)
     var onPull: (() -> Void)?, may: (() -> Bool)?
     init(_ w: WKWebView) {
@@ -174,7 +175,14 @@ import WebKit
             guard let v = web.resizableSnapshotView(from: CGRect(x: 0, y: from, width: w, height: tall), afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
             let b = UIView(frame: CGRect(x: 0, y: y, width: w, height: high)); b.isUserInteractionEnabled = false; b.clipsToBounds = true; b.backgroundColor = paper; v.frame = CGRect(x: 0, y: 0, width: w, height: tall); b.addSubview(v); den.addSubview(b); return b
         }
-        if foot > 20, foot < 160, sole == nil, foot - on > 20 { sole = lay(h - foot + on, foot - on, at: h - foot, foot) }
+        if foot > 20, foot < 160, sole == nil, foot - on > 20 {
+            // 右下に投稿のボタンが浮いていれば、その柱の分だけ上まで写す(写さないと、ボタンだけが一覧と一緒に下がって、メニューの後ろへ沈む)
+            let k = knob.height > 20 && knob.maxY < h - foot + 5 ? min(140, h - foot - knob.minY) : 0, f = foot + k; sole = lay(h - f + on, f - on, at: h - f, f)
+            if k > 0, let b = sole {
+                let p = UIBezierPath(rect: CGRect(x: 0, y: k, width: w, height: foot)), m = CAShapeLayer(), r = knob.width / 2
+                p.append(UIBezierPath(roundedRect: CGRect(x: knob.minX, y: 0, width: knob.width, height: k), byRoundingCorners: [.topLeft, .topRight], cornerRadii: CGSize(width: r, height: r))); m.path = p.cgPath; b.layer.mask = m
+            }
+        }
         if hat > 20, hat < 90, cap == nil { cap = lay(top + on, hat, at: top, hat) }
     }
     /// 下から流れて戻ったときは、上の段(送っているあいだは引っ込んでいる)が、まだ出てくる途中の写しになっていることがある。出そろったころに撮り直して、上に重ねる。今の段は fill の下に隠れているので、一覧だけから撮る
