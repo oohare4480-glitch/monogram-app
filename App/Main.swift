@@ -19,6 +19,8 @@ final class Tab: NSObject, WKWebExtensionTab {
     var free = true { didSet { swipe() } }   // iPhone標準の「引いて戻る」を使ってよいか
     private func swipe() { let on = free && past.isEmpty; if web.allowsBackForwardNavigationGestures != on { web.allowsBackForwardNavigationGestures = on } }
     var menu: Bool?   // 下のメニューを出す画面か(最後に届いた知らせ)
+    // gated: ログインや本人確認の画面が出ている(ホームのほかの画面で)。sign: そのうち、名前やパスワードを入れる画面。away: インスタの本体ではないページ(アカウントセンターなど)。low: ページの下の端
+    var gated = false, sign = false, away = false, low: NSLayoutConstraint?
     init(_ web: WKWebView, _ root: String, _ owner: Browser) { self.web = web; self.root = root; self.owner = owner }
     func webView(for c: WKWebExtensionContext) -> WKWebView? { web }
     func window(for c: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { owner }
@@ -41,8 +43,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// run: アプリを閉じても動かし続けるページ(YouTubeの動画とX)。ほかは、見えていないあいだiPhoneにまるごと休ませてもらう
     func made(_ id: String, run: Bool = false) -> WKWebViewConfiguration { let c = conf.copy() as! WKWebViewConfiguration; c.websiteDataStore = Accounts.store(id); let p = WKPreferences(); p.inactiveSchedulingPolicy = run ? .none : .suspend; c.preferences = p; return c }
     private var whose = Accounts.now("ig")   // 今ある画面が、どのアカウントのものか
-    var onAccount: ((Accounts.Pick) -> Void)?
-    private lazy var pill = BackPill("ig", in: view) { [weak self] in self?.onAccount?($0) }
+    var onAccount: ((Accounts.Pick) -> Void)?, onLogin: (() -> Void)?   // onLogin: ホームのほかの画面で、ログインが終わった(または、ログアウトした)
+    private lazy var pill = BackPill("ig", in: view, quit: { [weak self] in self?.quit() }) { [weak self] in self?.onAccount?($0) }
     /// 一覧が動いている最中か。指で送っているあいだだけでなく、読み直しているあいだも(重い用意は、止まってから始める。裏の画面を1枚作るだけで、0.3〜0.6秒止まる。試験 #141)
     var rolling: Bool { guard let t = current else { return false }; if let p = t.pull { return p.moving || t.stale != nil }; let s = t.web.scrollView; return s.isTracking || s.isDragging || s.isDecelerating }
     var front: Tab? { didSet { if front !== oldValue, let t = front ?? current { controller.didActivateTab(t, previousActiveTab: oldValue ?? current) } } }
@@ -75,7 +77,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// 使っていない用意(先に開いただけのメニューと、重ねる画面)を閉じて、メモリをiPhoneに返す。次に使うとき、また開く。
     /// この10分に見ていたメニューは、続きから見られるように、閉じずに休ませる。hard は、メモリが足りないと言われたとき
     func slim(hard: Bool = false) {
-        if host == nil, let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }
+        if host == nil { shutGuest() }
         for i in 1..<5 where i != index { if let t = tabs[i] { if hard || CACurrentMediaTime() - t.seen > 600 { shut(i) } else { rest(t) } } }
     }
     /// 記録に残す、開いているページの数と種類
@@ -209,9 +211,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     /// アカウントを替えたとき: 画面をぜんぶ閉じて、選んだアカウントの保存場所で作り直す
     func renew() {
-        if let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }; host = nil; depth = 0; origin = nil
+        shutGuest(); host = nil; depth = 0; origin = nil
         for i in tabs.indices { shut(i) }
-        whose = Accounts.now("ig"); gate = false; roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
+        whose = Accounts.now("ig"); gate = false; entering = false; roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
         ghost(); make(0, load: false); show(0); web.load(URLRequest(url: Accounts.start("ig") ?? Self.home)); remember()
     }
     /// 前回のホームの画面を先に出しておく。新しい投稿が届いたら入れ替わる
@@ -269,6 +271,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true], t) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugShow(_ i: Int) { show(i) }
+    var debugIndex: Int { index }
     func debugDoze() { dozeNow() }
     func debugTab(_ i: Int) -> (ready: Bool, web: WKWebView)? { tabs[i].map { ($0.ready, $0.web) } }
     /// 下のメニューが、どのページよりも手前にあるか
@@ -326,14 +329,17 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             crown.onHeart = { [weak t] in t?.web.evaluateJavaScript("dispatchEvent(new Event('nf-heart'));0") }
         }
         t.full = i == 1; t.top = w.topAnchor.constraint(equalTo: i == 1 ? view.topAnchor : view.safeAreaLayoutGuide.topAnchor)
-        NSLayoutConstraint.activate([t.top!, w.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        t.low = w.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        NSLayoutConstraint.activate([t.top!, t.low!,
             w.leadingAnchor.constraint(equalTo: lane.leadingAnchor), w.trailingAnchor.constraint(equalTo: lane.trailingAnchor),
             t.spin.topAnchor.constraint(equalTo: w.topAnchor), t.spin.bottomAnchor.constraint(equalTo: w.bottomAnchor), t.spin.leadingAnchor.constraint(equalTo: w.leadingAnchor), t.spin.trailingAnchor.constraint(equalTo: w.trailingAnchor)])
         if i == 0 { t.watch = w.observe(\.url) { [weak self] w, _ in MainActor.assumeIsolated { self?.moved(w.url?.path ?? ""); if Pad.on { self?.mat() } } } }
         if i > 0 {   // ほかの画面でホームへ進んだら、ホームの画面を出す
             t.watch = w.observe(\.url) { [weak self, weak t] w, _ in MainActor.assumeIsolated {
                 if Pad.on { self?.mat() }
-                guard let self, let t, t.ready, w.url?.path == "/" else { return }
+                guard let self, let t, t.ready, w.url?.path == "/", w.url?.host == Self.home.host else { return }
+                // ログインや本人確認が終わった、またはログアウトした(ページごと「/」を開き直した)。ホームもほかの画面も前のログインのままなので、全部作り直す。ページの中のリンクで「/」へ来たときは、読み込みは始まらない
+                if t.gated || w.isLoading { t.gated = false; self.entered(); return }
                 if t === self.guest { self.drop(); if self.host == nil { self.show(0) }; return }
                 if self.current === t { self.show(0) }
                 if w.canGoBack { w.goBack() } else { self.go(t) }
@@ -348,6 +354,21 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         controller.didOpenTab(t); if i > 0 { Trail.shared.note("インスタの\(label(t))を開き始めた 空き\(Room.free)MB") }
         if load { go(t) }
     }
+    /// ログインが変わった。前回の画面の写しは前のログインのものなので捨て、画面をぜんぶ作り直す
+    private var entering = false
+    private func entered() {
+        guard !entering else { return }; entering = true; Trail.shared.note("インスタのログインが変わった"); LastScreen.clear(side: "ig", id: whose); if let f = onLogin { f() } else { renew() }
+    }
+    /// ホームのほかの画面で開いたログインを、やめる
+    private func quit() { guard let t = current, t !== tabs[0] else { return }; t.gated = false; t.sign = false; if t === guest { close() } else { show(0); go(t) } }
+    /// ログインの画面にいるときだけ、下に「戻る」を出す。ページの下の端は、アプリが下に出すものに隠れないように、その分だけ上げる(ページの一番下にボタンがあることが多い)
+    private func ground() {
+        let on = current?.sign == true && pill.show(true, quit: current !== tabs[0]); if !on { pill.show(false) }
+        for t in all {
+            guard let l = t.low, t.pull?.busy != true, t.pull?.rising != true else { continue }
+            let y: CGFloat = on && t === current ? BackPill.room + view.safeAreaInsets.bottom : t.away && known && !t.gated ? 23 + 57 + 8 : 0; if l.constant != -y { l.constant = -y }
+        }
+    }
     private func place(_ s: UIView, _ v: UIView) { s.frame = CGRect(x: 0, y: 0, width: v.bounds.width, height: Strip.height); s.autoresizingMask = .flexibleWidth; v.addSubview(s) }
     private func go(_ t: Tab) { if let u = URL(string: t.root, relativeTo: Self.home) { t.web.load(URLRequest(url: u)) } }
     private func show(_ i: Int) {
@@ -358,6 +379,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
         mat(); bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
         if known, let m = current?.menu { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
+        ground()
         bar.select(i); heads(); setNeedsStatusBarAppearanceUpdate(); if current?.ready == true { tell(soon: true) }
         if let t = current, old !== t { controller.didActivateTab(t, previousActiveTab: old) }; doze()
     }
@@ -473,7 +495,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     private func drop() {
         guard let g = guest else { return }
-        if host == index { host = nil; show(index) }; host = nil; g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil
+        if host == index { host = nil; show(index) }; host = nil; if g === guest { shutGuest() }
         if !away { prepare() }
     }
     /// 今の投稿を見せたまま、裏で読み直す
@@ -523,9 +545,16 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if has || !still { t.menu = has }
         if t === current { if nav { known = true }; let on = known && has, hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
         if t === tabs[0], let l = d["laps"] as? [Double] { laps = l }
-        if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; gate = true; bar.isHidden = true }
-        if t === tabs[0], nav, gate { gate = false; if t.ready { prepare() } }   // ログインできたら、ほかの画面の用意を始める
-        if t === tabs[0] { pill.show(!nav && index == 0 && (d["login"] as? Bool == true || t.web.url?.path.hasPrefix("/accounts/login") == true)) }
+        let door = d["gate"] as? Bool == true, path = t.web.url?.path ?? ""   // door: ログインや本人確認の画面
+        if t === tabs[0] {
+            if door { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; gate = true; if t === current { bar.isHidden = true } }
+            else if nav, gate {   // ログインできたら、前のログインで開いた画面を閉じて、用意を始める
+                gate = false; for i in 1..<5 where i != index { shut(i) }; if host == nil { shutGuest() }
+                if t.ready { onReady?(); onReady = nil; prepare() }
+            }
+        } else if door { t.gated = true }
+        else if t.gated, nav { t.gated = false; if t.web.backForwardList.forwardList.isEmpty { entered(); return } }   // 先へ進んで終わったときだけ。左端から引いて戻ってきただけなら、何も変わっていない
+        t.sign = door && !nav && (d["login"] as? Bool == true || path.hasPrefix("/accounts/login") || path.hasPrefix("/accounts/emailsignup")); if t === current { ground() }
         if t === tabs[0] { topped = d["head"] as? Bool == true; if topped { crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true } }
         if let f = d["reels"] as? Bool { fit(t, full: f) }; defer { heads() }
         if nav { bar.unread = d["unread"] as? Bool == true }
@@ -580,6 +609,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         guard let t = tabs[i] else { return }
         t.watch = nil; controller.didCloseTab(t); t.stale?.removeFromSuperview(); t.web.removeFromSuperview(); tabs[i] = nil
     }
+    private func shutGuest() { guard let g = guest else { return }; g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }
     // メモリが足りないときは、見ていない画面から閉じる
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning(); Room.short(); lean = true; for t in all { t.past = [] }; slim(hard: true)
@@ -613,7 +643,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     // 最初に開くときは、ページが届くのを待つあいだに伝える(キーボードの用意は、起動して1回目がいちばん長い。届いてからだと、見え始めた画面が止まる)
     func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { if let t = current, t.web === w, !t.ready, !t.turning { tell(soon: true) } }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { all.first { $0.web === w }?.turning = false }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+        guard let t = all.first(where: { $0.web === w }) else { return }; t.turning = false; let out = w.url?.host.map { $0 != Self.home.host } ?? false; guard out || t.away else { return }
+        // アカウントセンターなど、インスタの本体ではないページからは、メニューの知らせが届かない。下のボタンがメニューに隠れないように、ページのほうを短くする
+        t.away = out; if out { t.menu = !t.gated; t.ready = true; uncover(t); if t === tabs[0] { topped = false; crest(t) }; if t === current, known { bar.isHidden = t.gated } }; ground()
+    }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { 
         if w === current?.web { tell() } else { w.still(true) }
         guard let t = tabs.compactMap({ $0 }).first(where: { $0.web === w }) else { return }

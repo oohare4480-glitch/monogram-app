@@ -65,8 +65,9 @@ document.addEventListener('click',(e)=>{const a=e.target.closest('a[href]');if(a
 setInterval(()=>fetch('/tick?t='+v.currentTime.toFixed(1)+'&paused='+v.paused+'&vis='+document.visibilityState,{keepalive:true}).catch(()=>{}),1000)</script>'''
 # 動画の画面は、住所の最後が #nfplayer(サーバーからは見えない)なので、ページの中で選ぶ
 TUBE = HEAD + '<body style="margin:0;background:#fff"><script>window.ytcfg={get:(k)=>k==="LOGGED_IN"};const P=%s;document.write(P[+(location.pathname==="/watch"||location.hash==="#nfplayer")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
-# ログインの画面。押すと2つ目のアカウント(me_two)になる
-LOGIN = HEAD + '''<body style="margin:0;font:15px system-ui;background:#fff"><form style="padding:90px 30px"><h2>ログイン(試験)</h2><input name="username" placeholder="ユーザーネーム" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><input %s name="pw" placeholder="パスワード" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><button type="button" id="in">ログイン</button><p>これは試験のためのにせの画面です。本物のサイトではありません。</p></form><script>document.getElementById('in').onclick=()=>{document.cookie='acc=two;path=/;max-age=99999';location.href='%s'}</script></html>'''
+PICK = own('pick.html')   # 本人確認の画面
+# ログインの画面。押すと2つ目のアカウント(me_two)になる。住所に ?pick が付いていれば、本人確認の画面を通る。本物と同じく、ページの一番下にもボタンがある
+LOGIN = HEAD + '''<body style="margin:0;font:15px system-ui;background:#fff;position:relative;min-height:100dvh"><form style="padding:90px 30px"><h2>ログイン(試験)</h2><input name="username" placeholder="ユーザーネーム" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><input %s name="pw" placeholder="パスワード" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><button type="button" id="in">ログイン</button><p>これは試験のためのにせの画面です。本物のサイトではありません。</p></form><button type="button" id="new" style="position:absolute;bottom:16px;left:30px;right:30px;height:44px">新しいアカウントを作成</button><script>document.getElementById('in').onclick=()=>{if(/pick/.test(location.search)){location.href='/auth_platform/challengepicker/?apc=x';return}document.cookie='acc=two;path=/;max-age=99999';location.href='%s'}</script></html>'''
 HANG = [0]
 class S(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -93,6 +94,7 @@ class S(http.server.BaseHTTPRequestHandler):
         # アカウントの切り替えの試験: ログインの画面と、名前の違うホーム
         two = 'acc=two' in self.headers.get('Cookie', ''); to = 'https://m.youtube.com/' if 'google' in host else '/home' if page is X else '/'
         if 'google' in host or u.path.startswith(('/accounts/login', '/i/flow/login')): page = LOGIN % ('type="password"', to)
+        elif 'instagram' in host and (u.path.startswith(('/auth_platform', '/odd')) or host.startswith('accountscenter')): page = PICK   # /odd は、アプリの知らない住所
         self.out((page.replace('me_test', 'me_two') if two else page).encode())
     do_POST = do_GET
 class V(http.server.ThreadingHTTPServer):

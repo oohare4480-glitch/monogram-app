@@ -13,7 +13,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."; H="$PWD/tools/cloud/sim"; W="$PWD/
 python3 tools/build_ext.py
 
 echo "== にせのサイト"
-NAMES="www.instagram.com instagram.com i.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com accounts.google.com"
+NAMES="www.instagram.com instagram.com i.instagram.com accountscenter.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com accounts.google.com"
 ( cd "$W"
   printf '[req]\ndistinguished_name=dn\nx509_extensions=ca\nprompt=no\n[dn]\nCN=Monogram Test CA\n[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n' > ca.cnf   # -addext で足すと、macos-15 の openssl では同じ項目が2つになり、信用されない証明書ができた(試験 #60)
   openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -config ca.cnf 2>/dev/null

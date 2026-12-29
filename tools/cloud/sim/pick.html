@@ -1,0 +1,8 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- 本人確認の画面のまね(試験用)。2026-12-29に本人のiPhoneで出たものと同じく、下のメニューがなく、ページの一番下に、固定していないボタンがある。/auth_platform/codeentry では、コードを入れる画面になる -->
+<style>body{margin:0;font:16px system-ui;background:#fff;color:#111}#all{min-height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;padding:16px}h2{font-size:22px;margin:12px 0}label{display:flex;justify-content:space-between;border:1px solid #ddd;padding:16px;border-radius:12px;margin:6px 0}input[name=c]{font-size:15px;height:48px;border:1px solid #ccc;border-radius:12px;padding:0 14px}.gap{flex:1}#next{height:44px;border:0;border-radius:22px;background:#0064e0;color:#fff;font-size:16px;margin-top:8px}small{color:#777}</style>
+<div id="all"><a href="#" id="prev" style="font-size:26px;text-decoration:none;color:#111">‹</a><div id="in"></div><small>これは試験のためのにせの画面です。本物のサイトではありません。</small><div class="gap"></div><button type="button" id="next"></button></div>
+<script>const code=/codeentry/.test(location.pathname),box=document.getElementById('in'),b=document.getElementById('next');
+box.innerHTML=code?'<h2>コードを入力(試験)</h2><input name="c" placeholder="コード">':'<h2>本人確認の方法を選択(試験)</h2><label>他のデバイスでの通知<input type="radio" name="w"></label><label>テキストメッセージ<input type="radio" name="w" checked></label>';
+b.textContent=code?'続行':'次へ';b.onclick=()=>{if(code){document.cookie='acc=two;path=/;max-age=99999';location.href='/'}else location.href='/auth_platform/codeentry/?apc=x'};
+document.getElementById('prev').onclick=(e)=>{e.preventDefault();history.back()}</script></html>

@@ -84,20 +84,23 @@ enum Accounts {
     }
 }
 
-/// ログインの画面の下に出す「○○に戻る」。押すと前のアカウントへ、長押しで一覧
+/// ログインの画面の下に出す「○○に戻る」。押すと前のアカウントへ、長押しで一覧。
+/// ホームのほかの画面でログインが開いたとき(インスタの中のアカウントの切り替えなど)は、「ホームに戻る」(quit)になる
 final class BackPill: UIButton {
-    init(_ s: String, in v: UIView, _ on: @escaping (Accounts.Pick) -> Void) {
-        side = s; super.init(frame: .zero); isHidden = true; translatesAutoresizingMaskIntoConstraints = false; v.addSubview(self)
-        addAction(UIAction { _ in on(.back) }, for: .touchUpInside); menu = Accounts.menu(s, on)
+    static let room: CGFloat = 12 + 46 + 10   // 画面の下の余白の上に、これが使う高さ。ページは、この分だけ短くする(重ねると、ページの一番下のボタンが押せない)
+    private var plain = false
+    init(_ s: String, in v: UIView, quit: (() -> Void)? = nil, _ on: @escaping (Accounts.Pick) -> Void) {
+        side = s; people = Accounts.menu(s, on); super.init(frame: .zero); isHidden = true; translatesAutoresizingMaskIntoConstraints = false; v.addSubview(self)
+        addAction(UIAction { [weak self] _ in if self?.plain == true { quit?() } else { on(.back) } }, for: .touchUpInside)
         NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: v.centerXAnchor), bottomAnchor.constraint(equalTo: v.safeAreaLayoutGuide.bottomAnchor, constant: -12), heightAnchor.constraint(equalToConstant: 46)])
     }
     required init?(coder: NSCoder) { fatalError() }
-    private let side: String
-    /// ログインの画面にいるときだけ出す。戻る先がなければ出さない
-    func show(_ yes: Bool) {
-        guard yes, let a = Accounts.other(side) else { isHidden = true; return }; superview?.bringSubviewToFront(self); guard isHidden else { return }; isHidden = false
-        var c = UIButton.Configuration.filled(); c.cornerStyle = .capsule; c.baseBackgroundColor = .label; c.baseForegroundColor = .systemBackground; c.image = UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)); c.imagePadding = 6; c.indicator = .none
-        c.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 20); c.attributedTitle = AttributedString("\(Accounts.title(a, side))に戻る", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .semibold)])); configuration = c
+    private let side: String, people: UIMenu
+    /// ログインの画面にいるときだけ出す。戻る先がなければ出さない。出しているかどうかを返す
+    @discardableResult func show(_ yes: Bool, quit: Bool = false) -> Bool {
+        guard yes else { isHidden = true; return false }; let a = quit ? nil : Accounts.other(side); guard quit || a != nil else { isHidden = true; return false }; superview?.bringSubviewToFront(self); guard isHidden || plain != quit else { return true }; isHidden = false; plain = quit; menu = quit ? nil : people
+        var c = quit ? UIButton.Configuration.plain() : UIButton.Configuration.filled(); c.cornerStyle = .capsule; if quit { c.baseForegroundColor = .secondaryLabel } else { c.baseBackgroundColor = .label; c.baseForegroundColor = .systemBackground }; c.image = UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)); c.imagePadding = 6; c.indicator = .none
+        c.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 20); c.attributedTitle = AttributedString((a.map { Accounts.title($0, side) } ?? "ホーム") + "に戻る", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .semibold)])); configuration = c; return true
     }
 }
 

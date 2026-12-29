@@ -168,6 +168,21 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   // 下のメニューはアプリ側で描くので、Webのものは見えなくして、あるかどうか・未読・プロフィールの場所だけを伝える
   const tell = (n, v) => window.webkit?.messageHandlers?.[n]?.postMessage(v).catch(() => {});
   let nav = null, told = "";
+  // 設定・ログイン・本人確認などの住所。ここには、インスタの下のメニューがないか、ページの下にボタンが来る
+  const GATE = /^\/(accounts|challenge|auth_platform|consent)(\/|$)/;
+  // そのうち、ログインの途中の画面(終わったら、アプリがほかの画面も開き直す)
+  const DOOR = /^\/(accounts\/(login|onetap|signup|emailsignup|suspended|password\/reset)|challenge|auth_platform|consent)(\/|$)/;
+  // 下のメニューがない画面か。本人確認や同意の画面では、ページの一番下に「次へ」などのボタンが来る。そこにアプリのメニューを出すと、かぶさって押せない(2026-12-29に、本人確認の画面で起きた)。
+  // 住所を並べるだけだと、知らない画面でまた起きる。だから「インスタ自身がメニューを出していなければ、アプリも出さない」と決める。
+  // 組み立ての途中も「まだ無い」になるので、投稿がなく、押せる物が見えていて、それが0.9秒続いたときだけにする(ホームの住所では、「ログイン」と書かれた物がなければ3秒)
+  let bareAt = 0, bareLook = 0, alone = false;
+  const bare = () => {
+    let some = false, long = location.pathname === "/";
+    if (!(nav?.isConnected && nav.getClientRects().length) && D.readyState === "complete" && !D.getElementById("splash-screen") && !D.querySelector("article"))
+      for (const e of D.querySelectorAll('button, [role="button"], input, a[href]')) if (e.getClientRects().length && getComputedStyle(e).visibility !== "hidden") { some = true; if (!long || /^(ログイン|Log in)$/.test(e.textContent.trim()) || /\/accounts\/login/.test(e.getAttribute("href") || "")) { long = false; break; } }
+    clearTimeout(bareLook); if (!some) { bareAt = 0; return false; }
+    bareAt ||= performance.now(); const left = (long ? 3000 : 900) + bareAt - performance.now(); if (left > 0) { bareLook = setTimeout(dock, left + 10); return false; } return true;
+  };
   // コメント欄など、下から出た画面がメニューの場所を使っているか
   function covered() {
     for (let e = D.elementFromPoint(innerWidth / 2, innerHeight - 24); e && e !== D.body; e = e.parentElement)
@@ -179,7 +194,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   // 引っ込めるのは、ホームを離れたときと、上に窓(dialog)がかぶったときだけ
   let homed = false, homedAt = 0;
   const crown = () => {
-    if (location.pathname !== "/") return false;
+    if (location.pathname !== "/" || alone) return false;
     homed ||= !!nav?.isConnected && !!D.querySelector(".nf-head"); if (!homed) return false; homedAt ||= performance.now();
     return !D.elementFromPoint(innerWidth / 2, 22)?.closest('[role="dialog"]');
   };
@@ -246,7 +261,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   function gate() {
     for (const i of D.querySelectorAll("input:not([data-nf-in])")) {
       i.dataset.nfIn = ""; if (parseFloat(getComputedStyle(i).fontSize) < 16) i.style.setProperty("font-size", "16px", "important");
-      if (/^(checkbox|radio|hidden|submit)$/.test(i.type)) continue; const n = `${i.name} ${i.id}`, k = i.type === "password" ? "current-password" : /code|otp|pin/i.test(n) ? "one-time-code" : /user|email|login/i.test(n) ? "username" : "";
+      if (/^(checkbox|radio|hidden|submit)$/.test(i.type)) continue; const n = `${i.name} ${i.id}`, k = i.type === "password" ? "current-password" : /code|otp|pin/i.test(n) || /^\/auth_platform\/codeentry|\/two_factor/.test(location.pathname) ? "one-time-code" : /user|email|login/i.test(n) ? "username" : "";
       if (k && !i.getAttribute("autocomplete")) i.setAttribute("autocomplete", k); if (k !== "") { i.setAttribute("autocapitalize", "none"); i.setAttribute("autocorrect", "off"); }
     }
   }
@@ -265,10 +280,10 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
       if (e && e !== D.body) nav = e;
     }
     if (nav && !nav.classList.contains("nf-nav")) nav.classList.add("nf-nav");
-    const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]');
-    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: !!D.querySelector('input[type="password"]'), reels: /^\/reels?(\/|$)/.test(location.pathname), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !covered()) && !D.querySelector('input[type="password"]') && !/^\/(accounts|challenge|stories|create|direct\/(?!inbox\/?$))/.test(location.pathname), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
-      ready: !D.getElementById("splash-screen") && !!nav && !!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || /^\/(accounts|challenge)/.test(location.pathname) || (/^\/direct/.test(location.pathname) && !D.getElementById("splash-screen") && !!D.querySelector('[role="button"], [role="textbox"], input')) || !!D.querySelector('input[type="password"]') };
-    if (v.login || /^\/(accounts|challenge)/.test(location.pathname)) gate(); if (v.ready && !lapped) { lapped = true; v.laps = laps(); }
+    const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]'), p = location.pathname, key = !!D.querySelector('input[type="password"]'), shut = GATE.test(p); alone = !shut && !inbox() && bare();
+    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: key, out: alone && p === "/" && !key, gate: DOOR.test(p) || (key && !shut) || (alone && p === "/"), reels: /^\/reels?(\/|$)/.test(p), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !alone && !covered()) && !key && !shut && !/^\/(stories|create)(\/|$)|^\/direct\/(?!inbox\/?$)/.test(p), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
+      ready: !D.getElementById("splash-screen") && !!nav && !!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || shut || alone || (/^\/direct/.test(p) && !D.getElementById("splash-screen") && !!D.querySelector('[role="button"], [role="textbox"], input')) || key };
+    if (key || shut) gate(); if (v.ready && !lapped) { lapped = true; v.laps = laps(); }
     const s = JSON.stringify(v); if (s !== told) { told = s; tell("nfnav", v); setTimeout(() => D.documentElement.classList.toggle("nf-own", !!window.webkit?.messageHandlers?.nfsite && JSON.parse(told).head), v.head ? 60 : 0); }
   }
   // ホームの上の段: 「+」を左、ロゴを真ん中へ。空いた所にフィルターのボタンを置く
@@ -312,7 +327,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     plusAt = performance.now(); const each = () => { menuLeft(); if (performance.now() - plusAt < 1200) requestAnimationFrame(each); }; requestAnimationFrame(each); // 描かれる前に毎回合わせる
   }, true);
   // アカウントや投稿を開くときは、押した瞬間に右から滑らせる(中身はそのあいだに読み込まれる)
-  const PAGE = /^\/(?!(reels|explore|direct|accounts|stories|create|notifications|challenge)\/)(p\/[\w-]+|reel\/[\w-]+|[\w.]+)\/((reels|tagged)\/)?$|^\/explore\/(tags|locations)\/|^\/reels\/audio\//;
+  const PAGE = /^\/(?!(reels|explore|direct|accounts|stories|create|notifications|challenge|auth_platform|consent)\/)(p\/[\w-]+|reel\/[\w-]+|[\w.]+)\/((reels|tagged)\/)?$|^\/explore\/(tags|locations)\/|^\/reels\/audio\//;
   let tapAt = 0, tapBack = false, waiting = 0, pass = false, guest = false, depth = 0;
   // 画面が元々持っている、ページを進める係
   function mover() {
@@ -468,6 +483,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   let timer = 0;
   // 描かれる前に消す。印は属性で付ける(classだと、インスタが描き直したときに外れる)
   function promo(root) {
+    if (GATE.test(location.pathname)) return;   // 本人確認では「アプリを開く」が要ることがある
     const w = D.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = root.nodeType === 3 ? root : w.nextNode(); n; n = root.nodeType === 3 ? null : w.nextNode()) {
       if (n.data.length > 24 || !PROMO.test(n.data.trim())) continue;

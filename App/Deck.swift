@@ -13,7 +13,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         super.viewDidLoad(); view.backgroundColor = .black; add(home); Task { await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) }
         stage.backgroundColor = .black; stage.clipsToBounds = true; stage.isHidden = true; cap.isHidden = true; cap.addSubview(strip); view.addSubview(stage); view.addSubview(cap)
         home.strip.onPick = { [weak self] in self?.go($0) }; pan.delegate = self; pan.maximumNumberOfTouches = 1; view.addGestureRecognizer(pan)
-        home.onAccount = { [weak self] in self?.account(1, $0) }
+        home.onAccount = { [weak self] in self?.account(1, $0) }; home.onLogin = { [weak self] in self?.renew(1) }
         home.onReady = { [weak self] in
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
             self?.stock(); self?.tend(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger", "-ready", "-tour"].contains($0) }) { Trail.shared.ask(on: me) }
@@ -324,6 +324,34 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         func js(_ s: String) async -> String { guard let w = at == 1 ? home.debugHome?.web : sites[at]?.debugWeb else { return "-" }; return (try? await w.callAsyncJavaScript("return String(" + s + ")", contentWorld: .page)) as? String ?? "失敗" }
         func names(_ s: String) -> [String] { Accounts.list(s).map(\.name) }
         func gone(_ n: String) async { await until(n, 40) { (UserDefaults.standard.stringArray(forKey: "accountsTrash") ?? []).isEmpty } }
+        /// 今の画面のページで押せる物(ボタン・リンク・入力欄)が、アプリの出しているものに隠れていないか。1つずつ、真ん中と四すみに指を置いたことにして、ページが受け取るかを見る。隠れている物の名前を返す
+        func hidden(_ w: WKWebView?) async -> String {
+            guard let w else { return "ページがない" }; await nap(700)
+            let js = "return JSON.stringify([...document.querySelectorAll('button,a[href],input,[role=button]')].map(e=>{const r=e.getBoundingClientRect();return {n:e.textContent.trim()||e.name||e.id,at:[r.x,r.y,r.width,r.height]}}).filter(e=>e.at[2]>8&&e.at[3]>8&&e.at[1]>=0&&e.at[1]+e.at[3]<=innerHeight+1))"
+            let s = (try? await w.callAsyncJavaScript(js, contentWorld: .page)) as? String ?? "[]", all = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [[String: Any]] ?? []; if all.isEmpty { return "押せる物が見つからない" }
+            let z = w.scrollView.zoomScale, top = w.scrollView.adjustedContentInset.top; var bad: [String] = []
+            for e in all {
+                guard let n = e["n"] as? String, let r = e["at"] as? [Double], r.count == 4 else { continue }
+                for (fx, fy) in [(0.5, 0.5), (0.06, 0.12), (0.94, 0.12), (0.06, 0.88), (0.94, 0.88)] {
+                    let q = w.convert(CGPoint(x: (r[0] + r[2] * fx) * z, y: top + (r[1] + r[3] * fy) * z), to: nil), v = view.window?.hitTest(q, with: nil)
+                    if v?.isDescendant(of: w) != true { bad.append("\(n)(\(Int(q.x)),\(Int(q.y)))に\(v.map { String(describing: type(of: $0)) } ?? "なし")"); break }
+                }
+            }
+            return bad.joined(separator: " ")
+        }
+        func clear(_ n: String, _ w: WKWebView?) async { let h = await hidden(w); check(n + ": 押せる物が、アプリの部品に隠れていない", h.isEmpty, h) }
+        /// ホームのほかの画面(プロフィール)で、ログインや本人確認が開いたとき。2026-12-29に、本人のiPhoneで、本人確認の画面の下にある「次へ」がアプリのメニューに隠れて、押せなかった
+        func gates() async {
+            func tab() -> WKWebView? { home.debugTab(4)?.web }; func at(_ p: String) -> Bool { tab()?.url?.path.hasPrefix(p) == true }; func run(_ s: String) async { _ = try? await tab()?.callAsyncJavaScript(s, contentWorld: .page) }
+            home.debugShow(4); await until("プロフィールが開く", 60) { home.debugTab(4)?.ready == true && home.debugBar }; await nap(800)
+            await run("location.href='/odd/'"); await until("知らない画面でも、下のメニューがひっこむ", 20) { at("/odd") && !home.debugBar }; await clear("知らない画面", tab()); await run("history.back()"); await until("戻ると、下のメニューも戻る", 20) { !at("/odd") && home.debugBar }
+            await run("location.href='https://accountscenter.instagram.com/'"); await until("インスタの本体ではないページが開く", 20) { tab()?.url?.host?.hasPrefix("accountscenter") == true }; await nap(1000); check("そのページでも、ホームへ飛ばされず、下のメニューから戻れる", home.debugIndex == 4 && home.debugBar); await clear("本体ではないページ", tab()); await run("history.back()"); await until("本体に戻る", 20) { tab()?.url?.host == "www.instagram.com" && home.debugBar }; await nap(600)
+            await run("location.href='/accounts/login/?pick'"); await until("プロフィールで、ログインの画面が開く", 20) { at("/accounts/login") && !home.debugBar && home.debugPill }; await clear("プロフィールで開いたログインの画面", tab())
+            await run("document.querySelector('#in').click()"); await until("本人確認の画面が開く", 20) { at("/auth_platform/challengepicker") && !home.debugBar && !home.debugPill }; await nap(1500); check("本人確認の画面では、下のメニューが出ないまま", !home.debugBar); await clear("本人確認の画面", tab())
+            await run("document.querySelector('#next').click()"); await until("コードを入れる画面が開く", 20) { at("/auth_platform/codeentry") && !home.debugBar }; await clear("コードを入れる画面", tab()); let kind = (try? await tab()?.callAsyncJavaScript("return document.querySelector('input').autocomplete", contentWorld: .page)) as? String ?? "-"; check("届いたコードを、キーボードの上に出せる", kind == "one-time-code", kind)
+            await run("document.querySelector('#next').click()"); await until("終わると、新しいログインでホームが開く", 60) { home.debugIndex == 0 && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && home.debugBar && Accounts.one("ig").name == "@me_two" }; await nap(2500); check("前のログインの画面は残っていない", home.debugAlone)
+            home.debugShow(4); await until("もう一度プロフィールが開く", 60) { home.debugTab(4)?.ready == true && home.debugBar }; await nap(500); await run("document.cookie='acc=;path=/;max-age=0';location.href='/'"); await until("ログインが変わると、ホームも開き直す", 60) { home.debugIndex == 0 && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && Accounts.one("ig").name == "@me_test" }
+        }
         say("--- 前回の写し \(LastScreen.debugList)"); home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }
         for i in [1, 2, 0] {
             let s = Accounts.sides[i], t = Accounts.titles[s]!
@@ -341,14 +369,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             if i != 1 { prepare(i); jump(i) }; await until(t + "が開く", 40) { here() }; await until(t + "の1つ目の名前が分かる", 10) { Accounts.one(s).signed }; await nap(3200)   // 前回の画面を取り終わるのを待つ
             let first = names(s); _ = await js("localStorage.who='a'"); check(t + "は1つだけ、戻るボタンは出ない", first.count == 1 && !pill(), "\(first)")
             account(i, .add); if i == 1 { home.debugEcho() } else { let late: [String: Any] = i == 0 ? ["signed": true] : ["signed": true, "who": "@me_test"]; sites[i]?.heard(late) }   // 作り直す前の画面から、名前が遅れて届いたことにする
-            await until(t + "に追加: ログインの画面が出る", 40) { login() }; await until(t + "の戻るボタンが出る", 5) { pill() }; check(t + "の保存場所が分かれている", await js("localStorage.who") == "undefined"); let wide = await js("Math.min(...[...document.querySelectorAll('input')].map(e=>parseFloat(getComputedStyle(e).fontSize)))>=16"); if i == 1 { check(t + "の入力欄は、押しても画面が拡大されない大きさ", wide == "true", wide) }; await nap(i == 1 ? 3000 : 1200); if i == 1 { check("ログインする前に、ほかの画面を裏で開かない", home.debugAlone) }
+            await until(t + "に追加: ログインの画面が出る", 40) { login() }; await until(t + "の戻るボタンが出る", 5) { pill() }; await clear(t + "のログインの画面", i == 1 ? home.debugHome?.web : sites[i]?.debugWeb); check(t + "の保存場所が分かれている", await js("localStorage.who") == "undefined"); let wide = await js("Math.min(...[...document.querySelectorAll('input')].map(e=>parseFloat(getComputedStyle(e).fontSize)))>=16"); if i == 1 { check(t + "の入力欄は、押しても画面が拡大されない大きさ", wide == "true", wide) }; await nap(i == 1 ? 3000 : 1200); if i == 1 { check("ログインする前に、ほかの画面を裏で開かない", home.debugAlone) }
             account(i, .back); await until(t + "でログインをやめて戻る", 40) { here() }; check(t + "は元のまま", await js("localStorage.who") == "a" && names(s) == first, "\(names(s))"); await gone(t + "の作りかけの場所が消える")
             account(i, .add); await until(t + "にもう一度追加", 40) { login() }; await nap(300); _ = await js("(document.querySelector('#in').click(),1)"); await until(t + "にログインできた", 40) { here() }; await until(t + "の2つ目が覚えられる", 10) { Accounts.one(s).signed }; await nap(3200); let two = Accounts.now(s)
             check(t + "の名前が2つ、戻るボタンは消える", names(s).count == 2 && !pill(), "\(names(s))"); _ = await js("localStorage.who='b'")
             if i != 1 { var f = "0"; let c = clock(); while f == "0", clock() - c < 20 { await nap(300); f = await js("document.querySelectorAll('[data-nf-state]').length") }; check(t + "の2つ目でもフィルターが動く", (Int(f) ?? 0) > 0, "判定済み\(f)") } else { check(t + "の2つ目でもフィルターが動く", await js("!!document.documentElement.dataset.nfActive||document.querySelectorAll('[data-nf-state],[class*=nf-]').length>0") == "true") }
             say("--- 写し \(LastScreen.debugList)"); account(i, .to("")); await until(t + "の画面が替わる", 5) { pan.isEnabled }; check(t + "は、前回の画面がすぐ出る", i == 1 ? home.debugHome?.resting == false : sites[i]?.debugGhost == true); await until(t + "を1つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(1つ目)", await js("localStorage.who") == "a" && Accounts.now(s).isEmpty); await nap(800)
             account(i, .to(two)); await until(t + "を2つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(2つ目)", await js("localStorage.who") == "b" && Accounts.now(s) == two); await nap(800)
-            account(i, .to("")); await until(t + "を1つ目へ戻す", 40) { here() }; Accounts.drop(s, two); await gone(t + "の2つ目を外して、中身が消える"); check(t + "は1つに戻る", names(s) == first && Accounts.face(s, two) == nil, "\(names(s))")
+            account(i, .to("")); await until(t + "を1つ目へ戻す", 40) { here() }; Accounts.drop(s, two); await gone(t + "の2つ目を外して、中身が消える"); check(t + "は1つに戻る", names(s) == first && Accounts.face(s, two) == nil, "\(names(s))"); if i == 1 { await gates() }
         }
         say("END")
     }
@@ -834,8 +862,8 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         let host = web.url?.host ?? "", mine = kind.inside.prefix(2).contains { host == $0 || host.hasSuffix("." + $0) } || host.isEmpty
         let m = reels.isOpen ? "none" : mine ? state["mode"] as? String ?? "bar" : "none", n = CGFloat(truncating: state["n"] as? NSNumber ?? 0)
         strip.isHidden = m != "bar"; bar.isHidden = m != "bar"; sift.isHidden = m != "bar"; find.isHidden = kind == .x || m != "bar"; face.isHidden = kind != .x || m != "bar" || (n == 0 && state["feed"] as? Bool != true && ghost == nil); face.showsMenuAsPrimaryAction = n == 0; find.alpha = state["find"] as? Bool == true ? 1 : 0
-        pill.show(!host.isEmpty && !reels.isOpen && (!mine || (kind == .x && signing)))
-        page.free = !mine; if !mine { LastScreen.clear(side: side, id: whose); uncover() }; if web.isOpaque == mine { web.isOpaque = !mine; web.backgroundColor = mine ? .clear : .white; web.scrollView.backgroundColor = web.backgroundColor; web.overrideUserInterfaceStyle = mine ? .unspecified : .light }   // AppleやGoogleのログイン画面は地の色を持たないことがあり、黒い地に黒い字になる
+        let back = pill.show(!host.isEmpty && !reels.isOpen && (!mine || (kind == .x && signing)))
+        page.free = !mine; if !mine { LastScreen.clear(side: side, id: whose); uncover() }; if web.isOpaque == mine { web.isOpaque = !mine; web.backgroundColor = mine ? .clear : .white; web.scrollView.backgroundColor = web.backgroundColor; web.overrideUserInterfaceStyle = mine ? .unspecified : .light; if mine { tint() } else { shade(.white) } }   // AppleやGoogleのログイン画面は地の色を持たないことがあり、黒い地に黒い字になる
         if kind == .youtube {
             let p = path, deep = (m == "bar" || p == "/results") && mine && !Self.roots.contains(p) && p != "/feed/library" && !p.hasPrefix("/shorts") && web.canGoBack; aback.isHidden = !deep && !(reels.isOpen && reels.fromList); if deep { sift.isHidden = true }
             if reels.isOpen { dock.selected = 1 } else if let i = p == "/" ? 0 : p.hasPrefix("/shorts") ? 1 : p == Self.roots[2] ? 2 : ["/feed/you", "/feed/library", "/feed/history", "/account"].contains(p) ? 3 : nil { dock.selected = i }
@@ -843,7 +871,11 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
             let dark = p.hasPrefix("/shorts") || reels.isOpen; dock.overrideUserInterfaceStyle = dark ? .dark : light ? .light : .dark; dock.backgroundColor = dark ? .black : bar.backgroundColor; view.backgroundColor = dark ? .black : bar.backgroundColor
         }
         // 一覧を下げて待っているあいだは、画面の大きさを変えない(終わってから合わせる)
-        let y = m == "bar" || m == "veil" ? Strip.height - min(64, max(0, n)) * zoom : 0; mat(); if !pull.busy { if top.constant != y { top.constant = y }; pull.top = m == "none" ? 0 : Strip.height - y; if kind == .x, !pull.rising { let t = CGFloat(truncating: state["hat"] as? NSNumber ?? 0) - n; pull.hat = m == "bar" && t > 20 && t < 90 ? t * zoom : 0 } }
+        let y = m == "bar" || m == "veil" ? Strip.height - min(64, max(0, n)) * zoom : 0; mat(); if !pull.busy { if top.constant != y { top.constant = y }; if !pull.rising { ground(back) }; pull.top = m == "none" ? 0 : Strip.height - y; if kind == .x, !pull.rising { let t = CGFloat(truncating: state["hat"] as? NSNumber ?? 0) - n; pull.hat = m == "bar" && t > 20 && t < 90 ? t * zoom : 0 } }
+    }
+    /// ページの下の端。「戻る」を出しているあいだは、それに隠れないように短くする(ページの一番下にボタンがあることが多い)
+    private func ground(_ back: Bool) {
+        let safe = view.safeAreaInsets.bottom, y = back ? (kind == .x ? 0 : Dock.height + safe) - safe - BackPill.room : 0; if low.constant != y { low.constant = y }; if kind == .youtube, dock.isHidden != back { dock.isHidden = back }
     }
     private var light = false { didSet { if light != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
     private func tint() {
