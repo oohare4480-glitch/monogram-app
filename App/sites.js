@@ -134,11 +134,17 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   };
 
   const seen = (e) => { const r = e?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? r : null; };
-  // 見えている投稿の判定が済んでから、まとめて見せる(すき間だらけの一覧を見せない)。長くても2秒
+  // 見えている投稿の判定が済んでから、まとめて見せる(すき間だらけの一覧を見せない)。長くても1.2秒
   const CARD = YT ? "ytm-rich-item-renderer, ytm-video-with-context-renderer" : "article"; let since = 0, tall = 0, me = null, posts = 0;
   const judged = () => {
-    if (!D.documentElement.dataset.nfActive) return true; const a = [...D.querySelectorAll(CARD)].slice(0, 3); if (!a.length) return true;
-    since ||= performance.now(); return performance.now() - since > 2000 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
+    if (!D.documentElement.dataset.nfActive) return true; const a = [...D.querySelectorAll(CARD)].filter((e) => !e.parentElement.closest(CARD)).slice(0, 3); if (!a.length) return true;   // 投稿の中に引用された投稿は、別には判定されない
+    since ||= performance.now(); return performance.now() - since > 1200 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
+  };
+  // 出るまでの、どこで時間を使ったか(速さの記録に残す秒数だけ。見ていた物は入らない)。並び: 読み始めた時刻、最初の返事、組み立て、一覧を頼んだ、一覧が届いた、投稿が並んだ、上の段、出した
+  let laid = 0, crested = 0, lapped = false;
+  const laps = () => {
+    const n = performance.getEntriesByType("navigation")[0], q = performance.getEntriesByType("resource").find((e) => (YT ? /\/youtubei\/v1\/browse/ : /\/Home(Latest)?Timeline\b/).test(e.name));
+    return [performance.timeOrigin, n?.responseStart, n?.domInteractive, q?.startTime, q?.responseEnd, laid, crested, performance.now()].map((x) => Math.round(x || 0));
   };
   // 見えている2枚の絵が出そろったか(読み直しが済んだかを見る)
   const drawn = () => [...D.querySelectorAll(CARD)].slice(0, 2).every((c) => [...c.querySelectorAll("img")].every((i) => i.complete));
@@ -175,7 +181,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   const state = () => {
     if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
     if (film) return movie(); if (reel) return reelState();
-    const p = location.pathname;
+    const p = location.pathname; if (!ready) { if (!laid && D.querySelector(CARD)) laid = performance.now(); if (!crested && !YT && p === "/home" && crest()) crested = performance.now(); }
     ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > (!YT && /^\/(login|i\/(flow|jf))/.test(p) && D.querySelector("input") ? 0 : 40) && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
     if (YT) {
       if (loud && /^\/shorts\//.test(p)) { const v = D.querySelector("#movie_player video"), m = D.querySelector("#movie_player"); if (v?.currentTime > 0 && !v.paused) { loud = false; try { if (m.isMuted?.()) m.unMute(); } catch {} } }   // 自分で開いたショートは、音を出す
@@ -189,7 +195,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", top: low(), hat: hem(), ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/(flow|jf))/.test(p) ? "bar" : "none", n: 0, ready };
   };
-  const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(), s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => { told = ""; }); } };
+  const tell = () => { wait = 0; if (!D.body || !h) return; const v = state(); if (v.ready && !film && !reel && !lapped) { lapped = true; v.laps = laps(); } const s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => { told = ""; }); } };
   if (film) addEventListener("visibilitychange", () => { told = ""; soon(); });   // アプリを閉じているあいだの知らせは届かないことがある。戻ったら、今の様子(流れているか)を伝え直す
   const soon = () => { wait ||= setTimeout(tell, shown && !film && !reel && performance.now() - tapAt > 900 && location.pathname === (YT ? "/" : "/home") ? 300 : 60); };   // 一覧を送っているあいだは上の段が変わらないので、たまに見るだけにする(位置を測るたびに、ページ全体の組み直しが起きるため)。押した直後はすぐ見る
   let late = 0; const after = () => { soon(); clearTimeout(late); late = setTimeout(tell, 450); };   // 上の段が動き終わったあとにも、もう一度見る(途中の位置で「隠れた」と決めたままにしない)

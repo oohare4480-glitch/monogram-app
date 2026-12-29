@@ -21,6 +21,32 @@ import WebKit
     static func quiet(_ most: Double = 20) async -> Bool {
         let end = CACurrentMediaTime() + most; var n = 0; while n < 4 { if CACurrentMediaTime() > end { return false }; try? await Task.sleep(for: .milliseconds(150)); n = still() && !finger ? n + 1 : 0 }; return true
     }
+    // MARK: 頼まれる前に開いておくページ
+    /// 裏でページを開く順番の札。前の1枚ができあがって休むまで、次は始めない。
+    /// 2026-12-29に届いた記録(ビルド315・iPhone 13)では、起動して15秒のあいだにインスタのホーム・X・インスタのショートを重ねて読み込み、空きが0.5GBになって「足りない」と言われ、30秒のところでページがまとめて落ちていた
+    static func turn(_ f: @MainActor () async -> Void) async {
+        if taken { await withCheckedContinuation { line.append($0) } } else { taken = true }
+        await f(); if line.isEmpty { taken = false } else { line.removeFirst().resume() }
+    }
+    private static var taken = false, line: [CheckedContinuation<Void, Never>] = []
+    /// 頼まれる前に、もう1枚開いてよいか。メモリの少ないiPhoneでは、空きが十分あって、しばらく「足りない」と言われていないときだけ。
+    /// iPhoneは、空きが全体の15%(4GBなら0.6GB)を切ると「足りない」と言い、5%を切るとページを落とす。1枚読み込むあいだは0.3GBほど使うので、その分を足しておく。
+    /// must は、最後に使ったSNS(次に行くことが、いちばん多い)。空きが少なめでも開く(ほかのアプリが残っているだけなら、iPhoneがそちらを片付ける)。more は、開いたあとに残しておきたい分
+    static func spare(must: Bool = false, more: Int = 300) -> Bool { CACurrentMediaTime() >= rested && (!small || free >= (must ? 350 : Int(ProcessInfo.processInfo.physicalMemory / 1_048_576) * 15 / 100 + more)) }
+    private static var rested = 0.0, shorts = 0, shortAt = -1000.0
+    /// 足りないと言われた、またはページが落ちた。しばらく(1分・2分・4分・8分)は、頼まれていないページを開かない。続けて届いた分は、1回と数える。15分なにもなければ、数え直す
+    static func short() { let t = CACurrentMediaTime(); if t - shortAt > 900 { shorts = 0 }; if t - shortAt > 20 { shorts += 1 }; shortAt = t; rested = max(rested, t + 60 * pow(2, Double(max(1, min(shorts, 4)) - 1))) }
+    #if DEBUG
+    static var fake: Int? = 4000   // 試験で使う、空きのうその値(MB)。模擬機では、Macの空きが見えてしまうため
+    static func debugRest() { rested = 0; shorts = 0; shortAt = -1000 }
+    #endif
+
+    /// ページが落ちた。アプリを離れているあいだや、戻った直後に届いたものは、ほかのアプリのために片付けられただけなので、数えない
+    static func fell() { if UIApplication.shared.applicationState == .active, CACurrentMediaTime() - came > 3 { short() } }
+    static var came = 0.0   // アプリが表に出た時刻
+    /// 画面が止まるまで、長くても3分待つ
+    static func calm() async { var n = 0; while n < 9, !(await quiet()) { n += 1 } }
+
     /// 使った日を覚えておき、この3日に使ったものだけを先に用意する
     static func use(_ k: String) { var u = UserDefaults.standard.dictionary(forKey: "used") as? [String: Double] ?? [:]; u[k] = Date().timeIntervalSince1970; UserDefaults.standard.set(u, forKey: "used") }
     static func lately(_ k: String) -> Bool { Date().timeIntervalSince1970 - when(k) < 3 * 86400 }
@@ -29,6 +55,9 @@ import WebKit
     // MARK: 速さの記録に残す数字(iPhone全体の様子。何を見ていたかは入らない)
     /// すぐ使えるメモリ(MB)
     static var free: Int {
+        #if DEBUG
+        if let fake { return fake }
+        #endif
         var s = vm_statistics64(), n = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
         let r = withUnsafeMutablePointer(to: &s) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &n) } }
         return r == KERN_SUCCESS ? Int((UInt64(s.free_count) + UInt64(s.external_page_count) + UInt64(s.purgeable_count)) * UInt64(getpagesize()) / 1_048_576) : -1

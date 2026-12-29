@@ -177,10 +177,10 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   // ホームの上の段は、ロゴも「+」もアプリ側で描き、いつも出しておく(App/Logo.swift の Crown)。
   // Web側の段は、送ると引っ込んだり、作り直されて目印が外れたりする。その様子は見ない(前は見ていて、ロゴだけ消えることがあった)。
   // 引っ込めるのは、ホームを離れたときと、上に窓(dialog)がかぶったときだけ
-  let homed = false;
+  let homed = false, homedAt = 0;
   const crown = () => {
     if (location.pathname !== "/") return false;
-    homed ||= !!nav?.isConnected && !!D.querySelector(".nf-head"); if (!homed) return false;
+    homed ||= !!nav?.isConnected && !!D.querySelector(".nf-head"); if (!homed) return false; homedAt ||= performance.now();
     return !D.elementFromPoint(innerWidth / 2, 22)?.closest('[role="dialog"]');
   };
   // お知らせの印(赤い点や数字)が付いているか
@@ -250,7 +250,14 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
       if (k && !i.getAttribute("autocomplete")) i.setAttribute("autocomplete", k); if (k !== "") { i.setAttribute("autocapitalize", "none"); i.setAttribute("autocorrect", "off"); }
     }
   }
+  // 出るまでの、どこで時間を使ったか(速さの記録に残す秒数だけ。並びは App/sites.js の laps と同じ)
+  let laid = 0, lapped = false;
+  const laps = () => {
+    const n = performance.getEntriesByType("navigation")[0], q = performance.getEntriesByType("resource").find((e) => /\/graphql|\/api\/v1\/feed\/timeline/.test(e.name));
+    return [performance.timeOrigin, n?.responseStart, n?.domInteractive, q?.startTime, q?.responseEnd, laid, homedAt, performance.now()].map((x) => Math.round(x || 0));
+  };
   function dock() {
+    if (!laid && !lapped && D.querySelector("article")) laid = performance.now();
     if (!nav?.isConnected) {
       nav = null; let e = D.querySelector('a[href^="/direct/inbox"]');
       while (e && e !== D.body && !(getComputedStyle(e).position === "fixed" && e.querySelector('a[href="/explore/"]'))) e = e.parentElement;
@@ -260,7 +267,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]');
     const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: !!D.querySelector('input[type="password"]'), reels: /^\/reels?(\/|$)/.test(location.pathname), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !covered()) && !D.querySelector('input[type="password"]') && !/^\/(accounts|challenge|stories|create|direct\/(?!inbox\/?$))/.test(location.pathname), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
       ready: !D.getElementById("splash-screen") && !!nav && !!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || /^\/(accounts|challenge)/.test(location.pathname) || (/^\/direct/.test(location.pathname) && !D.getElementById("splash-screen") && !!D.querySelector('[role="button"], [role="textbox"], input')) || !!D.querySelector('input[type="password"]') };
-    if (v.login || /^\/(accounts|challenge)/.test(location.pathname)) gate();
+    if (v.login || /^\/(accounts|challenge)/.test(location.pathname)) gate(); if (v.ready && !lapped) { lapped = true; v.laps = laps(); }
     const s = JSON.stringify(v); if (s !== told) { told = s; tell("nfnav", v); setTimeout(() => D.documentElement.classList.toggle("nf-own", !!window.webkit?.messageHandlers?.nfsite && JSON.parse(told).head), v.head ? 60 : 0); }
   }
   // ホームの上の段: 「+」を左、ロゴを真ん中へ。空いた所にフィルターのボタンを置く

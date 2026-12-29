@@ -12,9 +12,9 @@ import WebKit
 
 /// 下のメニュー1つ分の画面。切り替えても閉じずに取っておく
 final class Tab: NSObject, WKWebExtensionTab {
-    let web: WKWebView, root: String, spin = Plate(); var seen = -Double.infinity   // seen: 最後に見ていた時刻
+    let web: WKWebView, root: String, spin = Plate(), born = CACurrentMediaTime(); var seen = -Double.infinity   // seen: 最後に見ていた時刻
     unowned let owner: Browser
-    var watch: NSKeyValueObservation?, ready = false, turning = false, was = false, pull: Pull?, stale: UIView?, top: NSLayoutConstraint?, full = false, dead = false
+    var watch: NSKeyValueObservation?, ready = false, told = false, turning = false, was = false, pull: Pull?, stale: UIView?, top: NSLayoutConstraint?, full = false, dead = false
     var past: [(path: String, shot: UIView)] = [] { didSet { swipe() } }   // 開いてきた道の写し(引いて戻るとき、後ろに見せる)
     var free = true { didSet { swipe() } }   // iPhone標準の「引いて戻る」を使ってよいか
     private func swipe() { let on = free && past.isEmpty; if web.allowsBackForwardNavigationGestures != on { web.allowsBackForwardNavigationGestures = on } }
@@ -52,7 +52,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var canSwitch: Bool { index == 0 && host == nil && canHost && presentedViewController == nil && !["/stories", "/create", "/direct"].contains { tabs[0]?.web.url?.path.hasPrefix($0) == true } }
     func adopt(_ t: Tab, _ f: @escaping ([String: Any]) -> Void) { beside.append(t); hears[ObjectIdentifier(t)] = f; controller.didOpenTab(t) }
     func release(_ t: Tab) { hears[ObjectIdentifier(t)] = nil; beside.removeAll { $0 === t }; controller.didCloseTab(t) }
-    func pause(_ yes: Bool) { away = yes; if let t = current { quiet(t, yes) }; if !yes, tabs[0]?.ready == true { prepare() } }
+    func pause(_ yes: Bool) { away = yes; if let t = current { quiet(t, yes) }; if !yes, let t = current, t.dead { t.dead = false; revive(t) }; if !yes, tabs[0]?.ready == true { prepare() } }
     /// ほかのSNSを見ているあいだ、ページを窓から外して休ませる(App/Nap.swift)。戻るときは、見える画面だけ起こし、ほかは使うときに起こす
     func nap(_ yes: Bool) {
         if yes { all.forEach(rest) } else { current?.web.wake(); if let h = host { tabs[h]?.web.wake() } }
@@ -63,15 +63,24 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         guard Room.small else { return }; let i = index
         Task { [weak self] in try? await Task.sleep(for: .seconds(20)); _ = await Room.quiet(); guard let self, i == self.index, !self.away else { return }; self.dozeNow() }
     }
-    private func dozeNow() { for (k, t) in tabs.enumerated() where k != index && k != host { if let t { rest(t) } } }
+    private func dozeNow() { for (k, t) in tabs.enumerated() where k != index && k != host { if let t { rest(t) } }; if host == nil, let g = guest { rest(g) } }
+    /// ほかのSNSを見ているあいだに落ちたインスタのページを、裏で開き直して、また休ませる。戻ってから開き直すと、そこで待たせるため
+    var fallen: Bool { current?.dead == true }
+    func mend() async {
+        guard away, let t = current, t.dead, Room.spare(must: true) else { return }; t.dead = false; t.web.wake(); revive(t)
+        for _ in 0..<80 where away && !t.ready { try? await Task.sleep(for: .milliseconds(250)) }; try? await Task.sleep(for: .seconds(1)); if away { rest(t) }
+    }
+    /// 足りない用意を、また1枚ずつ開く(メモリが足りないと言われて閉じたあと、空きが戻ったとき)
+    func refill() { if !away, tabs[0]?.ready == true, Room.spare(), order().contains(where: { $0 == 5 ? guest == nil && !roots[4].isEmpty : tabs[$0] == nil }) { prepare() } }
     /// 使っていない用意(先に開いただけのメニューと、重ねる画面)を閉じて、メモリをiPhoneに返す。次に使うとき、また開く。
     /// この10分に見ていたメニューは、続きから見られるように、閉じずに休ませる。hard は、メモリが足りないと言われたとき
     func slim(hard: Bool = false) {
         if host == nil, let g = guest { g.watch = nil; controller.didCloseTab(g); g.web.removeFromSuperview(); guest = nil }
         for i in 1..<5 where i != index { if let t = tabs[i] { if hard || CACurrentMediaTime() - t.seen > 600 { shut(i) } else { rest(t) } } }
     }
-    /// 記録に残す、開いているページの数
-    var count: String { "\(all.count + beside.count)枚(休み\((all + beside).filter { $0.web.napping }.count))" }
+    /// 記録に残す、開いているページの数と種類
+    var count: String { let a = all.map { ($0, label($0)) } + beside.map { ($0, $0.root) }; return "\(a.count)枚(休み\(a.filter { $0.0.web.napping }.count)) " + a.map { $1 + ($0.web.napping ? "休" : "") }.joined(separator: " ") }
+    private func label(_ t: Tab) -> String { t === guest ? "重ねる" : tabs.firstIndex { $0 === t }.map { ["ホーム", "ショート", "メッセージ", "検索", "プロフ"][$0] } ?? "閉じた" }
     var hold = false   // 隣のSNSを先に開いているあいだは、ショート以外のメニューの用意を待つ
     private var away = false   // YouTubeかXを見ているあいだは、裏で新しい画面を開かない
     private var tabs: [Tab?] = [nil, nil, nil, nil, nil], roots = ["/", "/reels/", "/direct/inbox/", "/explore/", ""], index = 0, avatarURL = "", known = false
@@ -214,21 +223,28 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         #endif
         if tabs[0] == nil { ghost() }
     }
-    private func ghost() {
-        let k = view.window?.screen.scale ?? 3, c = Pad.column(view.bounds.size).wide
-        guard first == nil, let i = LastScreen.load(dark: traitCollection.userInterfaceStyle == .dark, scale: k), LastScreen.fits(i, c) else { return }
+    private var fine: CGFloat { view.window?.screen.scale ?? 3 }
+    /// 前回のホームの写しに、ロゴの段を重ねた板
+    private func shade() -> UIView? {
+        let c = Pad.column(view.bounds.size).wide
+        guard let i = LastScreen.load(dark: traitCollection.userInterfaceStyle == .dark, scale: fine), LastScreen.fits(i, c) else { return nil }
         let v = UIImageView(image: i), y = view.safeAreaInsets.top; v.contentMode = .top; v.clipsToBounds = true; v.backgroundColor = Self.paper; v.isUserInteractionEnabled = true
         v.frame = CGRect(x: (view.bounds.width - c) / 2, y: y, width: c, height: view.bounds.height - y); if Pad.on { v.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleHeight] }
-        place(Crown(), v); view.insertSubview(v, belowSubview: bar); first = v; bar.isHidden = false; bar.avatar = LastScreen.me(scale: k); cover.isHidden = true; wait.stopAnimating()
+        place(Crown(), v); return v
+    }
+    private func ghost() {
+        guard first == nil, let v = shade() else { return }
+        view.insertSubview(v, belowSubview: bar); first = v; bar.isHidden = false; bar.avatar = LastScreen.me(scale: fine); cover.isHidden = true; wait.stopAnimating()
     }
     private func remember() {
         guard let t = tabs[0], let v = first else { return }
-        view.insertSubview(v, belowSubview: bar); t.stale = v; known = true; first = UIView()
+        veil(t, v); known = true; first = UIView()
         #if DEBUG
         mark("前回の画面")
         #endif
-        Task { try? await Task.sleep(for: .seconds(12)); if t.stale === v { uncover(t) } }
     }
+    /// 写しの板を、ページが出るまで載せておく。長くても12秒
+    private func veil(_ t: Tab, _ v: UIView) { view.insertSubview(v, belowSubview: bar); t.stale = v; Task { [weak self, weak t, weak v] in try? await Task.sleep(for: .seconds(12)); if let t, let v, t.stale === v { self?.uncover(t) } } }
     private(set) var shotAt = -Double.infinity   // 最後に写しを取った時刻
     /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
     @objc func leave() {
@@ -328,7 +344,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         // 左端から引いて戻る。前の画面の写しを後ろに見せる(写しがないときは、iPhone標準の動きに任せる)
         let e = Pad.edge(self, #selector(turned)); e.delegate = self; e.name = "turn"; w.addGestureRecognizer(e); w.scrollView.panGestureRecognizer.require(toFail: e)
         for g in w.gestureRecognizers ?? [] where g !== e && g !== pull && g is UIScreenEdgePanGestureRecognizer { g.require(toFail: e) }
-        controller.didOpenTab(t)
+        controller.didOpenTab(t); if i > 0 { Trail.shared.note("インスタの\(label(t))を開き始めた 空き\(Room.free)MB") }
         if load { go(t) }
     }
     private func place(_ s: UIView, _ v: UIView) { s.frame = CGRect(x: 0, y: 0, width: v.bounds.width, height: Strip.height); s.autoresizingMask = .flexibleWidth; v.addSubview(s) }
@@ -505,6 +521,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         let has = d["bar"] as? Bool == true, still = d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
         if has || !still { t.menu = has }
         if t === current { if nav { known = true }; let on = known && has, hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
+        if t === tabs[0], let l = d["laps"] as? [Double] { laps = l }
         if t === tabs[0], d["login"] as? Bool == true { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; gate = true; bar.isHidden = true }
         if t === tabs[0], nav, gate { gate = false; if t.ready { prepare() } }   // ログインできたら、ほかの画面の用意を始める
         if t === tabs[0] { pill.show(!nav && index == 0 && (d["login"] as? Bool == true || t.web.url?.path.hasPrefix("/accounts/login") == true)) }
@@ -519,7 +536,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             }
         }
         guard d["ready"] as? Bool == true, !t.ready, !t.turning else { return }
-        t.ready = true; uncover(t); if t === current { tell() }
+        t.ready = true; uncover(t); if t === current { tell() }; if !t.told { t.told = true; if t !== tabs[0] { Trail.shared.note(String(format: "インスタの%@が出るまで%.1f秒 空き%dMB", label(t), CACurrentMediaTime() - t.born, Room.free)) } }
         #if DEBUG
         mark(t === guest ? "重ねる画面" : "表示\(tabs.firstIndex { $0 === t } ?? -1)")
         #endif
@@ -527,8 +544,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if t === tabs[0], nav { if onReady != nil { timed() }; onReady?(); onReady = nil; prepare() }
     }
     /// 速さの記録(このiPhoneの中だけ)。画面が出るまでの秒数と、短い計算にかかった時間
+    private var laps: [Double] = []
     private func timed() {
-        Trail.shared.note(String(format: "インスタが出るまで%.1f秒 ロックダウン%@", CACurrentMediaTime() - Trail.start, conf.defaultWebpagePreferences.isLockdownModeEnabled ? "あり" : "なし"))
+        Trail.shared.note(String(format: "インスタが出るまで%.1f秒%@ ロックダウン%@", CACurrentMediaTime() - Trail.start, Trail.laps(laps, since: Trail.start), conf.defaultWebpagePreferences.isLockdownModeEnabled ? "あり" : "なし"))
         Task { [weak self] in try? await Task.sleep(for: .seconds(25)); guard let w = self?.tabs[0]?.web, UIApplication.shared.applicationState == .active else { return }
             if let ms = try? await w.callAsyncJavaScript("const t=performance.now();let s=0;for(let i=0;i<2e6;i++)s=(s+i*7)%1013;return performance.now()-t+s*0", contentWorld: .defaultClient) as? Double { Trail.shared.note("計算の速さ \(Int(ms))ms") } }
     }
@@ -542,9 +560,14 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
                 if i == 5 ? guest != nil : tabs[i] != nil { continue }
                 var calm = 0; while calm < (Room.small ? 3 : 1) { try? await Task.sleep(for: .seconds(1)); calm = rolling || hold || Room.finger || !Room.still() ? 0 : calm + 1 }   // 送っている最中に画面を作ると引っかかる。指が止まって、少したってから始める
                 guard whose == mine, known, UIApplication.shared.applicationState == .active, !away, !Room.tired else { return }
-                if i == 5 { if guest == nil, !roots[4].isEmpty { make(5) } } else if tabs[i] == nil, !roots[i].isEmpty { make(i) }
-                // 1つできあがってから、次を始める。まとめて開くと、いま見ている画面まで遅くなる
-                for _ in 0..<40 { guard whose == mine, let t = i == 5 ? guest : tabs[i], !t.ready, !away else { break }; try? await Task.sleep(for: .milliseconds(250)) }
+                // 1つできあがってから、次を始める。まとめて開くと、いま見ている画面まで遅くなり、メモリも足りなくなる(隣のSNSの用意とも、重ならないようにする)
+                await Room.turn {
+                    await Room.calm(); guard whose == mine, known, UIApplication.shared.applicationState == .active, !away, Room.spare(), !roots[min(i, 4)].isEmpty, i == 5 ? guest == nil : tabs[i] == nil else { return }
+                    make(i); guard let t = i == 5 ? guest : tabs[i] else { return }
+                    for _ in 0..<(Room.small ? 80 : 40) where !away && !t.ready && t.web.superview != nil { try? await Task.sleep(for: .milliseconds(250)) }
+                    // メモリの少ないiPhoneでは、できあがったら、すぐ休ませる(押したときに起こす)。起きたままだと、隠れていても動き続ける
+                    if Room.small { try? await Task.sleep(for: .seconds(i == 1 ? 3 : 1.5)); _ = await Room.quiet(); if t !== current, host.map({ tabs[$0] !== t }) ?? true { rest(t) } }
+                }
             }
             doze()
         }
@@ -560,7 +583,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     // メモリが足りないときは、見ていない画面から閉じる
     override func didReceiveMemoryWarning() {
-        super.didReceiveMemoryWarning(); lean = true; for t in all { t.past = [] }; slim(hard: true)
+        super.didReceiveMemoryWarning(); Room.short(); lean = true; for t in all { t.past = [] }; slim(hard: true)
     }
 
     // MARK: 画面の移動
@@ -595,7 +618,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { 
         if w === current?.web { tell() } else { w.still(true) }
         guard let t = tabs.compactMap({ $0 }).first(where: { $0.web === w }) else { return }
-        Task { for _ in 0..<20 where !t.ready { try? await Task.sleep(for: .milliseconds(500)) }; t.spin.stopAnimating() }   // ふだんは中身が出たときに止める
+        Task { [weak t] in for _ in 0..<20 where t?.ready == false { try? await Task.sleep(for: .milliseconds(500)) }; t?.spin.stopAnimating() }   // ふだんは中身が出たときに止める。画面を閉じたら、ここで持ち続けない(持っていると、閉じたはずのページが10秒も動き続ける)
         controller.didChangeTabProperties([.URL, .title, .loading], for: t)
     }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { if let t = all.first(where: { $0.web === w }), t.stale != nil { uncover(t) } }
@@ -608,13 +631,14 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     // メモリ不足で画面が止められたとき、真っ白のままにしない
     // 見ている画面だけ読み直し、ほかは次に見るときまで待つ(一斉に読み直すと、見ている画面まで遅くなる)
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) {
-        Trail.shared.note("インスタのページが落ちた")
-        guard let t = all.first(where: { $0.web === w }) else { return }
-        t.ready = false
-        if t === guest { drop() } else if t === current { revive(t) } else if t === tabs[0] || host.map({ tabs[$0] === t }) == true { t.dead = true } else if let i = tabs.firstIndex(where: { $0 === t }) { shut(i) }
+        let o = all.first { $0.web === w }; Trail.shared.note("インスタのページが落ちた \(o.map(label) ?? "閉じた")\(o === current && !away ? "" : "(裏)") 空き\(Room.free)MB"); Room.fell()
+        guard let t = o else { return }; t.ready = false
+        if t === guest { drop() } else if t === current { if away { t.dead = true } else { revive(t) } } else if t === tabs[0] || host.map({ tabs[$0] === t }) == true { t.dead = true } else if let i = tabs.firstIndex(where: { $0 === t }) { shut(i) }
     }
-    /// 落ちたページを、輪を出して開き直す。ホームのロゴの段は、輪の手前に残す(本物のアプリと同じように、上の段と下のメニューは消えない)
-    private func revive(_ t: Tab) { t.spin.startAnimating(); if t === tabs[0] { t.web.bringSubviewToFront(crown) }; t.web.reload() }
+    /// 落ちたページを開き直す。ホームは、起動したときと同じに、前回の画面を出しておく(XとYouTubeも同じ)。写しがないときは輪を出し、ロゴの段はその手前に残す(本物のアプリと同じように、上の段と下のメニューは消えない)
+    private func revive(_ t: Tab) {
+        if t === tabs[0], t.stale == nil, t.web.url?.path == "/", let v = shade() { veil(t, v) } else { t.spin.startAnimating(); if t === tabs[0] { t.web.bringSubviewToFront(crown) } }; t.web.reload()
+    }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async { _ = await ask(m, cancel: false) }
     func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async -> Bool { await ask(m, cancel: true) }
     private func ask(_ m: String, cancel: Bool) async -> Bool {

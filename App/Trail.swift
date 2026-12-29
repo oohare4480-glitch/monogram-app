@@ -25,6 +25,10 @@ import os
     }
     /// 開いているページの数
     var pages: (() -> String)?
+    #if DEBUG
+    /// 裏で開いたページが、いちばん多いときに何枚重なっていたか(試験で見る)
+    var debugMost: Int { var on = 0, most = 0; for l in lines { if l.contains("を開き始めた") { on += 1; most = max(most, on) } else if l.contains("が出るまで"), !l.contains("インスタが出るまで") { on = max(0, on - 1) } }; return most }
+    #endif
     /// iPhone全体の様子を、はじめの2分は15秒ごと、そのあとは2分ごとに残す(重さの原因を、推測ではなく数字で見るため)
     private func pulse() {
         _ = Room.busy(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(); if UIApplication.shared.applicationState == .active { note("様子 忙しさ\(b)% 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB ページ\(pages?() ?? "-")") } } }
@@ -35,8 +39,13 @@ import os
     /// アプリを離れるとき、「裏へ」を書き終わるまでは止められないようにする(書けていないと、次に開いたとき「途中で落ちた」とまちがえる)
     private static func hold() { let end = UIApplication.shared.brief(3); desk.async { Task { @MainActor in end() } } }
     func note(_ s: String) {
-        lines.append(Date().formatted(.dateTime.hour().minute().second()) + " 残り\(os_proc_available_memory() / 1_048_576)MB " + s); if lines.count > 80 { lines.removeFirst() }
+        lines.append(Date().formatted(.dateTime.hour().minute().second()) + " 残り\(os_proc_available_memory() / 1_048_576)MB " + s); if lines.count > 160 { lines.removeFirst() }
         let all = lines; Self.desk.async { try? all.joined(separator: "\n").write(to: Self.file, atomically: true, encoding: .utf8) }
+    }
+    /// 画面が出るまでの内訳。どれも、開き始めてからの秒数(ページから届いた時刻を、アプリの時計に合わせる。App/sites.js と tools/prefilter.js の laps)
+    static func laps(_ l: [Double], since t: Double) -> String {
+        guard l.count == 8, l[0] > 0 else { return "" }; let a = l[0] / 1000 - (Date().timeIntervalSince1970 - (CACurrentMediaTime() - t))
+        return " (" + zip(["読み始め", "返事", "組み立て", "一覧を頼む", "一覧が届く", "並ぶ", "段", "出す"], l.enumerated()).compactMap { n, e in e.offset == 0 ? String(format: "%@%.1f", n, a) : e.element > 0 ? String(format: "%@%.1f", n, a + e.element / 1000) : nil }.joined(separator: " ") + ")"
     }
     /// 前回落ちていたら、記録を共有するか聞く。断ったら、その記録は消す
     func ask(on v: UIViewController) {
