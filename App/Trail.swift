@@ -41,7 +41,7 @@ import os
     /// アプリを離れるとき、「裏へ」を書き終わるまでは止められないようにする(書けていないと、次に開いたとき「途中で落ちた」とまちがえる)
     private static func hold() { let end = UIApplication.shared.brief(3); desk.async { Task { @MainActor in end() } } }
     func note(_ s: String) {
-        lines.append(Date().formatted(.dateTime.hour().minute().second()) + " 残り\(os_proc_available_memory() / 1_048_576)MB " + s); if lines.count > 160 { lines.removeFirst() }
+        lines.append(Date().formatted(.dateTime.hour().minute().second()) + " 残り\(os_proc_available_memory() / 1_048_576)MB " + s); if lines.count > 160 { if lines[50] != "…" { lines[50] = "…" }; lines.remove(at: 51) }   // 起動した直後の50行は残し、そのあとを古い順に消す(いちばん知りたいのは、起動してすぐの様子)
         let all = lines; Self.desk.async { try? all.joined(separator: "\n").write(to: Self.file, atomically: true, encoding: .utf8) }
     }
     /// 画面が出るまでの内訳。どれも、開き始めてからの秒数(ページから届いた時刻を、アプリの時計に合わせる。App/sites.js と tools/prefilter.js の laps)
