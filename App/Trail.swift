@@ -20,7 +20,7 @@ import os
         MXMetricManager.shared.add(self); Self.pick(MXMetricManager.shared.pastDiagnosticPayloads); Self.count(MXMetricManager.shared.pastPayloads); let d = UIDevice.current, i = Bundle.main.infoDictionary
         note("始まり ビルド\(i?["CFBundleVersion"] ?? "?") iOS\(d.systemVersion) 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 省電力\(ProcessInfo.processInfo.isLowPowerModeEnabled)")
         pulse(); for (n, t) in [(UIApplication.didEnterBackgroundNotification, "裏へ"), (UIApplication.willEnterForegroundNotification, "表へ"), (UIApplication.willTerminateNotification, "裏へ"), (UIApplication.didReceiveMemoryWarningNotification, "メモリが足りないと言われた")] {
-            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note(t); if n == UIApplication.willTerminateNotification { Trail.desk.sync {} } else if t == "裏へ" { Trail.hold() } } }
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note(n == UIApplication.didReceiveMemoryWarningNotification ? t + " 空き\(Room.free)MB ページ\(Trail.shared.pages?() ?? "-")" : t); if n == UIApplication.willTerminateNotification { Trail.desk.sync {} } else if t == "裏へ" { Trail.hold() } } }
         }
     }
     /// 開いているページの数
