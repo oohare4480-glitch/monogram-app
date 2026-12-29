@@ -178,8 +178,14 @@ final class Sweep: XCTestCase {
     private func has(_ s: String, _ t: Double = 5) -> Bool { app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch.waitForExistence(timeout: t) }
     /// 名前のうち、画面の真ん中あたりに見えているものを1つ押す(一覧がどこまで送られているかは、そのときしだい)
     private func tap(_ names: [String]) -> Bool {
-        for _ in 0..<3 { for s in names { let e = app.links.matching(NSPredicate(format: "label == %@", s)).firstMatch; guard e.exists else { continue }; let f = e.frame; if f.midY > h * 0.16, f.midY < h * 0.8, f.midX > 0, f.midX < w { at(f.midX, f.midY).tap(); nap(2); return true } }; nap(3) }
+        for _ in 0..<3 { for s in names { let e = app.links.matching(NSPredicate(format: "label == %@", s)).firstMatch; guard e.exists else { continue }; let f = e.frame, pad = UIDevice.current.userInterfaceIdiom == .pad; if f.midY > h * (pad ? 0.13 : 0.16), f.midY < h * (pad ? 0.9 : 0.8), f.midX > 0, f.midX < w { at(f.midX, f.midY).tap(); nap(2); return true } }; nap(3) }
         note("NG 押せる名前が見つからない \(names)"); shot("ng"); return false
+    }
+
+    /// 列の上を払って、列が動き、SNSは変わらないこと。Macが遅いと、指の動きが1回にまとまって届き、列が動けないことがある(試験 #365)。そのときだけ、もう一度払う
+    private func row(_ n: String, _ k: String, _ was: String, to: String? = nil, _ i: Int, _ go: () -> Void) {
+        go(); nap(1.3); if word(k) == was, now() == i { note("--- 動かなかったので、もう一度"); go(); nap(1.3) }
+        let s = word(k), t = now(); check(n, (to.map { $0 == s } ?? (s != was)) && t == i, s + " 今は\(t)")
     }
 
     func testSweep() {
@@ -188,17 +194,17 @@ final class Sweep: XCTestCase {
         let f = app.frame; if f.width > 0 { w = f.width; h = f.height }; note("大きさ \(w)x\(h)"); let pad = UIDevice.current.userInterfaceIdiom == .pad, edge: CGFloat = pad ? max(2, (w - 470 * 1.3) / 2 - 30) : 2; shot("start")
         let l = w * 0.24, r = w * 0.76, m = h * 0.6
         // インスタのホーム。横に動く部品の上では、そちらが先
-        var b = box("物語3"); drag((r, b.midY), (l, b.midY), 900); nap(1.2); check("ストーリーの列は、列が動く", word("列 ") != "列 0" && now() == 1, word("列 ") + " 今は\(now())")
+        var b = box("物語3"); row("ストーリーの列は、列が動く", "列 ", "列 0", 1) { drag((r, b.midY), (l, b.midY), 900) }
         for _ in 0..<3 where word("列 ") != "列 0" { drag((l, b.midY), (r + 40, b.midY), 1500); nap(1.2) }; check("列を元へ戻せる", word("列 ") == "列 0" && now() == 1, word("列 ") + " 今は\(now())")
-        b = box("写真A"); drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900); nap(1.5); check("iPhoneが送る写真の列は、写真が動く", word("写真A ") == "写真A 2/3" && now() == 1, word("写真A ") + " 今は\(now())")
-        b = box("写真B"); drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900); nap(1.5); check("プログラムが送る写真の列も、写真が動く", word("写真B ") == "写真B 2/3" && now() == 1, word("写真B ") + " 今は\(now())"); shot("rows")
+        b = box("写真A"); row("iPhoneが送る写真の列は、写真が動く", "写真A ", "写真A 1/3", to: "写真A 2/3", 1) { drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900) }
+        b = box("写真B"); row("プログラムが送る写真の列も、写真が動く", "写真B ", "写真B 1/3", to: "写真B 2/3", 1) { drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900) }; shot("rows")
         for _ in 0..<2 { drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900); nap(1) }; goes(2, "写真の列が最後まで来ていれば、SNSが切り替わる"); drag((l, m), (r, m)); goes(1, "Xの投稿の上から右へ払うと、インスタへ戻る")
         // 縦と斜め
         drag((w / 2, h * 0.7), (w / 2, h * 0.4), 1500); nap(1.2); check("縦に送っても、切り替わらない", now() == 1, "今は\(now())"); drag((w * 0.68, h * 0.68), (w * 0.46, h * 0.4), 1800); nap(1.5); check("斜めに送っても、切り替わらない", now() == 1, "今は\(now())")
         drag((w / 2, m), (w / 2 - 20, m), 200); nap(1.2); check("少し横にずれただけでは、切り替わらない", now() == 1, "今は\(now())")
         drag((w / 2 + 40, m), (w / 2 - 50, m), 1600); goes(2, "短く速く払っても、切り替わる")
         // X
-        b = box("時間のバー"); drag((b.maxX - 40, b.midY), (b.minX + 40, b.midY), 700); nap(1.2); check("時間のバーの上では、バーが動く", word("バー ") != "バー 0" && now() == 2, word("バー ") + " 今は\(now())")
+        b = box("時間のバー"); row("時間のバーの上では、バーが動く", "バー ", "バー 0", 2) { drag((b.maxX - 40, b.midY), (b.minX + 40, b.midY), 700) }
         if tap(["なまえ0", "なまえ2", "なまえ3"]) {
             check("Xの投稿が開く", has("ポスト")); drag((edge, h / 2), (edge + w * 0.55, h / 2), 1200); nap(2); check("左端から引くと、SNSは変わらず、一覧へ戻る", now() == 2 && !has("ポスト", 1), "今は\(now())"); shot("x-back")
         }
@@ -214,7 +220,7 @@ final class Sweep: XCTestCase {
             drag((edge, h / 2), (edge + w * 0.55, h / 2), 1200); nap(2.5); check("左端から引くと、ホームへ戻る", now() == 1 && !has("フォロワー", 1), "今は\(now())"); shot("ig-home")
         }
         // YouTube
-        drag((l, m), (r, m)); goes(0, "インスタから右へ払うと、YouTubeへ"); b = box("札2"); drag((r, b.midY), (l, b.midY), 900); nap(1.2); check("YouTubeの札の列は、列が動く", word("札の列 ") != "札の列 0" && now() == 0, word("札の列 ") + " 今は\(now())")
+        drag((l, m), (r, m)); goes(0, "インスタから右へ払うと、YouTubeへ"); b = box("札2"); row("YouTubeの札の列は、列が動く", "札の列 ", "札の列 0", 0) { drag((r, b.midY), (l, b.midY), 900) }
         drag((l, m), (r, m)); nap(1.5); check("端のYouTubeで、さらに右へ払っても、そのまま", now() == 0, "今は\(now())"); shot("yt-end")
         for _ in 0..<2 { drag((w / 2, h * 0.72), (w / 2, h * 0.3), 3000); nap(0.1) }; drag((r, m), (l, m), 1600); goes(1, "一覧が滑っている途中でも、横に払うと切り替わる")
         drag((l, m), (r, m)); goes(0, "YouTubeへ"); for _ in 0..<2 { drag((w / 2, h * 0.35), (w / 2, h * 0.7), 1500); nap(0.6) }; nap(3)

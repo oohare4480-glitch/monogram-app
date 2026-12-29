@@ -135,7 +135,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         let full = bar.widthAnchor.constraint(equalToConstant: 400); full.priority = .defaultHigh
         flat = [bar.heightAnchor.constraint(equalToConstant: 57), bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -23)] + (Pad.on ? [full, bar.centerXAnchor.constraint(equalTo: view.centerXAnchor), bar.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 22)] : [bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22)])
         rail = [bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), bar.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor), bar.widthAnchor.constraint(equalToConstant: 62), bar.heightAnchor.constraint(equalToConstant: 308)]
-        if Pad.on { stand() } else { NSLayoutConstraint.activate(flat) }
+        if Pad.on { stand(); let m = Margin(target: self, action: #selector(hauled)); m.reach = .infinity; m.name = "rail"; m.delegate = self; bar.addGestureRecognizer(m) } else { NSLayoutConstraint.activate(flat) }
         TextReader.log = { s in Task { @MainActor in Trail.shared.note(s) } }; TextReader.shared.warmUp(); Symbols.warm(); Task { await start() }
     }
 
@@ -507,15 +507,19 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         default: break
         }
     }
+    /// iPadの、左の縦のメニューの上から右へ引いたとき。左の余白から引いたときと同じに、重ねて開いた画面なら元の画面へ、そうでなければ前の画面へ戻る(メニューは左の余白の真ん中にあるので、「戻る」のつもりの指が、よくこの上に来る)
+    @objc private func hauled(_ p: UIPanGestureRecognizer) { if p.state == .began { over = guest != nil && guest === current && depth == 0 }; if over { pulled(p) } else { turned(p) } }
+    private var over = false
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        guard g.name == "turn" else { return true }
-        guard let t = current, t.web === g.view, t.stale == nil, !(t === guest && depth == 0), let b = t.web.backForwardList.backItem?.url.path else { return false }
+        let rail = g.name == "rail"; guard rail || g.name == "turn" else { return true }; if rail, !bar.tall { return false }
+        guard let t = current, rail || t.web === g.view, t.stale == nil else { return false }; if t === guest, depth == 0 { return rail && host != nil }
+        guard let b = t.web.backForwardList.backItem?.url.path else { return false }
         func same(_ a: String) -> Bool { a.trimmingCharacters(in: ["/"]) == b.trimmingCharacters(in: ["/"]) }
         while let l = t.past.last, !same(l.path) { t.past.removeLast() }
         return !t.past.isEmpty
     }
     @objc private func turned(_ p: UIPanGestureRecognizer) {
-        guard let t = all.first(where: { $0.web === p.view }), let l = t.past.last else { return }
+        guard let t = p.view === bar ? current : all.first(where: { $0.web === p.view }), let l = t.past.last else { return }
         let x = max(0, p.translation(in: view).x), w = view.bounds.width
         switch p.state {
         case .began: l.shot.frame = t.web.frame; slide.lift(t.web, over: l.shot, in: view, paper: t.web.backgroundColor ?? Self.paper)

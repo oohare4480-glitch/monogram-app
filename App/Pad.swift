@@ -74,10 +74,11 @@ import WebKit
 
 /// 左の余白(ページの左端の少し内側まで。余白がないときは、窓の左端)から右へ引いたときだけ始まる。縦に動いたら、すぐにあきらめて、一覧を送る動きへ譲る
 final class Margin: UIPanGestureRecognizer {
+    var reach: CGFloat = 18   // 左端から、どれだけ内側までを受け口にするか
     private var from: CGPoint?
     override func touchesBegan(_ ts: Set<UITouch>, with e: UIEvent) {
         guard from == nil else { if state == .possible { state = .failed } else { for t in ts { ignore(t, for: e) } }; return }   // 2本目の指
-        guard let v = view, let w = v.window, let q = ts.first?.location(in: w), ts.count == 1, q.x < v.convert(CGPoint.zero, to: w).x + 18 else { state = .failed; return }
+        guard let v = view, let w = v.window, let q = ts.first?.location(in: w), ts.count == 1, q.x < v.convert(CGPoint.zero, to: w).x + reach else { state = .failed; return }
         from = q; super.touchesBegan(ts, with: e)
     }
     override func touchesMoved(_ ts: Set<UITouch>, with e: UIEvent) {

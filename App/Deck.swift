@@ -8,7 +8,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private let stage = UIView(), cap = UIView(), strip = Strip()   // 写しを並べる台と、そのあいだ上の段を覆う帯
     private var sites: [Int: Site] = [:], at = 1, awake = 1, calls: [Double] = [], start: CGFloat = 1, pos: CGFloat = 1, moving = false, turn = 0, spent: [Double] = []   // spent: 払い始めにかかった時間(試験で見る)
     private var cards: [Int: UIView] = [:], looks: [Int: UIView] = [:]   // looks: 最後に見たときの写し。次に戻るとき、めくっているあいだ見せる
-    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned)); private lazy var sweep = Sweep(target: self, action: #selector(panned)); private var typing = false   // typing: キーボードが出ている
+    private lazy var pan = Dash(target: self, action: #selector(panned)); private lazy var sweep = Sweep(target: self, action: #selector(panned)); private var typing = false   // typing: キーボードが出ている
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = .black; LastScreen.begin(); add(home); Task { await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) }
         stage.backgroundColor = .black; stage.clipsToBounds = true; stage.isHidden = true; cap.isHidden = true; cap.addSubview(strip); view.addSubview(stage); view.addSubview(cap)
@@ -191,7 +191,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         case .began: if g === sweep { sweep.take() }; lift(); start = pos; g.setTranslation(CGPoint(x: abs(x) > 24 ? x : 0, y: 0), in: view); tick.prepare()
         case .changed: follow()
         case .ended, .cancelled, .failed:
-            guard moving else { return }; let v = -g.velocity(in: view).x / w, from = Int(start.rounded()); if g.state == .ended { follow() }   // 離す直前の動きも数える
+            guard moving else { return }; let v = -((g as? Dash)?.dash ?? 0) / w, from = Int(start.rounded()); if g.state == .ended { follow() }   // 離す直前の動きも数える
             // 勢いよく払ったら、短くても、払った向きの隣へ行く。ゆっくりなら、近いほうへ
             var aim = g.state == .ended ? Int(pos.rounded()) : at; if g.state == .ended, abs(v) > 0.6 { aim = v > 0 ? Int(floor(pos + 0.001)) + 1 : Int(ceil(pos - 0.001)) - 1 }
             if g === sweep, abs(x) < 28 { aim = from }   // 画面の途中では、ほんの少し横にずれただけなら、切り替えない

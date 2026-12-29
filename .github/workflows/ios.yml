@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "build=作れるか試すだけ(Apple の鍵は使わない) / test=にせのサイトとiPhoneの模擬機で動かして確かめる / finger=指と同じ触り方で試して、動きをコマ送りの写真にする / upload=署名して TestFlight に上げる"
+        description: "build=作れるか試すだけ(Apple の鍵は使わない) / test=にせのサイトとiPhoneの模擬機で動かして確かめる(demo と people は、その前半と後半。遅いMacで分けて動かすとき) / finger=指と同じ触り方で試して、動きをコマ送りの写真にする / upload=署名して TestFlight に上げる"
         type: choice
-        options: [build, test, finger, sweep, pad, first, tour, tour-real, real, shorts, read, tate, pip, lock, upload]
+        options: [build, test, demo, people, finger, sweep, pad, first, tour, tour-real, real, shorts, read, tate, pip, lock, upload]
         default: build
       mac:
         description: "使う Mac。macos-26(Apple のチップ)が混んでいるときは、macos-15(Apple のチップ)か、Intel の macos-26-intel(模擬機の動きは、とても遅い)。xcode-27 は、iOS 27 の模擬機が入った Mac"
@@ -57,8 +57,8 @@ jobs:
         run: bash tools/cloud/build_ios.sh build
 
       - name: iPhoneの模擬機で動かして確かめる(鍵は使わない)
-        if: inputs.mode == 'test'
-        run: bash tools/cloud/sim/run.sh
+        if: inputs.mode == 'test' || inputs.mode == 'demo' || inputs.mode == 'people'
+        run: bash tools/cloud/sim/run.sh ${{ inputs.mode == 'test' && 'all' || inputs.mode }}
 
       - name: 指と同じ触り方で試して、動きをコマ送りの写真にする(鍵は使わない)
         if: inputs.mode == 'finger'
