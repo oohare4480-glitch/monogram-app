@@ -253,8 +253,9 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   // 出るまでの、どこで時間を使ったか(速さの記録に残す秒数だけ。並びは App/sites.js の laps と同じ)
   let laid = 0, lapped = false;
   const laps = () => {
-    const n = performance.getEntriesByType("navigation")[0], q = performance.getEntriesByType("resource").find((e) => /\/graphql|\/api\/v1\/feed\/timeline/.test(e.name));
-    return [performance.timeOrigin, n?.responseStart, n?.domInteractive, q?.startTime, q?.responseEnd, laid, homedAt, performance.now()].map((x) => Math.round(x || 0));
+    const R = performance.getEntriesByType("resource"), n = performance.getEntriesByType("navigation")[0], q = R.find((e) => /\/graphql|\/api\/v1\/feed\/timeline/.test(e.name)), t = performance.now();
+    const parts = Math.max(0, ...R.filter((e) => /\.js\b/.test(e.name) && (!q || e.startTime < q.startTime)).map((e) => e.responseEnd)); let s = 0; for (let i = 0; i < 1e6; i++) s = (s + i * 7) % 1013;
+    return [performance.timeOrigin, n?.responseStart, n?.domInteractive, parts, q?.startTime, q?.responseEnd, laid, homedAt, t, performance.now() - t + s * 0, 0].map((x) => Math.round(x || 0));
   };
   function dock() {
     if (!laid && !lapped && D.querySelector("article")) laid = performance.now();

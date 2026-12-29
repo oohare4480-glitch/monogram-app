@@ -543,12 +543,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         // ホームが出たら、ショート動画・検索・プロフィールを裏で先に開いておく
         if t === tabs[0], nav { if onReady != nil { timed() }; onReady?(); onReady = nil; prepare() }
     }
-    /// 速さの記録(このiPhoneの中だけ)。画面が出るまでの秒数と、短い計算にかかった時間
+    /// 速さの記録(このiPhoneの中だけ)。画面が出るまでの秒数と、その内訳
     private var laps: [Double] = []
     private func timed() {
         Trail.shared.note(String(format: "インスタが出るまで%.1f秒%@ ロックダウン%@", CACurrentMediaTime() - Trail.start, Trail.laps(laps, since: Trail.start), conf.defaultWebpagePreferences.isLockdownModeEnabled ? "あり" : "なし"))
-        Task { [weak self] in try? await Task.sleep(for: .seconds(25)); guard let w = self?.tabs[0]?.web, UIApplication.shared.applicationState == .active else { return }
-            if let ms = try? await w.callAsyncJavaScript("const t=performance.now();let s=0;for(let i=0;i<2e6;i++)s=(s+i*7)%1013;return performance.now()-t+s*0", contentWorld: .defaultClient) as? Double { Trail.shared.note("計算の速さ \(Int(ms))ms") } }
     }
     /// 足りない画面を、1つずつ間を空けて裏で開く。メモリが足りないと言われたあとは、よく使う2つだけにする
     private func prepare() {

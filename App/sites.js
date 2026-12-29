@@ -140,12 +140,13 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (!D.documentElement.dataset.nfActive) return true; const a = [...D.querySelectorAll(CARD)].filter((e) => !e.parentElement.closest(CARD)).slice(0, 3); if (!a.length) return true;   // 投稿の中に引用された投稿は、別には判定されない
     since ||= performance.now(); return performance.now() - since > 1200 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
   };
-  // 出るまでの、どこで時間を使ったか(速さの記録に残す秒数だけ。見ていた物は入らない)。並び: 読み始めた時刻、最初の返事、組み立て、一覧を頼んだ、一覧が届いた、投稿が並んだ、上の段、出した
+  // 出るまでの、どこで時間を使ったか(速さの記録に残す秒数だけ。見ていた物は入らない)。並び: 読み始めた時刻、最初の返事、組み立て、部品(プログラム)が届いた、一覧を頼んだ、一覧が届いた、投稿が並んだ、上の段、出した、短い計算にかかった時間(高速化が使えないと、何倍も長くなる)、サイトの新しい作りか
   const ASK = /\/graphql\/[\w-]+\/\w*Timeline\b/;   // Xが一覧を頼む先。おすすめ・フォロー中のほか、上に並べたリストやコミュニティも(名前は、サイトの作りが変わると変わる)
   let laid = 0, crested = 0, lapped = false;
   const laps = () => {
-    const n = performance.getEntriesByType("navigation")[0], q = performance.getEntriesByType("resource").find((e) => (YT ? /\/youtubei\/v1\/browse/ : ASK).test(e.name));
-    return [performance.timeOrigin, n?.responseStart, n?.domInteractive, q?.startTime, q?.responseEnd, laid, crested, performance.now()].map((x) => Math.round(x || 0));
+    const R = performance.getEntriesByType("resource"), n = performance.getEntriesByType("navigation")[0], q = R.find((e) => (YT ? /\/youtubei\/v1\/browse/ : ASK).test(e.name)), t = performance.now();
+    const parts = Math.max(0, ...R.filter((e) => /\.js\b|\/js\//.test(e.name) && (!q || e.startTime < q.startTime)).map((e) => e.responseEnd)); let s = 0; for (let i = 0; i < 1e6; i++) s = (s + i * 7) % 1013;
+    return [performance.timeOrigin, n?.responseStart, n?.domInteractive, parts, q?.startTime, q?.responseEnd, laid, crested, t, performance.now() - t + s * 0, +!!D.querySelector('script[src*="/x-web/"], link[href*="/x-web/"]')].map((x) => Math.round(x || 0));
   };
   // 見えている2枚の絵が出そろったか(読み直しが済んだかを見る)
   const drawn = () => [...D.querySelectorAll(CARD)].slice(0, 2).every((c) => [...c.querySelectorAll("img")].every((i) => i.complete));
