@@ -152,7 +152,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     since ||= performance.now(); return performance.now() - since > 1200 || a.every((e) => e.dataset.nfState && e.dataset.nfState !== "pending");
   };
   // 出るまでの、どこで時間を使ったか(速さの記録に残す秒数だけ。見ていた物は入らない)。並び: 読み始めた時刻、最初の返事、組み立て、部品(プログラム)が届いた、一覧を頼んだ、一覧が届いた、投稿が並んだ、上の段、出した、短い計算にかかった時間(高速化が使えないと、何倍も長くなる)、サイトの新しい作りか
-  const ASK = /\/graphql\/[\w-]+\/\w*Timeline(Query)?\b/;   // Xが一覧を頼む先。おすすめ・フォロー中のほか、上に並べたリストやコミュニティも(名前は、サイトの作りが変わると変わる)
+  const ASK = /\/graphql\/[\w-]+\/\w*Timeline(Ranked)?(Query)?\b/;   // Xが一覧を頼む先。おすすめ・フォロー中のほか、上に並べた話題(野球など)・リスト・コミュニティも(名前は、サイトの作りが変わると変わる。今は HomeTimeline・HomeLatestTimelineQuery・ListTimeline・communityTimelineRankedQuery)
   let laid = 0, crested = 0, lapped = false;
   const laps = () => {
     const R = performance.getEntriesByType("resource"), n = performance.getEntriesByType("navigation")[0], q = R.find((e) => (YT ? /\/youtubei\/v1\/browse/ : ASK).test(e.name)), t = performance.now();
