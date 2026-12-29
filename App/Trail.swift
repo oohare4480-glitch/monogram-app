@@ -45,7 +45,7 @@ import os
     /// 画面が出るまでの内訳。どれも、開き始めてからの秒数(ページから届いた時刻を、アプリの時計に合わせる。App/sites.js と tools/prefilter.js の laps)
     static func laps(_ l: [Double], since t: Double) -> String {
         guard l.count == 8, l[0] > 0 else { return "" }; let a = l[0] / 1000 - (Date().timeIntervalSince1970 - (CACurrentMediaTime() - t))
-        return " (" + zip(["読み始め", "返事", "組み立て", "一覧を頼む", "一覧が届く", "並ぶ", "段", "出す"], l.enumerated()).compactMap { n, e in e.offset == 0 ? String(format: "%@%.1f", n, a) : e.element > 0 ? String(format: "%@%.1f", n, a + e.element / 1000) : nil }.joined(separator: " ") + ")"
+        return " (" + zip(["読み始め", "返事", "組み立て", "一覧を頼む", "一覧が届く", "投稿が並ぶ", "上の段", "見せる"], l.enumerated()).compactMap { n, e in e.offset == 0 ? String(format: "%@%.1f", n, a) : e.element > 0 ? String(format: "%@%.1f", n, a + e.element / 1000) : nil }.joined(separator: " ") + ")"
     }
     /// 前回落ちていたら、記録を共有するか聞く。断ったら、その記録は消す
     func ask(on v: UIViewController) {
