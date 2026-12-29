@@ -418,8 +418,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
                 // 前回の画面が残っていれば、輪ではなく、その画面を出しておく
                 home.leave(); await nap(2); _ = try? await ig.callAsyncJavaScript("localStorage.late=1", contentWorld: .page); await nap(0.5)
                 if let p = ig.value(forKey: "_webProcessIdentifier") as? Int32, p > 0 {
-                    kill(p, SIGKILL); await until("もう一度落ちたと分かる", 15) { home.debugHome?.ready == false }; say((home.debugHome?.stale != nil ? "OK " : "NG ") + "開き直すあいだ、前回の画面を出しておく"); await show("ig-killed-shade", 1)
-                    await until("もう一度開き直す", 60) { home.debugHome?.ready == true }; await nap(1); say((home.debugHome?.stale == nil ? "OK " : "NG ") + "開き直したら、前回の画面をどける"); await show("ig-killed-shade-after")
+                    kill(p, SIGKILL); await until("もう一度落ちたと分かる", 15) { home.debugHome?.ready == false }; say((home.debugStale ? "OK " : "NG ") + "開き直すあいだ、前回の画面を出しておく"); await show("ig-killed-shade", 1)
+                    await until("もう一度開き直す", 60) { home.debugHome?.ready == true }; await nap(1); say((!home.debugStale ? "OK " : "NG ") + "開き直したら、前回の画面をどける"); await show("ig-killed-shade-after")
                 } else { say("NG もう一度落とすページが見つからない") }
             } else { say("NG 落とすページが見つからない") }
             say("END"); return

@@ -261,6 +261,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func nudge() { guard context?.isLoaded == true, UIApplication.shared.applicationState != .background else { return }; context.loadBackgroundContent { _ in } }
     #if DEBUG
     /// 自動の試験(Deck の demo)から見るところ
+    var debugStale: Bool { tabs[0]?.stale != nil }   // 前回の画面が載っているか
     var debugHome: (web: WKWebView, crown: Bool, ready: Bool, resting: Bool)? { tabs[0].map { ($0.web, bared($0), $0.ready, $0.stale == nil && $0.pull?.busy != true) } }
     var debugPages: [(String, WKWebView)] { all.map { ("ig" + ($0 === guest ? "(重ねる)" : "") + ($0.web.url?.path ?? "-"), $0.web) } + beside.map { ($0.root + ($0.web.url?.path ?? "-"), $0.web) } }
     /// 使っていない用意が残っていないか(この10分に見ていたメニューは、休ませて残す)
