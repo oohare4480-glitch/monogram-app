@@ -91,6 +91,30 @@ c = sub(c, '  function igTouch(n) { if (adapter === YouTubeAdapter) return ytUp(
 c = sub(c, '      const out = [];\n      for (const el of document.querySelectorAll(X_POST_SEL)) {\n        try {\n', '      const out = []; igBudget = 1;\n      for (const el of document.querySelectorAll(X_POST_SEL)) {\n        try {\n        if (igFresh(el)) continue;\n')
 # 初めて見る投稿がまとめて届いたら、判定は1コマに6ミリ秒まで。前に判定した投稿(作り直されただけのもの)は待たせない。待たせると点滅する
 c = sub(c, '      if (adapter === YouTubeAdapter && !el.dataset.nfState && ++fresh > 2 && performance.now() - began > 6) { scanQueued = true; continue; }\n', '      if ((adapter === YouTubeAdapter || (adapter === XAdapter && !cache.has(`${entry.kind}|${entry.question}|${entry.images.map(imgKey).join(",")}|${entry.text}`))) && !el.dataset.nfState && ++fresh > 2 && performance.now() - began > 6) { scanQueued = true; continue; }\n')
+# 6d. 「さらに表示」「続きを読む」を自分で押した投稿は、開いた続きに悪い言葉があっても、もう消さない(2026-12-29の「さらに表示を押したら投稿消えるのは無しにして」)。読むと決めたのは本人で、読んでいる途中で消えるほうが困る。
+# 一覧の行は作り直されるので、投稿の番号で覚える。番号が無いもの(コメントなど)は、文の出だしで覚える。押して開いた投稿の画面でも、その投稿は消さない。ページを閉じると忘れる
+c = sub(c, '  function scan() {\n    if (!settings.enabled) return;\n', r'''  const MORE = /^(…|\.\.\.)?\s*(さらに表示|続きを読む|もっと見る|もっと読む|全文を表示|(show|read|see|view) more|more)$/i, TAIL = /\s*(…|\.\.\.)?\s*(さらに表示|続きを読む|もっと見る|もっと読む|全文を表示|(show|read|see|view) more|more)?\s*$/i;
+  const openIds = new Set(), openTexts = new Set(), seenIds = new Set();   // openIds・openTexts: 「さらに表示」を押した投稿 seenIds: 見えているときに触れた投稿(その投稿の画面を開いたときだけ使う)
+  const idIn = (s) => (/\/(?:status|p|reel)\/([\w-]+)/.exec(s || "") || [])[1];
+  const idOf = (el) => idIn(el.closest("[data-href]")?.dataset.href) || idIn([...el.querySelectorAll('a[href*="/status/"], a[href*="/p/"], a[href*="/reel/"]')].find((a) => a.querySelector("time"))?.getAttribute("href")) || idIn(location.pathname);
+  function wasOpened(el, entry) {
+    if (!openIds.size && !openTexts.size && !seenIds.size) return false; const id = idOf(el);
+    if (id && (openIds.has(id) || (seenIds.has(id) && idIn(location.pathname) === id))) return true;
+    for (const t of openTexts) if (entry.text.startsWith(t)) return true; return false;
+  }
+  window.addEventListener("click", (e) => {
+    const t = e.target; if (!e.isTrusted || !(t instanceof Element)) return; let b = t, hit = null;
+    for (let i = 0; b && i < 4 && !hit; i++, b = b.parentElement) { const s = b.textContent.trim(); if (s.length > 16) break; if (MORE.test(s) || b.matches('[data-testid="tweet-text-show-more-link"]')) hit = b; }
+    const JUDGED = '[data-nf-state]:not([data-nf-state="skip"])'; let el = t.closest(JUDGED); for (let p = el; (p = p?.parentElement?.closest(JUDGED)); ) el = p;
+    if (!el && hit && adapter === YouTubeAdapter) for (let p = hit, i = 0; p && i < 5 && !el; i++, p = p.parentElement) { const a = p.querySelectorAll(JUDGED); if (a.length === 1) el = a[0]; else if (a.length) break; }   // コメントの「続きを読む」は、文の外にある
+    if (!el || !/^(ok|revealed|slow)$/.test(el.dataset.nfState)) return; const id = idOf(el); if (id) seenIds.add(id); if (!hit) return;
+    if (id) openIds.add(id); else { const s = (el._nfEntry?.text || "").replace(TAIL, ""); if (s.length > 7) openTexts.add(s); } el.dataset.nfState = "revealed";
+  }, true);
+
+  function scan() {
+    if (!settings.enabled) return;
+''')
+c = sub(c, '      if (!entry.ad && el.dataset.nfState === "flagged" && keepFlagged(el, entry)) continue;\n', '      if (!entry.ad && wasOpened(el, entry)) { if (el._nfCard) unflag(el); el._nfSig = entry.sig; el._nfEntry = entry; el.dataset.nfState = "revealed"; continue; }\n      if (!entry.ad && el.dataset.nfState === "flagged" && keepFlagged(el, entry)) continue;\n')
 # 7. 見た目の決まり(CSS)はサイトごとに分け、そのサイトで使うものだけにする。原本は全サイト分が1つで、YouTubeの全部品に毎回当てるため重い
 full = (U / 'content.css').read_text('utf8')
 def cut(a, b): i = full.index(a); return full[i:full.index(b, i)]
@@ -111,9 +135,17 @@ yt = base + H + K + ':is(:not([data-nf-state]),[data-nf-state="pending"])' + hid
 P = ':is(:not([data-nf-state]),[data-nf-state="pending"])'
 ig = base + H + 'article:not(article *)' + P + ',' + H + ':is(a[href*="/p/"],a[href*="/reel/"]):not(article *)' + P + hide + '\n'
 xx = base + H + 'article:not(article *)' + P + ',' + H + 'article[data-testid="tweet"]' + P + hide + '\n'
-# 判定が済んだ投稿は、ぱっと出さずに、すっと浮かび上がらせる(作り直されただけの投稿は、動かずにそのまま出る)
-FADE = '{transition:opacity .18s ease-out}'
+# 新しいXの一覧は、送っているあいだ、見えている投稿の1つ先までしか用意しない。高さ0の行は数えずに飛ばしてくれるが、1pxでもあると1つと数えるので、消した投稿の所で用意が止まり、
+# 次の投稿が画面に入ってから作られて、送るたびに下が空いて見えた(2026-12-29の「Xスクロールするとカクカクする」。決まりは公開ページで確かめ、test/xlist.py でまねている)。行(li)のときだけ、高さを0にする
+xx += 'li.nf-thin{height:0!important;max-height:0!important}\n'
+# 判定が済んだ投稿は、ぱっと出さずに、すっと浮かび上がらせる(作り直されただけの投稿は、動かずにそのまま出る)。
+# 送っている最中に出す投稿(data-nf-now)は、そのまま出す。すっと出すあいだ、1件ごとに別の絵として重ねることになり、送るのと重なるとコマが落ちる
+FADE = ':not([data-nf-now]){transition:opacity .18s ease-out}'
 yt += '\n' + H + K + '[data-nf-state="ok"]' + FADE + '\n'; ig += H + 'article[data-nf-state="ok"]' + FADE + '\n'; xx += H + 'article[data-nf-state="ok"]' + FADE + '\n'
+c = sub(c, '    el.dataset.nfScore = String(result.score);\n    el.dataset.nfReason = result.reason || "";\n    stats.checked++;\n', '    el.dataset.nfScore = String(result.score);\n    el.dataset.nfReason = result.reason || "";\n    if (performance.now() - lastScrollAt < 300) el.dataset.nfNow = "1"; else delete el.dataset.nfNow;\n    stats.checked++;\n')
+c = sub(c, '    for (const m of el.querySelectorAll("." + HOLD_CLASS)) m.classList.remove(HOLD_CLASS);\n  }\n\n  // 使い回された', '    const slow = performance.now() - lastScrollAt >= 300; for (const m of el.querySelectorAll("." + HOLD_CLASS)) { m.classList.remove(HOLD_CLASS); if (slow) m.classList.add("nf-ocr-in"); }\n  }\n\n  // 使い回された')
+# 新しいXの1行は li。中の投稿が1件なら、その行ごと消す(1つずつ外側へたどると、行がまだ1つしか無いときに、一覧ごと消してしまう)
+c = sub(c, "      const legacy = el.closest('[data-testid=\"cellInnerDiv\"]');\n      if (legacy) return legacy;\n", "      const legacy = el.closest('[data-testid=\"cellInnerDiv\"]');\n      if (legacy) return legacy;\n      const row = el.closest('ul > li');\n      if (row && [...row.querySelectorAll('article')].filter((a) => !a.parentElement.closest('article')).length === 1) return row;\n")
 (O / 'content.css').unlink()
 for n, t in [('youtube', yt), ('instagram', ig), ('x', xx)]: (O / f'content-{n}.css').write_text(t, 'utf8')
 m['content_scripts'][0].pop('css'); m['content_scripts'] += [{'matches': [u for u in SITE if n in u.split('/')[2].split('.')], 'css': [f'content-{n}.css'], 'run_at': 'document_start'} for n in ['youtube', 'instagram', 'x']]
@@ -128,10 +160,9 @@ c = sub(c, '  async function ocrOneJobInner(', '''  const askRead = (item) => ne
     timer = setInterval(() => (--left > 0 ? ask() : end(null)), 15000); ask();
   });
   async function ocrOneJobInner(''')
-c = sub(c, 'for (const m of el.querySelectorAll("." + HOLD_CLASS)) m.classList.remove(HOLD_CLASS);\n  }\n\n  // 使い回された', 'for (const m of el.querySelectorAll("." + HOLD_CLASS)) { m.classList.remove(HOLD_CLASS); m.classList.add("nf-ocr-in"); }\n  }\n\n  // 使い回された')
 # 9. 前に読んだ絵を覚えておく。開くたび・読み直すたびに同じ絵を読むと、そのあいだ灰色のまま待たせ、iPhoneも熱くなる。
 # 残すのは、絵の住所から作った短い印と点数だけ(絵も、読んだ文字も残さない)。1週間で忘れる。辞書か設定か読み方が変わったら、全部忘れる
-stamp = hashlib.sha1(b''.join((R / f).read_bytes() for f in ['upstream/lexicon.js', 'upstream/lexicon_words.js', 'tools/ocr.js', 'App/TextReader.swift'])).hexdigest()[:8]
+stamp = hashlib.sha1(b''.join((R / f).read_bytes().replace(b'\r\n', b'\n') for f in ['upstream/lexicon.js', 'upstream/lexicon_words.js', 'tools/ocr.js', 'App/TextReader.swift'])).hexdigest()[:8]
 c = sub(c, '  // ---------- 画像を読み終わるまで、その画像だけぼかす ----------\n', '''  // ---------- 前に読んだ絵 ----------
   const SEEN_KEY = "nfSeen-" + location.hostname.split(".").at(-2), SEEN_MAX = 2500, today = () => Math.floor(Date.now() / 864e5);
   const seenPics = new Map(); let seenTimer = 0;

@@ -52,6 +52,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var canHost: Bool { tabs[0] != nil }
     /// 横に払って切り替えてよいか(ホームの上の段にいるときだけ)
     var canSwitch: Bool { index == 0 && host == nil && canHost && presentedViewController == nil && !["/stories", "/create", "/direct"].contains { tabs[0]?.web.url?.path.hasPrefix($0) == true } }
+    var deep: Bool { host == index || current?.past.isEmpty == false }   // 戻る所がある画面か
+    /// 画面の途中を横に払って切り替えてよいか。こちらは、ホームのほかの画面(検索・リール・プロフィール・重ねて開いた画面)でもよい。ストーリーと、投稿を作る画面、メッセージのやりとりでは、切り替えない
+    var canSweep: Bool { canHost && presentedViewController == nil && !["/stories", "/create", "/direct/t/"].contains { current?.web.url?.path.hasPrefix($0) == true } }
     func adopt(_ t: Tab, _ f: @escaping ([String: Any]) -> Void) { beside.append(t); hears[ObjectIdentifier(t)] = f; controller.didOpenTab(t) }
     func release(_ t: Tab) { hears[ObjectIdentifier(t)] = nil; beside.removeAll { $0 === t }; controller.didCloseTab(t) }
     func pause(_ yes: Bool) { away = yes; if let t = current { quiet(t, yes) }; if !yes, let t = current, t.dead { t.dead = false; revive(t) }; if !yes, tabs[0]?.ready == true { prepare() } }
@@ -197,7 +200,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             conf.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         }
         #endif
-        for n in ["nfocr", "nfhome", "nfnav", "nfpop", "nflike", "nffail", "nfpick", "nfslide", "nfopen", "nfdepth", "nfplus", "nfsite", "nfrule"] { conf.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: n) }
+        for n in ["nfocr", "nfhome", "nfnav", "nfpop", "nflike", "nffail", "nfpick", "nfslide", "nfopen", "nfdepth", "nfplus", "nfsite", "nfrule", "nfside"] { conf.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: n) }
         NotificationCenter.default.addObserver(self, selector: #selector(leave), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
         makeHead(); bar.onTap = { [weak self] i in self?.tapped(i) }; bar.onHold = { [weak self] in self?.settings() }; bar.people = Accounts.menu("ig") { [weak self] in self?.onAccount?($0) }
@@ -725,6 +728,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             if m.frameInfo.isMainFrame, ["m.youtube.com", "www.youtube.com", "x.com"].contains(m.frameInfo.securityOrigin.host), let d = m.body as? [String: Any], let t = beside.first(where: { $0.web === m.webView }) { hears[ObjectIdentifier(t)]?(d) }
             return (nil, nil)
         }
+        if m.name == "nfside" { if m.frameInfo.isMainFrame, let w = m.body as? Int { Sweep.now?.told(w) }; return (nil, nil) }   // 指の下の部品が、自分で横の動きを使う(App/Sweep.swift)
         if m.name == "nfrule" {   // フィルターの設定の印(設定そのものではなく、変わったことが分かるだけの短い文字)。変わったら、前の設定で撮った写しを捨てる
             if m.frameInfo.isMainFrame, ["www.instagram.com", "m.youtube.com", "www.youtube.com", "x.com"].contains(m.frameInfo.securityOrigin.host), let s = m.body as? String, !s.isEmpty, LastScreen.rule(s, "shotRule") { onRule?() }
             return (nil, nil)

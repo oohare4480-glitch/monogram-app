@@ -1,18 +1,20 @@
 import UIKit
 import WebKit
 
-/// YouTube・インスタ・X を横に並べる。画面の上の段(ロゴのところ)を横に払うと、札をめくるように切り替わる。
+/// YouTube・インスタ・X を横に並べる。横に払うと、札をめくるように切り替わる。上の段(ロゴのところ)は pan、画面のほかの場所は sweep(App/Sweep.swift)が見て、動かし方は同じ。
 /// 動かすのは画面の写し(1枚の絵)だけ。本物のWeb画面は動画や読み込みで重く、指に合わせて動かすと引っかかるので、写しの裏でじっとさせておく
 final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private let home = Browser(), tick = UISelectionFeedbackGenerator()
     private let stage = UIView(), cap = UIView(), strip = Strip()   // 写しを並べる台と、そのあいだ上の段を覆う帯
     private var sites: [Int: Site] = [:], at = 1, awake = 1, calls: [Double] = [], start: CGFloat = 1, pos: CGFloat = 1, moving = false, turn = 0, spent: [Double] = []   // spent: 払い始めにかかった時間(試験で見る)
     private var cards: [Int: UIView] = [:], looks: [Int: UIView] = [:]   // looks: 最後に見たときの写し。次に戻るとき、めくっているあいだ見せる
-    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned)); private lazy var sweep = Sweep(target: self, action: #selector(panned)); private var typing = false   // typing: キーボードが出ている
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = .black; LastScreen.begin(); add(home); Task { await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) }
         stage.backgroundColor = .black; stage.clipsToBounds = true; stage.isHidden = true; cap.isHidden = true; cap.addSubview(strip); view.addSubview(stage); view.addSubview(cap)
         home.strip.onPick = { [weak self] in self?.go($0) }; pan.delegate = self; pan.maximumNumberOfTouches = 1; view.addGestureRecognizer(pan)
+        sweep.delegate = self; sweep.maximumNumberOfTouches = 1; sweep.may = { [weak self] in self?.free($0) }; Sweep.now = sweep; view.addGestureRecognizer(sweep)
+        for (n, y) in [(UIResponder.keyboardWillShowNotification, true), (UIResponder.keyboardWillHideNotification, false)] { NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.typing = y } } }
         home.onAccount = { [weak self] in self?.account(1, $0) }; home.onLogin = { [weak self] in self?.renew(1) }; home.onRule = { [weak self] in self?.anew() }
         home.onReady = { [weak self] in
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
@@ -20,7 +22,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(gone), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { Room.came = CACurrentMediaTime(); if let s = self.flatMap({ $0.sites[$0.at] }), s.arrived { s.warmUp() } } }
-        Trail.shared.pages = { [weak self] in self?.home.count ?? "-" }; Room.still = { [weak self] in self.map { !$0.moving && !$0.rolling } ?? true }; view.addGestureRecognizer(Feel())
+        Trail.shared.pages = { [weak self] in self?.home.count ?? "-" }; Trail.shared.site = { [weak self] in ["YouTube", "インスタ", "X"][self?.at ?? 1] }; Room.still = { [weak self] in self.map { !$0.moving && !$0.rolling } ?? true }; view.addGestureRecognizer(Feel())
         for (n, y) in [(UIApplication.willResignActiveNotification, true), (UIApplication.didBecomeActiveNotification, false)] { NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in Task { await TextReader.shared.sleep(y) } } }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Deck, _: UITraitCollection) in me.forget(); Task { await LastScreen.warm(dark: me.traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) } }
         #if DEBUG
@@ -78,11 +80,11 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
     /// 選んだアカウントで、その画面を作り直す。前の画面の写しを溶かしながら、前回の画面(なければロゴ)へ替える
     private func renew(_ i: Int) {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred(); pan.isEnabled = false; view.endEditing(true); let shot = view.snapshotView(afterScreenUpdates: false); if let shot { view.addSubview(shot) }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred(); pan.isEnabled = false; sweep.isEnabled = false; view.endEditing(true); let shot = view.snapshotView(afterScreenUpdates: false); if let shot { view.addSubview(shot) }
         Task {
             try? await Task.sleep(for: .milliseconds(120)); await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale); looks[i] = nil   // 今の画面を取り終わってから閉じる
             if i == 1 { home.renew() } else { shut(i); awake = -1; jump(i) }
-            view.layoutIfNeeded(); pan.isEnabled = true
+            view.layoutIfNeeded(); pan.isEnabled = true; sweep.isEnabled = true
             UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.01 : 0.28, animations: { shot?.alpha = 0; shot?.transform = CGAffineTransform(scaleX: 1.04, y: 1.04) }) { _ in shot?.removeFromSuperview() }
         }
     }
@@ -168,7 +170,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private func tone(_ i: Int) -> UIColor { i == 1 ? Browser.paper : sites[i]?.tone ?? Browser.paper }
     /// p は今どこを見ているか(0=YouTube 1=インスタ 2=X)。途中の値なら、2枚が奥行きを付けて並ぶ
     private func place(_ p: CGFloat) {
-        pos = p; strip.place(p); let w = stage.bounds.width, calm = UIAccessibility.isReduceMotionEnabled, near = min(2, max(0, Int(p.rounded())))
+        TextReader.stir(); pos = p; strip.place(p); let w = stage.bounds.width, calm = UIAccessibility.isReduceMotionEnabled, near = min(2, max(0, Int(p.rounded())))
         for (i, v) in cards {
             let d = CGFloat(i) - p, f = min(1, abs(d)); guard f > 0.0001 else { v.layer.transform = CATransform3DIdentity; v.layer.cornerRadius = 0; v.alpha = 1; continue }
             var t = CATransform3DIdentity; t.m34 = -1 / (1100 * max(1, w / 440)); t = CATransform3DTranslate(t, d * (w + 14) * (calm ? 1 : 0.92), 0, 0)
@@ -186,12 +188,13 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         }
         switch g.state {
         // 忙しいときは、指の動きがまとめて届く。始まりの時点でもう大きく動いていたら、その分も数える(前は捨てていたので、速く払うと元の画面へ戻されることがあった。試験 #61)
-        case .began: lift(); start = pos; g.setTranslation(CGPoint(x: abs(x) > 24 ? x : 0, y: 0), in: view); tick.prepare()
+        case .began: if g === sweep { sweep.take() }; lift(); start = pos; g.setTranslation(CGPoint(x: abs(x) > 24 ? x : 0, y: 0), in: view); tick.prepare()
         case .changed: follow()
         case .ended, .cancelled, .failed:
             guard moving else { return }; let v = -g.velocity(in: view).x / w, from = Int(start.rounded()); if g.state == .ended { follow() }   // 離す直前の動きも数える
             // 勢いよく払ったら、短くても、払った向きの隣へ行く。ゆっくりなら、近いほうへ
             var aim = g.state == .ended ? Int(pos.rounded()) : at; if g.state == .ended, abs(v) > 0.6 { aim = v > 0 ? Int(floor(pos + 0.001)) + 1 : Int(ceil(pos - 0.001)) - 1 }
+            if g === sweep, abs(x) < 28 { aim = from }   // 画面の途中では、ほんの少し横にずれただけなら、切り替えない
             settle(min(2, max(0, min(from + 1, max(from - 1, aim)))), v)
         default: break
         }
@@ -588,6 +591,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await beat("Xへ") { await swipe(2, hold: 1200); await until("めくり終わる", 5) { clean() } }; await until("Xのホームが出る", 30) { sites[2]?.debugWeb.alpha == 1 && sites[2]?.debugState.bar == true }; guard let x = sites[2] else { say("END"); return }; await nap(1200)
         let y0 = x.debugState.top; var moved = 0; let eye = { let s = x.debugState; if s.top != y0 || !s.bar { moved += 1 } }
         await beat("Xを送る") { await roll(x.debugWeb, 24, 80, eye); await roll(x.debugWeb, -18, 40, eye); await roll(x.debugWeb, 30, 40, eye) }; check("Xを送っても、上の段と画面の位置が変わらない", moved == 0, "変わった\(moved)回 高さ\(y0)"); await nap(500)
+        // 一覧に画面の大きさを教える係にだけ、高さを高めに伝えられているか(App/sites.js の grow。ほかの部品には本当の高さ)。送っているあいだは、絵の文字を読み始めないか
+        let tall = await js(x.debugWeb, "await (async()=>{let g=[0,0];const f=()=>{g=[innerWidth,innerHeight]},a=innerHeight;window.addEventListener('resize',f,{passive:true});await new Promise((r)=>setTimeout(r,1500));window.removeEventListener('resize',f);return (g[1]>a*1.5&&innerHeight===a?'OK ':'')+g+' '+a+' '+innerHeight})()"); check("Xの一覧にだけ、画面を高めに伝える", tall.hasPrefix("OK"), tall)
+        let hold = Task { await TextReader.debugCalm() }; await roll(x.debugWeb, 24, 60, eye); let held0 = await hold.value; check("送っているあいだは、絵の文字を読み始めない", held0 > 0.7, String(format: "%.1f秒待った", held0)); await roll(x.debugWeb, -24, 60, eye); await nap(500)
         say("--- 起こしてから描かれるまで\(Int(roused * 1000))ms"); check("見ていないインスタのページは休んでいる", ig.napping && ig.window == nil); say("--- 開いているページ \(home.count)")
         /// ホームを押したとき、流れて戻るか(飛ばずに、少しずつ上へ動いて、一番上で終わる)
         func flow(_ n: String, _ w: WKWebView, _ tap: () -> Void, _ trace: () -> [CGFloat]) async {
@@ -701,11 +707,26 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     #endif
     // 上の段から横向きに払い始めたときだけ動く。その間は、画面側のスクロールや戻る動きより先に見る
     private func top(_ g: UIGestureRecognizer) -> Bool { g.location(in: view).y < brim + 6 }
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { t.location(in: view).y < brim + 6 && presentedViewController == nil && (moving || ((at != 1 || home.canSwitch) && sites[at]?.watching != true)) }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { g === sweep || high(t) }
+    private func high(_ t: UITouch) -> Bool { t.location(in: view).y < brim + 6 && presentedViewController == nil && (moving || ((at != 1 || home.canSwitch) && sites[at]?.watching != true)) }
     // 少し斜めに払っても効くようにする(前は、ほぼ真横でないと始まらず、引っかかって感じた)
-    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { let t = pan.translation(in: view), v = pan.velocity(in: view); return max(abs(t.x), abs(v.x) * 0.03) >= max(abs(t.y), abs(v.y) * 0.03) * 0.7 }
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy o: UIGestureRecognizer) -> Bool { o is UIPanGestureRecognizer && top(g) }
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { if g === sweep { return !pan.held }; let t = pan.translation(in: view), v = pan.velocity(in: view); return max(abs(t.x), abs(v.x) * 0.03) >= max(abs(t.y), abs(v.y) * 0.03) * 0.7 }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy o: UIGestureRecognizer) -> Bool { g === sweep ? (o as? UIScreenEdgePanGestureRecognizer)?.edges.contains(.right) == true : o is UIPanGestureRecognizer && top(g) }   // iPhone標準の「右端から引いて進む」よりは、切り替えを先に
+    /// 画面の途中を横に払って切り替えるときの、ほかの動きとの順番。左端から引いて戻る動きが先(戻る所がなければ、あちらはすぐにあきらめる)。一覧を送る動きとは、同時に見ておく
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf o: UIGestureRecognizer) -> Bool { g === sweep && (o is Margin || (o as? UIScreenEdgePanGestureRecognizer)?.edges.contains(.left) == true) }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { g === sweep && o.view is UIScrollView && o is UIPanGestureRecognizer }
+    /// 画面の途中に触れたとき、そこから横に払って切り替えてよいか(だめなら nil)。上の段は、前からある受け口が見る。文を打っているとき・動画の小窓の上・横の動きをページが使う画面では、切り替えない。
+    /// 左端のすぐ内側から右へ払うのは「戻る」のつもりのことが多いので、戻る所がある画面では、右へは切り替えない(2。数の意味は App/Sweep.swift の own)
+    private func free(_ t: UITouch) -> Int? {
+        guard presentedViewController == nil, !typing, !high(t) else { return nil }; if moving { return 0 }
+        var v = t.view; while let x = v, x !== view { if x is Cinema { return nil }; v = x.superview }
+        let ok: Bool, deep: Bool, web: WKWebView?
+        if at == 1 { ok = home.canSweep; deep = home.deep; web = home.current?.web } else { let s = sites[at]; ok = s?.canSweep == true; deep = s?.deep == true; web = s?.list }
+        guard ok else { return nil }; guard deep, let web else { return 0 }
+        let edge: CGFloat = web.convert(CGPoint.zero, to: view).x + 44; return t.location(in: view).x < edge ? 2 : 0
+    }
 }
+extension UIGestureRecognizer { var held: Bool { state == .began || state == .changed } }
 
 /// YouTube か X の画面1枚。中のメニューはWeb版のものをそのまま使い、フィルターはインスタと同じものが効く
 /// 見えない板。on のあいだだけ指を受け取り、ふだんは下のページへそのまま通す
@@ -728,6 +749,9 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private var film: Tab?, cinema: Cinema?, warm = false
     private let reels = Reels(); private var awayFrom: String?, went = false, lit = 0   // ショートから別の画面へ行ったら、戻ったときに続きを出す
     var watching: Bool { cinema?.mode == .full }
+    var deep: Bool { !page.past.isEmpty }   // 戻る所がある画面か
+    /// 画面の途中を横に払って、ほかのSNSへ切り替えてよいか。動画を見る画面と、Xで写真や動画を大きく見る画面では、横の動きをページが使う
+    var canSweep: Bool { !watching && presentedViewController == nil && (kind == .youtube || path.range(of: "/(photo|video)/[0-9]", options: .regularExpression) == nil) }
     /// 小窓の動画が鳴っているか。ほかのSNSへ移っても、音は止めない
     var sounding: Bool { cinema.map { $0.mode != .closed && $0.running } ?? false }
     var tone: UIColor { bar.backgroundColor ?? Browser.paper }

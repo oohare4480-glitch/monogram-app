@@ -31,9 +31,11 @@ import os
     /// 裏で開いたページが、いちばん多いときに何枚重なっていたか(試験で見る)
     var debugMost: Int { var on = 0, most = 0; for l in lines { if l.contains("を開き始めた") { on += 1; most = max(most, on) } else if l.contains("が出るまで"), !l.contains("インスタが出るまで") { on = max(0, on - 1) } }; return most }
     #endif
+    /// 今見ているSNSの名前(一覧のなめらかさを、SNSごとに分けて残すため)
+    var site: (() -> String)?
     /// iPhone全体の様子を、はじめの2分は15秒ごと、そのあとは2分ごとに残す(重さの原因を、推測ではなく数字で見るため)
     private func pulse() {
-        _ = Room.busy(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(); if UIApplication.shared.applicationState == .active { note("様子 忙しさ\(b)% 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB\(stops.n > 0 ? String(format: " 止まり%d回%.1f秒", stops.n, stops.all) : "") ページ\(pages?() ?? "-")"); stops = (0, 0) } } }
+        _ = Room.busy(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(); if UIApplication.shared.applicationState == .active { note("様子 忙しさ\(b)% 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB\(stops.n > 0 ? String(format: " 止まり%d回%.1f秒", stops.n, stops.all) : "")\(Flow.shared.tell()) ページ\(pages?() ?? "-")"); stops = (0, 0) } } }
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note("発熱\(ProcessInfo.processInfo.thermalState.rawValue)に変わった") } }
     }
     /// 書き込みは別の係がする。前は画面を描く係が、ディスクに書き終わるまで待っていて、SNSを切り替えた瞬間や読み直しが済んだ瞬間に、毎回少し止まっていた(試験 #171 で最大0.37秒)
@@ -173,3 +175,26 @@ final class Stall: @unchecked Sendable {
     }
 }
 #endif
+
+/// 一覧を送っているあいだの、なめらかさ。1コマごとの間隔を測り、1コマ半より空いたら「抜けた」と数える。送っているあいだだけ動き、結果は「様子」の行に、SNSごとに出る(「カクカクする」と言われたとき、どのSNSで、どのくらい抜けているかを見るため)
+@MainActor final class Flow: NSObject {
+    static let shared = Flow()
+    private struct Sum { var all = 0.0, lost = 0.0, worst = 0.0 }
+    private var link: CADisplayLink?, last = 0.0, seen = 0.0, side = "", sums: [String: Sum] = [:]
+    func stir() {
+        seen = CACurrentMediaTime(); guard link == nil else { return }; last = 0; side = Trail.shared.site?() ?? ""
+        let l = CADisplayLink(target: self, selector: #selector(beat)); l.add(to: .main, forMode: .common); link = l
+    }
+    @objc private func beat(_ l: CADisplayLink) {
+        if CACurrentMediaTime() - seen > 0.12 { l.invalidate(); link = nil; return }
+        if last > 0 {
+            let d: Double = l.timestamp - last, one: Double = max(l.duration, 0.004), late: Double = one * 1.5; var s = sums[side] ?? Sum(); s.all += d
+            if d > late { s.lost += d - one; s.worst = max(s.worst, d) }; sums[side] = s
+        }
+        last = l.timestamp
+    }
+    /// 前に出してからの分。2秒より短い分は、次に回す
+    func tell() -> String {
+        var o = ""; for k in sums.keys.sorted() { guard let s = sums[k], s.all > 2 else { continue }; let part: Double = s.lost / s.all * 100, most: Double = s.worst * 1000; o += String(format: " %@を送った%.0f秒 抜け%.1f%% 最長%.0fミリ秒", k, s.all, part, most); sums[k] = nil }; return o
+    }
+}

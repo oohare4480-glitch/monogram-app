@@ -64,6 +64,19 @@ actor TextReader {
         if yes { log?(String(format: "%@ %.1f秒%@", n, s, more)) }
     }
 
+    // MARK: 動いているあいだは読まない
+    /// 一覧が最後に動いた時刻と、指が最後に触れた時刻(App/Pull.swift・App/Nap.swift・App/Deck.swift が書く)。
+    /// 文字認識は、画面を描くのと同じ計算機を使うので、送っている最中に重なるとコマが落ちる。そこで、1枚読み始める前に、いつも動きが止まるのを待つ。
+    /// 前は、止まっているあいだに頼まれた3枚を、次に送り始めても読み続けていた。ビルド413からは、Xの絵も2つの読み方で読むので、重なる時間が倍以上になっていた(2026-12-29の「Xスクロールするとカクカクする」)
+    static func stir() { stirred = ProcessInfo.processInfo.systemUptime }
+    private static var stirred = -1000.0
+    private static func wait(_ since: Double) -> Bool { let n = ProcessInfo.processInfo.systemUptime; return n - stirred < 0.25 && n - since < 3 }   // ずっと送り続けているときも、3秒に1枚は読む(絵が、いつまでも灰色のままにならないように)
+    private static func still() { let t = ProcessInfo.processInfo.systemUptime; while wait(t) { Thread.sleep(forTimeInterval: 0.04) } }   // 文字認識の列の中で待つ
+    fileprivate static func calm() async { let t = ProcessInfo.processInfo.systemUptime; while wait(t) { try? await Task.sleep(for: .milliseconds(40)) } }
+    #if DEBUG
+    static func debugCalm() async -> Double { let t = ProcessInfo.processInfo.systemUptime; await calm(); return ProcessInfo.processInfo.systemUptime - t }   // 読み始めるまで、何秒待ったか
+    #endif
+
     /// 文字認識は、専用の1本の列で順に行う。ふつうの Task の中でいくつも同時に動かすと、文字認識どうしが待ち合って止まり、
     /// 同じ場所で動く「このページを開いてよいか」の返事まで止まって、XもYouTubeも開かなくなることがあった
     private static let lane = DispatchQueue(label: "read", qos: .utility), tube = DispatchQueue(label: "read-tube", qos: .utility)   // YouTubeのサムネだけは別の列
@@ -150,7 +163,7 @@ actor TextReader {
         try recognize(try open(data, most))
     }
     private static func recognize(_ img: CGImage) throws -> [[String: Any]] {
-        let t = Date(); defer { took("文字を読む", t) }; let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
+        still(); let t = Date(); defer { took("文字を読む", t) }; let q = VNRecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = ["ja-JP", "en-US"]; q.usesLanguageCorrection = true
         try VNImageRequestHandler(cgImage: img).perform([q])
         return (q.results ?? []).compactMap { l in l.topCandidates(1).first.map { ["text": $0.string, "confidence": Double($0.confidence)] } }
     }
@@ -179,7 +192,7 @@ actor TextReader {
         while warming { if Date() > patience { return Got(lines: nil, tried: false) }; try? await Task.sleep(for: .milliseconds(100)) }
         if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
         defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }
-        guard Date() >= quiet else { return Got(lines: nil, tried: false) }
+        guard Date() >= quiet else { return Got(lines: nil, tried: false) }; await TextReader.calm()
         let t = Date(), r = await once(img, 12); TextReader.took("縦書きも読む", t, r == nil ? " 時間切れ" : "")
         #if DEBUG
         debugTimes.append(String(format: "%.1f", Date().timeIntervalSince(t)) + (r == nil ? "x" : ""))

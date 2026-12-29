@@ -23,15 +23,18 @@ echo "== 2. 作る(まだ署名しない)"
 # ここで署名すると、毎回まっさらな GitHub の Mac では、開発用の証明書が毎回増えてしまう。署名は 3. でする
 xcodebuild -version | tee "$LOGS/xcode-version.txt"
 ARCHIVE="$WORK/App.xcarchive"
+# 作れるか試すときだけ: 型の計算に1.5秒より長くかかった式を知らせ、90秒を超えたら、その場所を出して止める(ふつうは10分も黙って考え続け、どの式なのかも分からない)
+SLOW=(); [ "$MODE" = upload ] || SLOW=('OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -warn-long-expression-type-checking=1500 -Xfrontend -solver-expression-time-threshold=90')
 if ! xcodebuild archive -project Checker.xcodeproj -scheme Checker -configuration Release \
     -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
     CURRENT_PROJECT_VERSION="$BUILD_NUMBER" DEVELOPMENT_TEAM="$TEAM_ID" \
-    INFOPLIST_KEY_ITSAppUsesNonExemptEncryption=NO \
+    INFOPLIST_KEY_ITSAppUsesNonExemptEncryption=NO ${SLOW[@]+"${SLOW[@]}"} \
     CODE_SIGNING_ALLOWED=NO > "$LOGS/archive.log" 2>&1; then
   grep -E "error:" "$LOGS/archive.log" | sort -u | head -40 || true
   tail -40 "$LOGS/archive.log"
   echo "作れませんでした(logs/archive.log)"; exit 1
 fi
+grep -oE "App/[A-Za-z]+\.swift:[0-9]+:[0-9]+: warning: expression took [0-9]+ms" "$LOGS/archive.log" | sort -u | head -20 || true
 APP="$ARCHIVE/Products/Applications/Checker.app"
 [ -d "$APP" ] || { echo "アプリができていません"; exit 1; }
 for K in CFBundleIdentifier CFBundleDisplayName CFBundleShortVersionString CFBundleVersion MinimumOSVersion ITSAppUsesNonExemptEncryption; do

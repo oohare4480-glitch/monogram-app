@@ -46,6 +46,17 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       const f = typeof n === "string" && n.startsWith("touch") && this.firstElementChild; if (f && f.getAttribute("role") === "status" && f.hasAttribute("aria-busy")) { if (!pulls.has(this)) pulls.set(this, {}); pulls.get(this)[n] = arguments[1]; this.dataset.nfPull = "1"; return; }
       return add.apply(this, arguments);
     };
+    // Xの新しい一覧は、送っているあいだ、見えている投稿の「1つ先」までしか用意しない。勢いよく送ると、投稿が画面に入ってから作られて、下が空いて見える(2026-12-29の「Xスクロールするとカクカクする」。まねは test/xlist.py)。
+    // 一覧に画面の大きさを教える係(resize を聞いていて、幅と高さを読むだけの短い関数)にだけ、高さを6割増しで答え、いつも半画面あまり先まで用意させる。ほかの部品が読む高さは、本当のまま。
+    // 投稿が並ぶまでは本当の高さで答える(出るのを遅くしないため)。窓を開け閉めすると本当の高さに戻るので、指が触れるたびに伝え直す(同じなら、一覧は何もしない)
+    const own = Object.getOwnPropertyDescriptor(window, "innerHeight"), on = window.addEventListener, off = window.removeEventListener, eyes = new Set(); let more = 0;
+    if (own?.get && own.configurable) {
+      const grow = () => { more = 0.6; try { for (const f of eyes) f(); } catch {} more = 0; }, eye = (f) => { const t = Function.prototype.toString.call(f); return t.length < 200 && t.includes("innerWidth") && t.includes("innerHeight"); };
+      Object.defineProperty(window, "innerHeight", { ...own, get: () => { const v = own.get.call(window); return more ? Math.round(v * (1 + more)) : v; } });
+      window.addEventListener = function (n, f, o) { if (n === "resize" && o?.passive && typeof f === "function" && eye(f)) { eyes.add(f); setTimeout(grow, 800); } return on.apply(this ?? window, arguments); };
+      window.removeEventListener = function (n, f) { if (n === "resize") eyes.delete(f); return off.apply(this ?? window, arguments); };
+      on.call(window, "resize", () => setTimeout(grow, 500)); on.call(window, "touchstart", grow, { passive: true, capture: true });
+    }
   }
   const go = (p) => { const a = D.createElement("a"); a.href = p; a.hidden = true; a.dataset.nfGo = "1"; D.body.append(a); a.click(); a.remove(); };
   addEventListener("nf-go", (e) => {
@@ -349,4 +360,34 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       addEventListener("nf-bg", () => { if (!keep && !gone() && cur?.isConnected && !cur.ended && cur.paused && asked < ran && cut > ran - 1000 && now() - cut < 8000) { keep = shut = true; left = now(); } back(); });
     }
   }
+}
+
+// 画面のどこを横に払っても、SNSを切り替える(App/Sweep.swift。3つのサイトとも)。指の下に、自分で横の動きを使う部品(ストーリーや写真の列・時間のバー・つまみ)があるときだけ、その向きをアプリへ知らせて、先に動いてもらう。
+// 列が端まで来ていれば、その向きは知らせない(SNSのほうが切り替わる)。送るのは向きだけ(1=指を左へ 2=指を右へ 3=両方)
+{
+  const D = document, h = window.webkit?.messageHandlers?.nfside, BAR = 'input, textarea, select, [role="slider"], [contenteditable=""], [contenteditable="true"], [class*="rogressBar"], [class*="rogress-bar"]';
+  const wide = (k, q, r) => q.width >= r.width * (k.localName === "li" ? 0.15 : 0.5);   // li は「おすすめの人」のような小さな札の列もある
+  // 箱からはみ出して横に並ぶ写真や札が、指の高さにあるか
+  const slides = (n, y) => {
+    const r = n.getBoundingClientRect(); if (r.width < innerWidth * 0.5 || r.height < 90 || r.height > innerHeight * 1.2) return 0; let w = 0;
+    for (const k of [...n.querySelectorAll("li, img, video")].slice(0, 40)) { const q = k.getBoundingClientRect(); if (!wide(k, q, r) || q.top > y || q.bottom < y) continue; if (q.left >= r.right - 4) w |= 1; if (q.right <= r.left + 4) w |= 2; }
+    return w;
+  };
+  const side = (t, y) => {
+    let way = 0, row = 0;
+    for (let n = t, i = 0; n && n !== D.body && i < 30; i++, n = n.parentElement) {
+      if (n.matches(BAR)) return 3; const s = getComputedStyle(n), a = s.touchAction;
+      if ((a === "none" || (a.includes("pan-y") && !a.includes("pan-x"))) && n.getBoundingClientRect().height <= innerHeight * 1.2) return 3;   // 一覧全体のような、画面より長い箱に付いている分は数えない
+      if (/auto|scroll/.test(s.overflowX)) { const more = n.scrollWidth - n.clientWidth; if (more > 8 && n.clientHeight < innerHeight) row |= 4 | (n.scrollLeft < more - 3 ? 1 : 0) | (n.scrollLeft > 3 ? 2 : 0); }   // 4: iPhoneが自分で送る列がある
+      else if (/hidden|clip/.test(s.overflowX)) way |= slides(n, y);
+    }
+    if (row || way) return (row || way) & 3;
+    // インスタの、写真が何枚もある投稿(番号は tools/prefilter.js が、届いた一覧から控える)。上の見分け方で分からなくても、写真の上では、写真を送る動きを先にする
+    const many = window[Symbol.for("nf.many")], post = many?.size && t.closest("article"); if (!post) return 0;
+    const c = [...post.querySelectorAll('a[href*="/p/"]')].map((a) => /\/p\/([\w-]+)/.exec(a.getAttribute("href"))?.[1]).find((c) => many.has(c)); if (!c) return 0;
+    const p = [...post.querySelectorAll("img, video")].map((k) => k.getBoundingClientRect()).find((q) => q.width >= innerWidth * 0.5); return p && y >= p.top && y <= p.bottom ? 3 : 0;
+  };
+  if (h) addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || !(e.target instanceof Element)) return; const w = side(e.target, e.touches[0].clientY); if (w) h.postMessage(w).catch(() => {});
+  }, { capture: true, passive: true });
 }

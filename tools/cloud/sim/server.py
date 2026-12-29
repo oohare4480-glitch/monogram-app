@@ -24,6 +24,21 @@ const draw=()=>{const u=/^\\/(user\\d+)\\/$/.exec(location.pathname)?.[1];if(u){
 const GO={go(p){history.pushState({},'',p);setTimeout(draw,150)}};addEventListener('popstate',()=>setTimeout(draw,30));
 for(const a of document.querySelectorAll('#nav a'))a.__reactFiber$t={memoizedProps:{value:GO},return:null};
 addEventListener('click',(e)=>{const a=e.target.closest?.('a[href]');if(!a||e.defaultPrevented)return;if(a.id==='prev'){e.preventDefault();history.back()}else if(/^\\/user/.test(a.getAttribute('href'))){e.preventDefault();GO.go(a.getAttribute('href'))}})}</script></html>''')
+# SWEEP を付けて動かすと、横に動く部品が入る(画面のどこを横に払ってもSNSが切り替わる動きが、その部品のじゃまをしないかを見る。sweep.sh)。
+# インスタ: ストーリーの列・iPhoneが送る写真の列(A)・プログラムが送る写真の列(B)  X: 時間のバー  YouTube: 札の列。動いたかどうかは、画面の字(列 0 など)に出す
+SWEEP = os.environ.get('SWEEP')
+if SWEEP:
+    a = '<main id="list"></main>'; assert IG.count(a) == 1 and IG.count('main{padding-top:44px}') == 1
+    IG = IG.replace(a, '<div id="tray">' + ''.join('<i role="img" aria-label="物語%d"></i>' % n for n in range(1, 16)) + '</div><div id="said">列 0</div>' + a).replace('main{padding-top:44px}', '''main{padding-top:0}#tray{display:flex;overflow-x:auto;padding:54px 0 0;height:90px}#tray i{flex:0 0 74px;height:74px;margin:4px 6px;border-radius:50%;background:#fb8}#top[style*="none"]~#tray,#top[style*="none"]~#said{display:none}.p{height:190px!important}
+.snap{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:190px}.snap i{flex:0 0 100%;scroll-snap-align:center;background:#9bf}.snap i:nth-child(2){background:#7d9}.snap i:nth-child(3){background:#e9a}.prog{position:relative;overflow:hidden;height:190px;margin:0;padding:0;list-style:none}.prog li{position:absolute;inset:0;background:#cb7}.prog li:nth-child(2){background:#7bc}.prog li:nth-child(3){background:#c7b}''').replace('</html>', '''<script>{
+tray.addEventListener('scroll',()=>{said.textContent='列 '+Math.round(tray.scrollLeft)});
+const dress=()=>{const q=list.querySelectorAll('article');if(!q[1]||q[0].dataset.w)return;q[0].dataset.w=1;const [A,B]=[...q].map((x)=>x.querySelector('.p')),say=(p,t)=>{p.nextElementSibling.querySelector('b').textContent=t};
+for(const [p,n] of [[A,'A'],[B,'B']]){p.setAttribute('role','img');p.setAttribute('aria-label','写真'+n);p.nextElementSibling.insertAdjacentHTML('beforeend','<b style="display:block">写真'+n+' 1/3</b>')}
+A.innerHTML='<div class="snap"><i></i><i></i><i></i></div>';const s=A.firstChild;s.addEventListener('scroll',()=>say(A,'写真A '+(Math.round(s.scrollLeft/s.clientWidth)+1)+'/3'));
+B.innerHTML='<ul class="prog"><li></li><li></li><li></li></ul>';const u=B.firstChild;let i=0,x0=0,dx=0;const go=(d)=>[...u.children].forEach((l,k)=>{l.style.transform=`translateX(calc(${(k-i)*100}% + ${d}px))`});go(0);
+u.addEventListener('touchstart',(e)=>{x0=e.touches[0].clientX;dx=0},{passive:true});u.addEventListener('touchmove',(e)=>{dx=e.touches[0].clientX-x0;go(dx)},{passive:true});
+for(const n of ['touchend','touchcancel'])u.addEventListener(n,()=>{if(dx<-40&&i<2)i++;if(dx>40&&i>0)i--;dx=0;go(0);say(B,'写真B '+(i+1)+'/3')})};
+new MutationObserver(dress).observe(list,{childList:true});dress()}</script></html>''')
 # LATE=ミリ秒 を付けて動かすと、読み直した直後のしばらくは、上の段も下のメニューもまだ無い。本物のインスタは組み立てに何秒かかかる。そのあいだに、アプリのロゴの段が消えないかを見る
 LATE = os.environ.get('LATE')
 # FUDE を付けて動かすと、インスタとXの3つ目の投稿が、縦書きの筆文字の絵(「いじめるヤツって…クズが」。test/tate.py が作る)になる。読み取って消せるかを見る(run.sh)
@@ -50,6 +65,9 @@ if SPA: X = X.replace('</html>', '''<script>{const M=document.querySelector('mai
 const draw=()=>{const m=/^\\/u(\\d+)/.exec(location.pathname);let v=document.getElementById('post');if(m){if(!v){y=scrollY;v=document.createElement('div');v.id='post';M.before(v)}v.innerHTML='<div style="height:53px;display:flex;align-items:center;gap:24px;padding:0 16px"><button id="prev" aria-label="戻る" style="border:0;background:none;font-size:22px">←</button><b>ポスト</b></div>'+html(+m[1]);T.style.display=M.style.display='none';scrollTo(0,0)}else if(v){v.remove();T.style.display=M.style.display='';scrollTo(0,y)}};
 addEventListener('popstate',()=>setTimeout(draw,30));
 addEventListener('click',(e)=>{const a=e.target.closest?.('a[href^="/u"]');if(a){e.preventDefault();history.pushState({},'',a.getAttribute('href'));setTimeout(draw,120)}else if(e.target.closest?.('#prev'))history.back()})}</script></html>''')
+if SWEEP:
+    a = '<div data-testid="tweetPhoto">'; assert X.count(a) == 1 and X.count('#ddd;height:275px;') == 1
+    X = X.replace('#ddd;height:275px;', '#ddd;height:275px;overflow:hidden;').replace(a, '''${n===0?'<div class="seek" role="img" aria-label="時間のバー" style="touch-action:none;height:44px;background:#345;margin:6px 0"></div><div>バー 0</div>':''}''' + a).replace('</html>', '''<script>addEventListener('pointermove',(e)=>{const s=e.target.closest?.('.seek');if(s)s.nextElementSibling.textContent='バー '+Math.round(e.clientX)})</script></html>''')
 # XNEW を付けて動かすと、Xが新しい作りになる(2026-12-29に、本人のiPhoneで出ているのはこちら。xnew.html)
 def own(n): return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), n), encoding='utf8').read()
 SHORTS = own('shorts.html')   # ショート(続きの番号は、住所から開いたときにしか付かない)
@@ -65,6 +83,9 @@ window.gloom=()=>{document.querySelector('.page-container').prepend(card('zzzzzz
 setTimeout(draw,900);
 // 本物と同じく、ページの中のリンクでホームをもう一度開くと、新しい一覧だけを受け取って入れ替える
 addEventListener('click',async(e)=>{const a=e.target.closest('a[href]');if(!a||new URL(a.href).pathname!=='/')return;e.preventDefault();await fetch('/youtubei/v1/browse?x=1',{method:'POST'});gen++;draw()})</script>''' % GOOD
+if SWEEP:
+    a = '<div class="page-container" style="padding-top:48px"></div>'; assert YT.count(a) == 1
+    YT = YT.replace(a, '<div id="chips" style="display:flex;overflow-x:auto;padding:54px 0 6px">' + ''.join('<i role="img" aria-label="札%d" style="flex:0 0 84px;height:36px;margin:0 6px;border-radius:9px;background:#ccc"></i>' % n for n in range(1, 13)) + '</div><div id="said">札の列 0</div><div class="page-container"></div>') + '''<script>chips.addEventListener('scroll',()=>{said.textContent='札の列 '+Math.round(chips.scrollLeft)})</script>'''
 # 動画の画面。本物と同じく、画面が隠れたら自分で止めようとする。1秒ごとに、どこまで流れたかをサーバーへ知らせる
 FILM = '''<div style="height:48px"></div><div id="player-container-id" style="position:relative"><div id="movie_player"><video id="v" playsinline webkit-playsinline style="width:100%;aspect-ratio:16/9;background:#000"></video></div><div id="player-endscreen" hidden style="position:absolute;inset:0;background:#000;color:#fff;font:14px system-ui"><div class="ytwPlayerEndscreenTopPanel" style="display:flex"><div class="ytwPlayerEndscreenHeader" style="display:flex;padding:16px"><span id="upnext-in-message">8 秒後に次の動画を再生</span></div></div></div></div><p>試験の動画</p><script>
 // 本物と同じく、ページの中を指で触っていなければ、始める直前に自分で音を消す(2026-12-29に、公開されているプログラムで確かめた)

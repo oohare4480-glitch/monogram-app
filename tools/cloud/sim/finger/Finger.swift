@@ -146,3 +146,80 @@ final class Pad: XCTestCase {
         turn("p"); shot("ig-again"); note("END")
     }
 }
+
+/// 画面のどこを横に払っても、SNSが切り替わるか(App/Sweep.swift)。縦や斜めに送る・写真の列を送る・時間のバーを動かす・左端から戻る動きの、じゃまをしないことも見る(tools/cloud/sim/sweep.sh)
+final class Sweep: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "com.yoshihama.checkerapp"), env = ProcessInfo.processInfo.environment
+    private var w: CGFloat = 402, h: CGFloat = 874, dir = "", count = 0
+    override class func setUp() { super.setUp(); Finger.hurry() }
+    private func note(_ s: String) {
+        let l = String(format: "%.1f ", Date().timeIntervalSince1970) + s + "\n", out = env["OUT"] ?? "/tmp/sweep.txt"
+        if let f = FileHandle(forWritingAtPath: out) { f.seekToEndOfFile(); f.write(l.data(using: .utf8)!); f.closeFile() } else { try? l.write(toFile: out, atomically: true, encoding: .utf8) }
+    }
+    private func nap(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+    private func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)) }
+    private func drag(_ a: (CGFloat, CGFloat), _ b: (CGFloat, CGFloat), _ v: CGFloat = 1300, hold: Double = 0) { at(a.0, a.1).press(forDuration: 0.02, thenDragTo: at(b.0, b.1), withVelocity: XCUIGestureVelocity(v), thenHoldForDuration: hold) }
+    private func shot(_ n: String) { count += 1; try? XCUIScreen.main.screenshot().image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: (env["SHOTS"] ?? "/tmp") + String(format: "/%02d-%@.jpg", count, n))) }
+    /// 今どのSNSか(0=YouTube 1=インスタ 2=X)。アプリの足あとの、最後の「画面Nを開く」で分かる
+    private func now() -> Int {
+        let s = (try? String(contentsOfFile: dir + "/trail.txt", encoding: .utf8)) ?? ""; var k = 1
+        for l in s.components(separatedBy: "\n") { if let r = l.range(of: "画面[0-2]を開く", options: .regularExpression) { k = Int(l[r].dropFirst(2).prefix(1)) ?? k } }; return k
+    }
+    private func check(_ n: String, _ ok: Bool, _ more: String = "") { note((ok ? "OK " : "NG ") + n + (ok ? "" : " " + more)); if !ok { shot("ng") } }
+    /// i 番のSNSへ移るまで待ち(長くても6秒)、そのあとも変わらないかを見る。違っていたら、上の段を払って直してから、次へ進む
+    private func goes(_ i: Int, _ n: String) {
+        for _ in 0..<24 where now() != i { nap(0.25) }; nap(1.3); let k = now(); check(n, k == i, "今は\(k)"); guard k != i else { return }
+        let y: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 46 : 84; for _ in 0..<4 where now() != i { let l = now() < i; drag((l ? w - 60 : 60, y), (l ? 60 : w - 60, y)); nap(2.5) }; note("--- 直した 今は\(now())")
+    }
+    private func box(_ s: String) -> CGRect {
+        let e = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", s)).firstMatch; if e.waitForExistence(timeout: 8) { return e.frame }; note("NG 「\(s)」が見つからない"); shot("ng"); return CGRect(x: w * 0.3, y: h * 0.4, width: w * 0.4, height: 40)
+    }
+    private func word(_ s: String) -> String { let e = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch; return e.waitForExistence(timeout: 5) ? e.label : "-" }
+    private func has(_ s: String, _ t: Double = 5) -> Bool { app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch.waitForExistence(timeout: t) }
+    /// 名前のうち、画面の真ん中あたりに見えているものを1つ押す(一覧がどこまで送られているかは、そのときしだい)
+    private func tap(_ names: [String]) -> Bool {
+        for _ in 0..<3 { for s in names { let e = app.links.matching(NSPredicate(format: "label == %@", s)).firstMatch; guard e.exists else { continue }; let f = e.frame; if f.midY > h * 0.16, f.midY < h * 0.8, f.midX > 0, f.midX < w { at(f.midX, f.midY).tap(); nap(2); return true } }; nap(3) }
+        note("NG 押せる名前が見つからない \(names)"); shot("ng"); return false
+    }
+
+    func testSweep() {
+        continueAfterFailure = true; app.launchArguments = ["-ready"]; let ready = env["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }; dir = (ready as NSString).deletingLastPathComponent
+        if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "NG 用意を待ちきれなかった")
+        let f = app.frame; if f.width > 0 { w = f.width; h = f.height }; note("大きさ \(w)x\(h)"); let pad = UIDevice.current.userInterfaceIdiom == .pad, edge: CGFloat = pad ? max(2, (w - 470 * 1.3) / 2 - 30) : 2; shot("start")
+        let l = w * 0.24, r = w * 0.76, m = h * 0.6
+        // インスタのホーム。横に動く部品の上では、そちらが先
+        var b = box("物語3"); drag((r, b.midY), (l, b.midY), 900); nap(1.2); check("ストーリーの列は、列が動く", word("列 ") != "列 0" && now() == 1, word("列 ") + " 今は\(now())")
+        for _ in 0..<3 where word("列 ") != "列 0" { drag((l, b.midY), (r + 40, b.midY), 1500); nap(1.2) }; check("列を元へ戻せる", word("列 ") == "列 0" && now() == 1, word("列 ") + " 今は\(now())")
+        b = box("写真A"); drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900); nap(1.5); check("iPhoneが送る写真の列は、写真が動く", word("写真A ") == "写真A 2/3" && now() == 1, word("写真A ") + " 今は\(now())")
+        b = box("写真B"); drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900); nap(1.5); check("プログラムが送る写真の列も、写真が動く", word("写真B ") == "写真B 2/3" && now() == 1, word("写真B ") + " 今は\(now())"); shot("rows")
+        for _ in 0..<2 { drag((b.maxX - 50, b.midY), (b.minX + 50, b.midY), 900); nap(1) }; goes(2, "写真の列が最後まで来ていれば、SNSが切り替わる"); drag((l, m), (r, m)); goes(1, "Xの投稿の上から右へ払うと、インスタへ戻る")
+        // 縦と斜め
+        drag((w / 2, h * 0.7), (w / 2, h * 0.4), 1500); nap(1.2); check("縦に送っても、切り替わらない", now() == 1, "今は\(now())"); drag((w * 0.68, h * 0.68), (w * 0.46, h * 0.4), 1800); nap(1.5); check("斜めに送っても、切り替わらない", now() == 1, "今は\(now())")
+        drag((w / 2, m), (w / 2 - 20, m), 200); nap(1.2); check("少し横にずれただけでは、切り替わらない", now() == 1, "今は\(now())")
+        drag((w / 2 + 40, m), (w / 2 - 50, m), 1600); goes(2, "短く速く払っても、切り替わる")
+        // X
+        b = box("時間のバー"); drag((b.maxX - 40, b.midY), (b.minX + 40, b.midY), 700); nap(1.2); check("時間のバーの上では、バーが動く", word("バー ") != "バー 0" && now() == 2, word("バー ") + " 今は\(now())")
+        if tap(["なまえ0", "なまえ2", "なまえ3"]) {
+            check("Xの投稿が開く", has("ポスト")); drag((edge, h / 2), (edge + w * 0.55, h / 2), 1200); nap(2); check("左端から引くと、SNSは変わらず、一覧へ戻る", now() == 2 && !has("ポスト", 1), "今は\(now())"); shot("x-back")
+        }
+        if tap(["なまえ0", "なまえ2", "なまえ3"]) {
+            if !pad { drag((30, m), (30 + w * 0.5, m), 1200); nap(2); check("投稿の、左端の少し内側から右へ払っても、SNSは変わらない", now() == 2 && has("ポスト"), "今は\(now())") }
+            note("HOLD Xの投稿からインスタへ"); drag((l, m), (l + w * 0.56, m), 500, hold: 4); goes(1, "Xの投稿の画面の途中から右へ払うと、インスタへ") ; drag((r, m), (l, m)); goes(2, "またXへ"); check("Xの投稿は、開いたまま", has("ポスト")); drag((edge, h / 2), (edge + w * 0.55, h / 2), 1200); nap(2)
+        }
+        drag((edge, h / 2), (edge + w * 0.6, h / 2), 1200); goes(1, "戻る所がなければ、左端から払っても切り替わる")
+        // インスタの、重ねて開いた画面
+        for _ in 0..<2 { drag((w / 2, h * 0.4), (w / 2, h * 0.62), 900); nap(1) }; nap(4)
+        if tap((0..<14).map { "user\($0)" }) {
+            check("インスタのプロフィールが開く", has("フォロワー")); shot("ig-user"); note("HOLD プロフィールからXへ"); drag((r, m), (r - w * 0.56, m), 500, hold: 4); goes(2, "プロフィールの画面からも、Xへ"); drag((l, m), (r, m)); goes(1, "インスタへ戻る"); check("プロフィールは、開いたまま", has("フォロワー")); shot("ig-user-back")
+            drag((edge, h / 2), (edge + w * 0.55, h / 2), 1200); nap(2.5); check("左端から引くと、ホームへ戻る", now() == 1 && !has("フォロワー", 1), "今は\(now())"); shot("ig-home")
+        }
+        // YouTube
+        drag((l, m), (r, m)); goes(0, "インスタから右へ払うと、YouTubeへ"); b = box("札2"); drag((r, b.midY), (l, b.midY), 900); nap(1.2); check("YouTubeの札の列は、列が動く", word("札の列 ") != "札の列 0" && now() == 0, word("札の列 ") + " 今は\(now())")
+        drag((l, m), (r, m)); nap(1.5); check("端のYouTubeで、さらに右へ払っても、そのまま", now() == 0, "今は\(now())"); shot("yt-end")
+        for _ in 0..<2 { drag((w / 2, h * 0.72), (w / 2, h * 0.3), 3000); nap(0.1) }; drag((r, m), (l, m), 1600); goes(1, "一覧が滑っている途中でも、横に払うと切り替わる")
+        drag((l, m), (r, m)); goes(0, "YouTubeへ"); for _ in 0..<2 { drag((w / 2, h * 0.35), (w / 2, h * 0.7), 1500); nap(0.6) }; nap(3)
+        app.buttons["ショート"].firstMatch.tap(); nap(6); shot("shorts"); note("HOLD ショートからインスタへ"); drag((r, m), (r - w * 0.56, m), 500, hold: 4); goes(1, "ショートからも、インスタへ"); drag((l, m), (r, m)); goes(0, "ショートへ戻る"); shot("shorts-back")
+        app.buttons["ホーム"].firstMatch.tap(); nap(3); at(w / 2, h * 0.45).tap(); nap(6); shot("film"); drag((r, h * 0.7), (l, h * 0.7)); nap(2); check("動画を大きく見ているあいだは、切り替わらない", now() == 0, "今は\(now())"); if now() != 0 { goes(0, "直す") }
+        drag((w * 0.3, h * 0.2), (w * 0.3, h * 0.85), 1500); nap(2.5); shot("mini"); drag((r, h * 0.35), (l, h * 0.35)); goes(1, "小窓にすれば、一覧から切り替わる"); shot("end"); note("END")
+    }
+}

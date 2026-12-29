@@ -94,7 +94,7 @@ import WebKit
 final class Feel: UIGestureRecognizer {
     init() { super.init(target: nil, action: nil); cancelsTouchesInView = false; delaysTouchesEnded = false }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
-        Room.finger = true; guard let w = view?.window, let y = t.first?.location(in: w).y else { return }; Room.press = (CACurrentMediaTime(), y, w.bounds.height - y)
+        Room.finger = true; TextReader.stir(); guard let w = view?.window, let y = t.first?.location(in: w).y else { return }; Room.press = (CACurrentMediaTime(), y, w.bounds.height - y)
     }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { left(e) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { left(e) }

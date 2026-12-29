@@ -59,7 +59,7 @@ import WebKit
         fill.isHidden = paper == nil; fill.bounds = CGRect(origin: .zero, size: r.size)
     }
     private func moved() {
-        if hush { return }; let s = web.scrollView, y = rest - s.contentOffset.y
+        if web.window != nil { TextReader.stir(); Flow.shared.stir() }; if hush { return }; let s = web.scrollView, y = rest - s.contentOffset.y
         #if DEBUG
         // 指で引いている途中なのに、だれかが一覧を元の位置へ戻した: だれなのかを残す
         if Self.spying { if s.isTracking, !busy, !rising, was > 6, y < 0.5 { undone += 1; if undone < 3 { lines.append("戻された " + Thread.callStackSymbols.dropFirst(2).prefix(26).map { $0.split(separator: " ").dropFirst(3).prefix(3).joined(separator: " ") }.joined(separator: " < ")) } else { lines.append("戻された") } }; was = s.isTracking && !busy && !rising ? y : 0 }

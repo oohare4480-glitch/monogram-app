@@ -20,8 +20,9 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     if (depth && (e.caption !== undefined || e.image_versions2)) return false; // ふつうの投稿の中までは探さない
     return Object.values(e).some((v) => v && typeof v === "object" && isAd(v, depth + 1));
   }
+  const many = (window[Symbol.for("nf.many")] = new Set());   // 写真が何枚もある投稿の番号。その写真の上を横に払ったら、SNSを切り替えずに、写真を送る(App/sites.js の一番下)
   function judge(m) {
-    const id = String(m.code || m.pk || m.id);
+    const id = String(m.code || m.pk || m.id); if (m.code && m.carousel_media?.length > 1) { many.add(m.code); if (many.size > 3000) many.delete(many.values().next().value); }
     if (known.has(id)) return known.get(id);
     stat.seen++;
     const text = [m.caption?.text, m.title, m.accessibility_caption, m.clips_metadata?.original_sound_info?.original_audio_title].filter((x) => typeof x === "string").join(" / ").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, 2000);
