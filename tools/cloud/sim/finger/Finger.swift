@@ -48,6 +48,34 @@ final class Finger: XCTestCase {
         note("igへ払う"); drag((w / 2 - 50, strip), (w / 2 + 40, strip), 1400); nap(2); note("ytへ払う"); drag((60, strip), (w - 70, strip), 1400); nap(6); round("yt", home: (50, h - 58))
         note("END")
     }
+    /// 動画を見ている途中で画面を消す(LOCK1)・ホームへ戻って小さな窓が出てから画面を消す(LOCK2)。音が続くか、戻ると続きから見られるかは、アプリの側(App/Deck.swift の pip)が見て、pip.txt に書く
+    func testLock() {
+        continueAfterFailure = true; let log = ProcessInfo.processInfo.environment["READY"] ?? "", desk = XCUIApplication(bundleIdentifier: "com.apple.springboard"), key = NSSelectorFromString("pressLockButton")
+        func has(_ s: String) -> Bool { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "\n").contains(s) }
+        guard XCUIDevice.shared.responds(to: key) else { note("NG 画面を消すボタンを押せない"); return }
+        func swipe(_ from: CGFloat, _ to: CGFloat) { desk.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: from)).press(forDuration: 0.03, thenDragTo: desk.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: to)), withVelocity: .fast, thenHoldForDuration: 0) }
+        /// 下の端から払って、ホームへ行く。遅い模擬機では1回で効かないことがあるので、閉じるまで3回まで払う
+        /// 閉じたかどうかは、アプリの記録(pip.txt)に次の行が足されたことで見る(小さな窓が出ていると、試験の道具には、アプリがまだ前にいるように見える)
+        func moved(_ n: String) -> Bool { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "\n").last { !$0.isEmpty } != n }
+        func leave(_ n: String) { for i in 1...3 { swipe(0.998, 0.35); note("\(n) 下から払った \(i)回目"); for _ in 0..<48 { if moved(n) { note("\(n) 閉じた"); return }; nap(0.25) } }; note("NG \(n) 払っても閉じない") }
+        app.launchArguments = ["-pip", "-lock", "-noread"]; app.launch(); note("始まり")
+        for n in ["LOCK1", "LOCK2"] {
+            for _ in 0..<700 where !has(n) && !has("END") { nap(0.3) }; guard has(n) else { note("NG \(n) まで進まない"); break }; nap(1)
+            if n == "LOCK2" { leave(n); nap(6) }
+            XCUIDevice.shared.perform(key); note("\(n) 画面を消した"); nap(12); XCUIDevice.shared.perform(key); nap(1.5); note("\(n) 画面をつけた")
+            let a = desk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.985)); a.press(forDuration: 0.05, thenDragTo: desk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), withVelocity: .fast, thenHoldForDuration: 0); nap(2); app.activate(); note("\(n) アプリに戻した")
+        }
+        // 上の端から通知を引き下ろして、しまう。そのあと、下の端から払ってホームへ行き、戻る(指と同じ触り方)
+        func ready(_ n: String) -> Bool { for _ in 0..<400 where !has(n) && !has("END") { nap(0.3) }; if !has(n) { note("NG \(n) まで進まない") }; return has(n) }
+        // 通知は左か真ん中、コントロールセンターは右の端から。模擬機では開けないこともあるので、3か所を試す
+        if ready("PULL1") {
+            nap(1); for x in [0.5, 0.12, 0.95] as [CGFloat] where !moved("PULL1") {
+                desk.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0)).press(forDuration: 0.1, thenDragTo: desk.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.7)), withVelocity: .slow, thenHoldForDuration: 0.3); note("PULL1 引き下ろした \(x)"); for _ in 0..<12 where !moved("PULL1") { nap(0.25) } }
+            nap(2); app.activate(); note("PULL1 しまった")
+        }
+        for n in ["SWIPE1", "SWIPE2", "SWIPE3"] where ready(n) { nap(1); leave(n); nap(8); app.activate(); note("\(n) アプリに戻した") }
+        for _ in 0..<400 where !has("END") { nap(0.3) }; note("END")
+    }
 }
 
 /// iPadの画面を、縦と横で順に開き、指と同じ触り方で送る・引く・戻る・切り替えるのを写真に撮る(tools/cloud/sim/pad.sh)。にせのサイトだけを使う

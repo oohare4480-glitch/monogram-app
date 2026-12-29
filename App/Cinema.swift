@@ -157,6 +157,7 @@ final class Drag: UIGestureRecognizer {
     static let height: CGFloat = 50
     var hold: UIMenu? { didSet { items[3].menu = hold } }   // マイページを長押ししたときのメニュー(アカウントの切り替え)
     var selected = 0 { didSet { if selected != oldValue { paint() } } }
+    var veiled = false { didSet { if veiled != oldValue { items[3].showsMenuAsPrimaryAction = veiled; paint() } } }   // シークレットモード。マイページは「ログインしていません」と出るだけなので、帽子と眼鏡の印に替えて、押すとすぐメニューを出す
     override init(frame: CGRect) {
         super.init(frame: frame); line.backgroundColor = .separator; addSubview(line)
         for i in icons.indices { let b = UIButton(type: .custom); b.addAction(UIAction { [weak self] _ in self?.onTap?(i) }, for: .touchUpInside); addSubview(b); items.append(b) }; paint()
@@ -164,9 +165,9 @@ final class Drag: UIGestureRecognizer {
     required init?(coder: NSCoder) { fatalError() }
     private func paint() {
         for (i, b) in items.enumerated() {
-            var c = UIButton.Configuration.plain(); c.image = Symbols.get(icons[i].0 + (i == selected ? ".fill" : ""), 18, .regular); c.imagePlacement = .top; c.imagePadding = 4; c.contentInsets = .zero; c.baseForegroundColor = .label; c.indicator = .none
-            c.attributedTitle = AttributedString(icons[i].1, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10, weight: i == selected ? .semibold : .regular)])); c.titleLineBreakMode = .byClipping
-            b.configuration = c; b.accessibilityLabel = icons[i].1; b.accessibilityTraits = i == selected ? [.button, .selected] : .button
+            var c = UIButton.Configuration.plain(); let hat = veiled && i == 3, name = hat ? "シークレット" : icons[i].1; c.image = hat ? Veil.icon(24, on: true) : Symbols.get(icons[i].0 + (i == selected ? ".fill" : ""), 18, .regular); c.imagePlacement = .top; c.imagePadding = hat ? 2 : 4; c.contentInsets = .zero; c.baseForegroundColor = .label; c.indicator = .none
+            c.attributedTitle = AttributedString(name, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10, weight: i == selected ? .semibold : .regular)])); c.titleLineBreakMode = .byClipping
+            b.configuration = c; b.accessibilityLabel = name; b.accessibilityTraits = i == selected ? [.button, .selected] : .button
         }
     }
     override func layoutSubviews() { super.layoutSubviews(); line.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5); let w = min(bounds.width, Pad.on ? 600 : bounds.width) / CGFloat(items.count), x = (bounds.width - w * CGFloat(items.count)) / 2; for (i, b) in items.enumerated() { b.frame = CGRect(x: x + w * CGFloat(i), y: 2, width: w, height: Self.height - 2) } }

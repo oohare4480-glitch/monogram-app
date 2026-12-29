@@ -148,6 +148,7 @@ c = sub(c, '  // ---------- 画像を読み終わるまで、その画像だけ�
   function seenNote(urls, score) {
     if (score && urls.length > 1) return; // 何枚もあると、どの絵のせいか分からない
     for (const u of urls) if (!/^data:/.test(u)) seenPics.set(picMark(u), today() * 101 + score);
+    try { if (localStorage.getItem("nf-secret")) return; } catch {} // シークレットモードで見た絵は、残さない(App/sites.js が印を付ける)
     clearTimeout(seenTimer); seenTimer = setTimeout(async () => {
       try {
         const sig = seenSign(), old = (await chrome.storage.local.get({ [SEEN_KEY]: null }))[SEEN_KEY], all = new Map(old && old.sig === sig ? old.list : []);
@@ -161,14 +162,14 @@ c = sub(c, '  // ---------- 画像を読み終わるまで、その画像だけ�
 '''.replace('@STAMP@', stamp))
 c = sub(c, 'item.images && item.images.length > 0 && !allClean(item.images);', 'item.images && item.images.length > 0 && !allClean(item.images) && seenScore(item.images) < 0;')
 c = sub(c, '    const before = cache.get(key);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n', '    const before = cache.get(key);\n    if (before && result.sure) seenNote(item.images, result.score > before.score ? result.score : 0);\n    if (before && !result.sure && result.score <= before.score) readAgain(key, item, alive);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n')
-# 忙しくて時間切れになった絵が、そのまま出続けていた(試験 #178)。画面に残っているあいだに、2回まで読み直す。中身が別の投稿に替わっていたら、やめる
+# 忙しくて時間切れになった絵が、そのまま出続けていた(試験 #178)。画面に残っているあいだに、4回まで読み直す(4秒・20秒・1分・2分あと。アプリのほうは、時間切れが続くと1分休むので、その先まで待つ)。中身が別の投稿に替わっていたら、やめる
 c = sub(c, '  const askRead = (item) => new Promise', '''  function readAgain(key, item, els) {
-    item.again = (item.again || 0) + 1; if (item.again > 2) return;
+    const wait = [4000, 20000, 60000, 130000][item.again = (item.again ?? -1) + 1]; if (!wait) return;
     const was = els.map((e) => [e, e._nfSig]);
     setTimeout(() => {
       const on = was.filter(([e, s]) => e.isConnected && e._nfEntry && e._nfSig === s && e.dataset.nfState !== "revealed").map(([e]) => e);
       if (on.length && !ocrQueue.some((j) => j.key === key)) { ocrQueue.push({ key, item, els: on }); runOcrQueue(); }
-    }, item.again < 2 ? 4000 : 20000);
+    }, wait);
   }
   const askRead = (item) => new Promise''')
 c = sub(c, '    return { score: Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, reason: reason.slice(0, 80) };\n  }', '    const mine = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, pic = settings.ocr ? seenScore(item.images) : -1; // 前に読んで合わないと分かっている絵は、読み直さずにすぐ消す\n    return pic > mine ? { score: pic, reason: tr("reasonImage") } : { score: mine, reason: reason.slice(0, 80) };\n  }')

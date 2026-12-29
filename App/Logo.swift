@@ -106,6 +106,10 @@ final class Strip: UIView {
             }
         }
     }
+    #if DEBUG
+    /// 見えている印の、いちばん右の端
+    var debugEdge: CGFloat { items.filter { $0.mini.alpha > 0.05 }.map { $0.box.convert($0.mini.frame, to: self).maxX }.max() ?? 0 }
+    #endif
     /// 初めてのとき、左右に少し揺れて「横に動かせる」ことを見せる
     func nudge() {
         UIView.animateKeyframes(withDuration: 1.9, delay: 0.9, options: [.calculationModeCubic, .allowUserInteraction]) {

@@ -30,13 +30,17 @@ sleep 2; curl -s --cacert "$W/ca.pem" https://www.instagram.com/ | grep -q '駅�
 echo "== 模擬機とアプリを用意する"
 KIND=iPhone; LIKE="iPhone 17"; [ -z "${PAD:-}" ] || { KIND=iPad; LIKE="iPad (A"; }   # PAD=1 なら、いちばん多い大きさのiPad(820x1180)
 U=$(xcrun simctl list devices available -j | python3 -c "
-import json,sys
-d=json.load(sys.stdin)['devices']; c=[(k.split('iOS-')[1].split('-'),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if v['name'].startswith('$KIND')]
+import json,re,sys
+d=json.load(sys.stdin)['devices']; c=[(m[1].split('-'),v['name'],v['udid']) for k,l in d.items() for m in [re.search(r'\.iOS-([0-9-]+)$', k)] if m for v in l if v['name'].startswith('$KIND')]   # iOS-27-2-iPhone19-4 のような、1つの機種だけのものは使わない
 best=max([int(x) for x in a[0]] for a in c); c=[a for a in c if [int(x) for x in a[0]]==best]
 c.sort(key=lambda a:(not a[1].startswith('$LIKE'),'Pro' in a[1],a[1])); print(c[0][1],best,file=sys.stderr); print(c[0][2])")
 [ -n "$U" ] || { echo "模擬機がありません"; exit 1; }
 ( xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null ) & BOOT=$!
 if ! xcodebuild -project Checker.xcodeproj -scheme Checker -configuration Debug -sdk iphonesimulator -destination "id=$U" -derivedDataPath "$W/dd" CODE_SIGNING_ALLOWED=NO build > "$O/build.log" 2>&1; then
   grep -E "error:" "$O/build.log" | sort -u | head -40; exit 1; fi
+APP="$W/dd/Build/Products/Debug-iphonesimulator/Checker.app"
+# iOS 27 の部品で作ると、アプリの決まりも新しくなる(画面の作りを UIScene に替えていないアプリは、起動できない)。配っている分は iOS 26 の部品で作っているので、同じ「26で作った」という印に付け替えてから試す
+SDK=$(xcrun --sdk iphonesimulator --show-sdk-version); if [ "${SDK%%.*}" -gt 26 ]; then
+  for f in "$APP/Checker" "$APP"/*.dylib; do [ -f "$f" ] && { xcrun vtool -set-build-version iossim 18.4 26.5 -replace -output "$f" "$f" && codesign -f -s - "$f"; } 2>&1 | tail -2; done; codesign -f -s - "$APP"; echo "作った部品 $SDK → $(xcrun vtool -show-build "$APP/Checker" | grep sdk | xargs)"; fi
 wait $BOOT; echo "用意できました"
-xcrun simctl keychain "$U" add-root-cert "$W/ca.pem"; xcrun simctl install "$U" "$W/dd/Build/Products/Debug-iphonesimulator/Checker.app" || exit 1
+xcrun simctl keychain "$U" add-root-cert "$W/ca.pem"; xcrun simctl install "$U" "$APP" || exit 1

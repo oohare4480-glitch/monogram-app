@@ -16,7 +16,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         home.onAccount = { [weak self] in self?.account(1, $0) }; home.onLogin = { [weak self] in self?.renew(1) }; home.onRule = { [weak self] in self?.anew() }
         home.onReady = { [weak self] in
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
-            self?.stock(); self?.tend(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger", "-ready", "-tour"].contains($0) }) { Trail.shared.ask(on: me) }
+            self?.stock(); self?.tend(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger", "-ready", "-tour", "-pip"].contains($0) }) { Trail.shared.ask(on: me) }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(gone), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { Room.came = CACurrentMediaTime(); if let s = self.flatMap({ $0.sites[$0.at] }), s.arrived { s.warmUp() } } }
@@ -25,7 +25,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Deck, _: UITraitCollection) in me.forget(); Task { await LastScreen.warm(dark: me.traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) } }
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments; if a.contains("-demo") || a.contains("-accounts") || a.contains("-stall") { Stall.shared.start() }; if a.contains("-demo") { Task { await demo() } }; if a.contains("-accounts") { Task { await people() } }
-        if a.contains("-finger") { home.debugLean(); stamp() }; if a.contains("-ready") { home.debugLean(); ready() }; if a.contains("-tour") { home.debugLean(); Task { await tour() } }; if a.contains("-finger") || a.contains("-pages") { Task { await pages() } }
+        if a.contains("-finger") { home.debugLean(); stamp() }; if a.contains("-ready") { home.debugLean(); ready() }; if a.contains("-tour") { home.debugLean(); Task { await tour() } }; if a.contains("-pip") { home.debugLean(); Task { await pip() } }; if a.contains("-finger") || a.contains("-pages") { Task { await pages() } }
         if let i = a.firstIndex(of: "-site"), let n = Int(a[i + 1]) { Task { while !home.canHost { try? await Task.sleep(for: .milliseconds(100)) }; prepare(n); jump(n)
             if a.contains("-reelfar"), let t = sites[n] { await t.reelFar(); return }   // ショートを25本続けて払い、続きが途切れないかを見る(tools/cloud/sim/real.sh shorts)
             if a.contains("-reeltest"), let t = sites[n] { await t.reelTest(); return }   // ショートを自動で送り、次が始まるまでの時間を測る
@@ -69,6 +69,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         case .to(let id): guard id != old.id else { return }; Accounts.pick(side, id); renew(i)
         case .add: Accounts.add(side); if Accounts.now(side) != old.id { renew(i) }
         case .back: guard let a = Accounts.other(side) else { return }; Accounts.pick(side, a.id); renew(i); if !old.id.isEmpty, !old.signed { Accounts.drop(side, old.id) }   // ログインしないで戻ったら、作りかけの場所は消す
+        case .secret: guard i == 0 else { return }; let on = Accounts.secret == nil; Accounts.hide(on); renew(i); Word.show(on ? "シークレットモードにしました。\n見た動画や検索は、履歴に残りません" : "シークレットモードを終わりました。\nそのあいだの記録は消えます", in: view, foot: Dock.height)
         case .drop(let id):
             guard let a = Accounts.list(side).first(where: { $0.id == id }) else { return }
             let q = UIAlertController(title: "\(Accounts.title(a, side))を外しますか?", message: "このアプリから、このアカウントのログインを消します。\(Accounts.titles[side]!)のアカウントそのものは消えません。", preferredStyle: .alert)
@@ -393,11 +394,69 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             say("--- 写し \(LastScreen.debugList)"); account(i, .to("")); await until(t + "の画面が替わる", 5) { pan.isEnabled }; check(t + "は、前回の画面がすぐ出る", i == 1 ? home.debugHome?.resting == false : sites[i]?.debugGhost == true); await until(t + "を1つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(1つ目)", await js("localStorage.who") == "a" && Accounts.now(s).isEmpty); await nap(800)
             account(i, .to(two)); await until(t + "を2つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(2つ目)", await js("localStorage.who") == "b" && Accounts.now(s) == two); await nap(800)
             account(i, .to("")); await until(t + "を1つ目へ戻す", 40) { here() }; Accounts.drop(s, two); await gone(t + "の2つ目を外して、中身が消える"); check(t + "は1つに戻る", names(s) == first && Accounts.face(s, two) == nil, "\(names(s))"); if i == 1 { await gates(); await hall() }
+            if i == 0 {   // シークレットモード: まっさらな場所に替わり、アカウントの一覧も選んでいるものも変わらず、写しを残さず、終わると元の画面に戻って、場所ごと消えるか
+                func veil() -> String { sites[0]?.debugVeil ?? "-" }; func copied(_ n: String) -> Bool { LastScreen.debugList.contains("last2-" + n.prefix(4)) }
+                await nap(600); check("シークレットモードのボタンが出ている", veil() == "切り", veil()); sites[0]?.debugSecret(); await until("シークレットモードに替わる", 40) { Accounts.secret != nil && here() }; let n = Accounts.secret ?? ""; check("入れたとき、ひとこと出る", Word.debugText.contains("履歴に残りません"), Word.debugText); await nap(600)
+                check("まっさらな場所で開く", await js("localStorage.who") == "undefined"); check("覚えを残さない印が付き、住所には残らない", await js("localStorage.getItem('nf-secret')+location.hash") == "1"); check("ボタンが入りになる", veil() == "入り", veil()); check("アカウントの一覧も、選んでいるものも変わらない", names(s) == first && (UserDefaults.standard.string(forKey: "account-yt") ?? "").isEmpty, "\(names(s))")
+                var f = "0"; let c = clock(); while f == "0", clock() - c < 20 { await nap(300); f = await js("document.querySelectorAll('[data-nf-state]').length") }; check("シークレットモードでもフィルターが動く", (Int(f) ?? 0) > 0, "判定済み\(f)")
+                sites[0]?.keep(); await nap(1500); check("画面の写しを残さない", !copied(n) && !n.isEmpty, LastScreen.debugList)
+                _ = await js("(location.href='https://accounts.google.com/ServiceLogin?x=1',1)"); await nap(1500); check("ログインへは進まず、わけを出す", path() == "m.youtube.com" && Word.debugText.contains("ログインできません"), path() + " " + Word.debugText)
+                sites[0]?.debugPlay("/watch?v=aaaaaaaaa11"); await until("シークレットモードでも動画が始まる", 90) { sites[0]?.sounding == true }; let m = (try? await sites[0]?.debugFilm?.callAsyncJavaScript("return String(localStorage.getItem('nf-secret'))", contentWorld: .page)) as? String ?? "-"; check("動画も、同じ場所で開く", m == "1", m); sites[0]?.debugClose(); await nap(1000)
+                sites[0]?.debugSecret(); await until("シークレットモードを終わる", 40) { Accounts.secret == nil && here() }; await nap(600); check("元のアカウントの画面に戻る", await js("localStorage.who") == "a" && Accounts.now(s).isEmpty && veil() == "切り", veil())
+                await gone("シークレットモードの記録が消える"); let left = await WKWebsiteDataStore.allDataStoreIdentifiers; check("場所ごと消えている", !left.contains { $0.uuidString == n }, "残り\(left.count)")
+                sites[0]?.debugSecret(); await until("もう一度シークレットモードにする", 40) { Accounts.secret != nil && here() }; check("前とは別の場所になる", Accounts.secret != n); await nap(600); account(0, .to("")); await until("アカウントを選ぶと、シークレットモードが終わる", 40) { Accounts.secret == nil && here() }; await gone("2度目の記録も消える")
+            }
         }
         say("END")
     }
     /// -tour : 画面を、縦と横で順に開いて見せる。1つ見せるたびに tour.txt へ SNAP と書き、外の係(tools/cloud/sim/tour.sh)が写真に撮る。撮れると係が tour.shot に枚数を書くので、それまで先へ進まない(遅い Mac で、写真と場面がずれないように)。指は使わないので、遅い Mac でも動く。
     /// -noig を付けると、本物のYouTubeを見る(GitHub の Mac からは「ロボットでないことの確認」が出て、動画の中身は流れない。くぐり抜けず、並び方だけを見る)
+    /// 小窓の試験(tools/cloud/sim/pip.sh)。BG と書いたら、台本がアプリを閉じて、しばらくしてまた開く。閉じているあいだに動画が小さな窓に移り、戻ると元の場所で続くか
+    private func pip() async {
+        var lines: [String] = []; let out = URL.documentsDirectory.appending(path: "pip.txt")
+        func say(_ s: String) { lines.append(s); let all = lines.joined(separator: "\n"); Self.pen.async { try? all.write(to: out, atomically: true, encoding: .utf8) } }
+        func nap(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        func until(_ n: String, _ most: Double, _ f: () -> Bool) async -> Bool { let t = CACurrentMediaTime(); while !f() { if CACurrentMediaTime() - t > most { say("NG \(n) 待っても来ない"); return false }; await nap(0.2) }; return true }
+        while !home.canHost { await nap(0.1) }; prepare(0); jump(0); guard let y = sites[0], await until("YouTubeが開く", 60, { y.arrived }) else { say("END"); return }
+        say("小窓が使える=\(Pip.works)"); await nap(2); y.debugPlay("/watch?v=aaaaaaaaa11"); guard await until("動画が始まる", 60, { y.sounding }) else { say("END"); return }; await nap(3)
+        func look() async -> String { (try? await y.debugFilm?.evaluateJavaScript("(v=>[v.webkitPresentationMode,v.paused?'止':'流',v.currentTime.toFixed(1),document.visibilityState,v.webkitSupportsPresentationMode('picture-in-picture')].join(' '))(document.querySelector('video'))")) as? String ?? "返事なし" }
+        func finger() -> String { String(format: "%.1f秒前 上から%.0f 下から%.0f", CACurrentMediaTime() - Room.press.at, Double(min(9999, Room.press.top)), Double(min(9999, Room.press.foot))) }
+        /// 閉じてもらい、閉じているあいだと、戻ったあとを見る。小窓が使えない模擬機(iPhone)では、音だけが続けばよい
+        let C = NotificationCenter.default; var ears = [(UIApplication.willResignActiveNotification, "アプリwillResignActive"), (UIApplication.didBecomeActiveNotification, "アプリdidBecomeActive"), (UIApplication.didEnterBackgroundNotification, "アプリdidEnterBackground"), (UIApplication.willEnterForegroundNotification, "アプリwillEnterForeground"), (UIScene.willDeactivateNotification, "画面willDeactivate"), (UIScene.didActivateNotification, "画面didActivate"), (UIScene.didEnterBackgroundNotification, "画面didEnterBackground"), (UIScene.willEnterForegroundNotification, "画面willEnterForeground")].map { n, s in C.addObserver(forName: n, object: nil, queue: nil) { _ in MainActor.assumeIsolated { Pip.note("合図 " + s) } } }
+        for (n, s) in [(UIWindow.didBecomeVisibleNotification, "窓が見えた"), (UIWindow.didBecomeHiddenNotification, "窓が隠れた")] { ears.append(C.addObserver(forName: n, object: nil, queue: nil) { x in MainActor.assumeIsolated { Pip.note(s + " " + (x.object.map { String(describing: type(of: $0)) } ?? "?")) } }) }
+        for (n, s) in [(UIScene.willConnectNotification, "場所が増えた"), (UIScene.didDisconnectNotification, "場所が減った")] { ears.append(C.addObserver(forName: n, object: nil, queue: nil) { x in MainActor.assumeIsolated { Pip.note(s + " \(x.object.map { String(describing: type(of: $0)) } ?? "?") \((x.object as? UIScene)?.session.role.rawValue ?? "-") 全部で\(UIApplication.shared.connectedScenes.count)") } }) }   // 窓を置く場所は、iPhoneが「出してよい」と返事をしたときに、アプリの中に1つ増えるはず
+        defer { for e in ears { C.removeObserver(e) } }
+        /// 戻ったあとも画面をおおっている、アプリのものではない窓の数(途中で止まると、WebKitの見えない窓が残って、触れなくなる)
+        func cover() -> Int { (view.window?.windowScene?.windows ?? []).filter { !$0.isHidden && $0 !== view.window && type(of: $0) == UIWindow.self }.count }
+        /// lock: 閉じるかわりに、画面を消す(tools/cloud/sim/finger/Finger.swift の testLock)。窓は見えないので、音が続くかだけを見る
+        func away(_ n: String, quick: Bool = false, lock: Bool = false, cut: Bool = false, home: String = "inline", first: (() async -> Void)? = nil) async {
+            _ = try? await y.debugFilm?.evaluateJavaScript("(v=>{v.currentTime=1;v.play();return 0})(document.querySelector('video'))"); await nap(2)   // 見本の動画は90秒しかないので、毎回、頭から
+            Pip.debugQuick = quick; Pip.debugCut = cut; Pip.debugBegan = nil; Pip.debugLog = []; await first?(); say("--- \(n) 前: \(await look()) 隠れている=\(y.view.isHidden)"); let t = CACurrentMediaTime(), was = Double((await look()).split(separator: " ").dropFirst(2).first ?? "") ?? -1; say(n)
+            while UIApplication.shared.applicationState != .background { if CACurrentMediaTime() - t > 75 { for x in Pip.debugLog { say("    " + x) }; say("NG \(n) 閉じられない(アプリ\(UIApplication.shared.applicationState.rawValue) 画面\(view.window?.windowScene?.activationState.rawValue ?? -9))"); return }; await nap(0.05) }
+            let left = CACurrentMediaTime(); var seen = ""
+            while UIApplication.shared.applicationState != .active { let l = await look(), k = "\(Pip.on ? "窓あり" : "窓なし") " + l.split(separator: " ").enumerated().filter { $0.offset != 2 }.map { String($0.element) }.joined(separator: " "); if k != seen { seen = k; say(String(format: "    %.1f秒 %@ %@", CACurrentMediaTime() - left, k, l)) }; await nap(0.4) }
+            let off = CACurrentMediaTime() - left, up = seen.hasPrefix("窓あり"); await nap(3); if quick { _ = await until("\(n) 開き直したあと、また流れる", 40, { y.sounding && y.debugFilm != nil }); await nap(2) }; let l = await look(), now = Double(l.split(separator: " ").dropFirst(2).first ?? "") ?? -1
+            for x in Pip.debugLog { say("    " + x) }; if lock || n.hasPrefix("SWIPE") { say("    最後の指 " + finger() + " (離れたのは\(String(format: "%.1f", CACurrentMediaTime() - left))秒前)") }
+            say((lock || quick || cut ? "--- " : up == Pip.works ? "OK " : "NG ") + "\(n) 閉じているあいだの小さな窓=\(up)"); say((l.hasPrefix(home + " 流") && !Pip.on && cover() == (home == "inline" ? 0 : 1) ? "OK " : "NG ") + "\(n) 戻ると、元の場所で続く \(l) 残った窓\(cover())")
+            say((now - was > off * 0.8 ? "OK " : cut ? "--- " : "NG ") + String(format: "%@ 止まらずに流れ続けた 閉じていた%.1f秒 進んだ%.1f秒", n, off, now - was))   // cut: 出きる前に離れきったときは、窓が出ないこともある。戻ったら続きが流れればよい
+        }
+        /// 上の端から、通知を引き下ろしてもらう。アプリは閉じていないので、窓は出ないのがよい
+        func pull(_ n: String) async {
+            Pip.debugQuick = false; Pip.debugLog = []; say(n); let t = CACurrentMediaTime()
+            while UIApplication.shared.applicationState == .active { if CACurrentMediaTime() - t > 60 { say("--- \(n) 引き下ろせない 最後の指 \(finger())"); return }; await nap(0.05) }
+            let f = finger(); say("    前にいない"); while UIApplication.shared.applicationState != .active, CACurrentMediaTime() - t < 90 { await nap(0.2) }; await nap(2)
+            for x in Pip.debugLog { say("    " + x) }; let asked = Pip.debugLog.contains { $0.contains("頼む") }; say((asked ? "NG " : "OK ") + "\(n) 引き下ろしただけでは、窓を出さない 最後の指 \(f)")
+        }
+        if ProcessInfo.processInfo.arguments.contains("-lock") {
+            // LOCK1: 見ている途中で画面を消す(窓は出さない) LOCK2: 払って閉じ、窓が出てから画面を消す(iPhoneが動画を止めるので、続きを流す)
+            await away("LOCK1", lock: true); await nap(2); Pip.debugGlow = 0; await away("LOCK2", lock: true); Pip.debugGlow = nil; await nap(2); await pull("PULL1"); for n in ["SWIPE1", "SWIPE2", "SWIPE3"] { await nap(2); await away(n) }; say("END"); return
+        }
+        Pip.debugAny = true; await away("BG1"); await nap(2); await away("BG1B", cut: true); await nap(2); y.debugShrink(); await nap(2); await away("BG2"); await nap(2); await away("BG2B"); await nap(2); jump(1); await nap(4); await away("BG3"); await nap(1); jump(0); await nap(3)
+        // BG4: アプリが前にいるあいだに頼み、窓が出てから離れる BG5: 全画面で見ているときに離れる(iPhoneが自分で窓にし、戻ると全画面) BG6: 比べるため、頼むだけで待たない
+        await away("BG4", first: { if let w = y.debugFilm { Pip.ask(w) }; let t = CACurrentMediaTime(); while Pip.works, !Pip.on, CACurrentMediaTime() - t < 12 { await nap(0.1) } }); await nap(2)
+        func mode(_ m: String) async { _ = try? await y.debugFilm?.evaluateJavaScript("(v=>{v.webkitSetPresentationMode('\(m)');return 0})(document.querySelector('video'))"); await nap(6) }
+        await away("BG5", home: Pip.works ? "fullscreen" : "inline", first: { if Pip.works { await mode("fullscreen") } }); await mode("inline"); await away("BG6", quick: true); say("END")
+    }
     private func tour() async {
         var lines: [String] = [], way = "p"; let out = URL.documentsDirectory.appending(path: "tour.txt")
         func say(_ s: String) { lines.append(s); let all = lines.joined(separator: "\n"); Self.pen.async { try? all.write(to: out, atomically: true, encoding: .utf8) } }
@@ -452,6 +511,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
                 await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); x.debugSettings(); await until("Xでも設定の窓が出る", 40) { home.debugSheet != nil }; await nap(1); say("--- Xの設定の窓 \(home.debugSheet ?? .zero)"); home.dismiss(animated: false); await until("Xでも設定の窓が閉じる", 10) { home.debugSheet == nil }; await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
                 await swipe(1); await swipe(0); guard let y = sites[0] else { continue }; await show("yt"); await size("YouTube", y.debugWeb); await pull("yt", y.debugPuller, y.debugWeb) { y.debugState.rest }
                 y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 90) { y.sounding }; await nap(2); await show("film"); await size("動画", y.debugFilm); await turn(!land); await show("film-turned"); await turn(land); y.debugShrink(); await nap(1.5); await show("mini"); y.debugClose(); await nap(1)
+                y.debugSecret(); await until("シークレットモードになる", 60) { sites[0] !== y && sites[0]?.arrived == true && pan.isEnabled }; await show("yt-secret-word", 0.6); await show("yt-secret", 4.5); let edge = sites[0]?.debugGap ?? -1; say((edge > 3 ? "OK " : "NG ") + "シークレットモードのボタンが、隣のロゴと重ならない すきま\(edge)")
+                sites[0]?.debugSecret(); await until("シークレットモードを終わる", 60) { Accounts.secret == nil && sites[0]?.arrived == true && pan.isEnabled }; await nap(4)
             }
             await turn(false); await swipe(1); await show("ig-again")
             // ほかのアプリと並べた細い窓のまね(iPadだけ)。窓の幅を変えて、3つとも見る
@@ -658,6 +719,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         var inside: [String] { (self == .youtube ? ["youtube.com", "youtu.be"] : ["x.com", "twitter.com"]) + ["accounts.google.com", "accounts.google.co.jp", "appleid.apple.com"] }
     }
     private let whose: String   // この画面が、どのアカウントのものか
+    private let veiled: Bool, veil = UIButton(type: .system)   // veiled: シークレットモードの画面か veil: その切り替えのボタン
     private let kind: Kind, home: Browser, medal = Plate(), web: WKWebView
     let strip: Strip
     private let bar = UIView(), find = UIButton(type: .system), sift = UIButton(type: .system), face = UIButton(type: .custom); private var faceURL = "", turning = false, whole = false, rough = false; private lazy var pull = Pull(web); private var missed = false, lost = 0, turnAt = 0.0; private var top: NSLayoutConstraint!, state = ["mode": "bar"] as [String: Any]
@@ -688,7 +750,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         guard Pad.on, kind == .x else { return }; let big = path.range(of: "/(photo|video)/[0-9]", options: .regularExpression) != nil
         view.backgroundColor = big ? .black : bar.backgroundColor; for r in rails { r.isHidden = big; r.backgroundColor = light ? UIColor(white: 0, alpha: 0.08) : UIColor(white: 1, alpha: 0.16) }
     }
-    init(_ k: Kind, _ h: Browser) { let id = Accounts.now(k == .youtube ? "yt" : "x"); whose = id; kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(id, run: k == .x)); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
+    init(_ k: Kind, _ h: Browser) { let id = Accounts.now(k == .youtube ? "yt" : "x"); whose = id; veiled = k == .youtube && Accounts.secret != nil; kind = k; home = h; strip = Strip(at: k == .youtube ? 0 : 2); web = WKWebView(frame: .zero, configuration: h.made(id, run: k == .x)); super.init(nibName: nil, bundle: nil); page = Tab(web, k == .youtube ? "youtube" : "x", h) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = Browser.paper
@@ -701,6 +763,9 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         for (b, n, l) in [(sift, "line.3.horizontal.decrease", "フィルターの設定"), (find, "magnifyingglass", "検索")] { b.setImage(Symbols.get(n, 18, .regular), for: .normal); b.tintColor = .label; b.accessibilityLabel = l; b.isHidden = true }
         sift.addAction(UIAction { [weak self] _ in guard let self else { return }; self.home.settings(self.page) }, for: .touchUpInside)
         find.addAction(UIAction { [weak self] _ in self?.web.evaluateJavaScript("delete document.documentElement.dataset.nfBar;document.querySelector('.topbar-button-search-button')?.click();0"); self?.web.becomeFirstResponder() }, for: .touchUpInside)
+        // シークレットモードの切り替え(YouTubeだけ)。検索の左に置く
+        veil.setImage(Veil.icon(veiled ? 30 : 24, on: veiled), for: .normal); veil.tintColor = .label; veil.accessibilityLabel = "シークレットモード"; veil.accessibilityValue = veiled ? "入り" : "切り"; veil.isHidden = true; dock.veiled = veiled
+        veil.addAction(UIAction { [weak self] _ in self?.onAccount?(.secret) }, for: .touchUpInside)
         // Xの自分の絵。押すと、Xのメニュー(プロフィール・ブックマークなど)が開く
         face.setImage(Symbols.get("person.crop.circle", 22, .regular), for: .normal); face.tintColor = .label; face.accessibilityLabel = "プロフィールのメニュー"; face.isHidden = true
         face.addAction(UIAction { [weak self] _ in self?.web.evaluateJavaScript("dispatchEvent(new Event('nf-me'));0") }, for: .touchUpInside)
@@ -708,7 +773,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         let people = Accounts.menu(side) { [weak self] in self?.onAccount?($0) }; if kind == .x { face.menu = people; if let i = Accounts.face(side, whose) { face.setImage(i, for: .normal) } } else { dock.hold = people }
         bar.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(crested)))
         reels.translatesAutoresizingMaskIntoConstraints = false
-        for v in [web, reels, bar, medal, strip, sift, find, face, aback, dock] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
+        for v in [web, reels, bar, medal, strip, sift, find, veil, face, aback, dock] as [UIView] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         let g = view.safeAreaLayoutGuide; top = web.topAnchor.constraint(equalTo: g.topAnchor, constant: Strip.height); medal.backgroundColor = Browser.paper
         low = web.bottomAnchor.constraint(equalTo: kind == .youtube ? dock.topAnchor : view.bottomAnchor); dock.isHidden = kind == .x; dock.backgroundColor = Browser.paper; dock.onTap = { [weak self] in self?.tapped($0) }
         aback.setImage(Symbols.get("chevron.left", 19, .medium), for: .normal); aback.tintColor = .label; aback.accessibilityLabel = "戻る"; aback.isHidden = true; aback.addAction(UIAction { [weak self] _ in guard let self else { return }; if self.reels.isOpen { self.hideReels() } else { self.back() } }, for: .touchUpInside)
@@ -721,6 +786,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
             bar.topAnchor.constraint(equalTo: view.topAnchor), bar.bottomAnchor.constraint(equalTo: g.topAnchor, constant: Strip.height), bar.leadingAnchor.constraint(equalTo: view.leadingAnchor), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             strip.topAnchor.constraint(equalTo: g.topAnchor), strip.heightAnchor.constraint(equalToConstant: Strip.height), strip.leadingAnchor.constraint(equalTo: view.leadingAnchor), strip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             face.centerYAnchor.constraint(equalTo: strip.centerYAnchor), face.widthAnchor.constraint(equalToConstant: 44), face.heightAnchor.constraint(equalToConstant: 44),
+            veil.centerXAnchor.constraint(equalTo: find.centerXAnchor, constant: -44), veil.centerYAnchor.constraint(equalTo: strip.centerYAnchor), veil.widthAnchor.constraint(equalToConstant: 44), veil.heightAnchor.constraint(equalToConstant: 44),
             find.centerXAnchor.constraint(equalTo: lane.trailingAnchor, constant: -28), sift.widthAnchor.constraint(equalToConstant: 44), find.widthAnchor.constraint(equalToConstant: 44), sift.heightAnchor.constraint(equalToConstant: 44), find.heightAnchor.constraint(equalToConstant: 44), sift.centerYAnchor.constraint(equalTo: strip.centerYAnchor), find.centerYAnchor.constraint(equalTo: strip.centerYAnchor)])
         NSLayoutConstraint.activate(Pad.corner(aback, lane.leadingAnchor, in: view) + Pad.corner(face, lane.leadingAnchor, in: view) + (kind == .x ? [sift.centerXAnchor.constraint(equalTo: lane.trailingAnchor, constant: -28)] : Pad.corner(sift, lane.leadingAnchor, in: view)))
         if Pad.on, kind == .x { for (i, r) in rails.enumerated() { r.translatesAutoresizingMaskIntoConstraints = false; view.insertSubview(r, at: 0); NSLayoutConstraint.activate([r.topAnchor.constraint(equalTo: view.topAnchor), r.bottomAnchor.constraint(equalTo: view.bottomAnchor), r.widthAnchor.constraint(equalToConstant: 1), i == 0 ? r.trailingAnchor.constraint(equalTo: lane.leadingAnchor) : r.leadingAnchor.constraint(equalTo: lane.trailingAnchor)]) } }
@@ -738,8 +804,10 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         // 時計の後ろの色を、ページの上の段に合わせる
         bar.backgroundColor = Browser.paper; look = [web.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.dress() } }, web.observe(\.themeColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.tint() } }, web.observe(\.underPageBackgroundColor) { [weak self] _, _ in MainActor.assumeIsolated { self?.tint() } }]
         NotificationCenter.default.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        Trail.shared.note("\(side)を開き始めた 空き\(Room.free)MB"); cover(); web.alpha = 0; home.adopt(page) { [weak self] in self?.heard($0) }; web.load(URLRequest(url: Accounts.start(side) ?? kind.url))
+        if kind == .youtube { NotificationCenter.default.addObserver(self, selector: #selector(leaving), name: UIScene.willDeactivateNotification, object: nil); NotificationCenter.default.addObserver(self, selector: #selector(came), name: UIApplication.didBecomeActiveNotification, object: nil) }
+        Trail.shared.note("\(side)を開き始めた 空き\(Room.free)MB"); cover(); web.alpha = 0; home.adopt(page) { [weak self] in self?.heard($0) }; web.load(URLRequest(url: first))
     }
+    private var first: URL { Accounts.start(side) ?? kind.url }
     /// 用意ができるまでの覆い。前回の一番上の画面を、なければロゴを出す
     private var ghost: UIImageView?, kept = false; private(set) var shotAt = -Double.infinity   // shotAt: 最後に写しを取った時刻
     private var side: String { kind == .x ? "x" : "yt" }
@@ -755,7 +823,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private func uncover() { guard let g = ghost else { return }; ghost = nil; dress(); UIView.animate(withDuration: 0.25, animations: { g.alpha = 0 }) { _ in g.removeFromSuperview() } }
     /// 一番上を見ているとき、その画面を取っておく(次に開いたとき、すぐ出すため)
     func keep() {
-        guard web.alpha == 1, ghost == nil, stale == nil, !turning, !pull.busy, !pull.rising, path == (kind == .x ? "/home" : "/"), !reels.isOpen, cinema?.mode ?? .closed == .closed, state["mode"] as? String == "bar", (state["n"] as? Double ?? 0) > 0 || state["feed"] as? Bool == true, web.scrollView.contentOffset.y < 60, view.window != nil, !view.isHidden else { return }
+        guard !veiled, web.alpha == 1, ghost == nil, stale == nil, !turning, !pull.busy, !pull.rising, path == (kind == .x ? "/home" : "/"), !reels.isOpen, cinema?.mode ?? .closed == .closed, state["mode"] as? String == "bar", (state["n"] as? Double ?? 0) > 0 || state["feed"] as? Bool == true, web.scrollView.contentOffset.y < 60, view.window != nil, !view.isHidden else { return }
         let c = WKSnapshotConfiguration(), y = pull.top, dark = traitCollection.userInterfaceStyle == .dark; c.rect = CGRect(x: 0, y: y, width: web.bounds.width, height: web.bounds.height - y); c.afterScreenUpdates = false; kept = true; shotAt = CACurrentMediaTime()
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0; if (bar.backgroundColor ?? Browser.paper).resolvedColor(with: traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a) { UserDefaults.standard.set([Double(r), Double(g), Double(b)], forKey: toneKey) }
         LastScreen.take(web, c, side: side, dark: dark, id: whose) { [weak self] in self?.shotAt = -.infinity }   // 残せなかったら、次の機会にすぐ撮り直す
@@ -803,6 +871,25 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         // 音の出ている動画がなければ、すぐに終える(アプリを離れた直後に動き続けると、次に開いたアプリのじゃまになる)
         let end = UIApplication.shared.brief(8), js = "(()=>{const on=[...document.querySelectorAll('video')].some(v=>!v.muted&&v.currentTime>0&&!v.ended);if(on)dispatchEvent(new Event('nf-bg'));return on})()"; var none = false
         Task { for _ in 0..<12 where !none { w.evaluateJavaScript(js) { r, _ in if r as? Bool == false { none = true } }; try? await Task.sleep(for: .milliseconds(300)) }; end() }
+    }
+    /// アプリを離れるとき、流れている動画を小さな窓に移す。戻ったら、元の場所で続ける(App/Pip.swift)。これは、画面が離れる直前に呼ばれる。
+    /// 窓を出すのは、下の端から払って閉じるときだけ(ホームボタンのある機種では見分けられないので、いつも)。画面を消したとき、通知を引き下ろしたとき、電話がかかったときなどは、窓を出さずに音だけを流し続ける
+    @objc private func leaving(_ n: Notification) {
+        guard sounding, let w = film?.web, let win = view.window, win.windowScene === n.object as? UIWindowScene else { return }; var go = Room.homing || win.safeAreaInsets.bottom == 0
+        #if DEBUG
+        go = go || Pip.debugAny
+        #endif
+        if !go { Trail.shared.note(String(format: "小窓は頼まない 最後の指は%.1f秒前、下から%.0f", min(999, CACurrentMediaTime() - Room.press.at), Double(min(9999, Room.press.foot)))) }   // 払って閉じたのに窓が出なかったと言われたら、ここで分かる
+        Pip.leave(w, show: go)
+    }
+    @objc private func came() { if let w = film?.web { Pip.close(w) { [weak self] in self?.mend(w) } } }
+    /// 小さな窓が、出る途中で止まったとき。同じ動画を、同じ所から開き直す(止まったままの窓は、ページを手放すと片付く)
+    private func mend(_ w: WKWebView) {
+        guard film?.web === w, let m = cinema?.mode, m != .closed else { return }
+        Task {
+            let p = (try? await w.evaluateJavaScript("(v=>{const u=new URL(location.href);u.searchParams.set('t',Math.floor(v?.currentTime||0)+'s');return u.pathname+u.search})(document.querySelector('video'))")) as? String ?? ""
+            guard film?.web === w else { return }; dropFilm(); guard p.hasPrefix("/watch") else { return }; play(p, [:]); if m == .mini { cinema?.shrink() }
+        }
     }
     // MARK: 開く・戻る
     private func slid(_ k: String, _ d: [String: Any]) {
@@ -905,7 +992,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
             self.home.front = m == .full ? t : self.page; UIView.animate(withDuration: 0.25) { self.setNeedsStatusBarAppearanceUpdate() }
         }
         home.adopt(t) { [weak self, weak c] d in guard let self, let c else { return }
-            if let u = d["away"] as? String { c.shrink(); self.away(u); return }
+            if let u = d["away"] as? String { c.shrink(); self.away(u); return }; if d["pip"] != nil { Pip.heard(d, w); return }
             self.warm = true; c.heard(d)
         }
         w.still(true)
@@ -926,12 +1013,14 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         if u.host?.hasSuffix("youtube.com") == true { if u.path == "/redirect" { if let q = URLComponents(url: u, resolvingAgainstBaseURL: true)?.queryItems?.first(where: { $0.name == "q" })?.value, let x = URL(string: q) { _ = stay(x) } } else { go(u.path + (u.query.map { "?" + $0 } ?? "")) } }
         else if stay(u) { web.load(URLRequest(url: u)) }
     }
-    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if let c = cinema { c.safe = view.safeAreaInsets.top; c.foot = view.safeAreaInsets.bottom + Dock.height; c.fit() } }
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if let c = cinema { c.safe = view.safeAreaInsets.top; c.foot = view.safeAreaInsets.bottom + Dock.height; c.fit() }; seat() }
+    /// シークレットモードのボタン。iPadで細い窓にしたときは、隣のロゴに重なるので引っ込める(マイページの長押しからは、いつでも切り替えられる)
+    private func seat() { let off = find.isHidden || lane.layoutFrame.width < 374; if veil.isHidden != off { veil.isHidden = off } }
     private func dress() {
         if let a = awayFrom, !reels.isOpen { if path != a { went = true } else if went { awayFrom = nil; showReels(nil); return } }
         let host = web.url?.host ?? "", mine = kind.inside.prefix(2).contains { host == $0 || host.hasSuffix("." + $0) } || host.isEmpty
         let m = reels.isOpen ? "none" : mine ? state["mode"] as? String ?? "bar" : "none", n = CGFloat(truncating: state["n"] as? NSNumber ?? 0)
-        strip.isHidden = m != "bar"; bar.isHidden = m != "bar"; sift.isHidden = m != "bar"; find.isHidden = kind == .x || m != "bar"; face.isHidden = kind != .x || m != "bar" || (n == 0 && state["feed"] as? Bool != true && ghost == nil); face.showsMenuAsPrimaryAction = n == 0; find.alpha = state["find"] as? Bool == true ? 1 : 0
+        strip.isHidden = m != "bar"; bar.isHidden = m != "bar"; sift.isHidden = m != "bar"; find.isHidden = kind == .x || m != "bar"; seat(); face.isHidden = kind != .x || m != "bar" || (n == 0 && state["feed"] as? Bool != true && ghost == nil); face.showsMenuAsPrimaryAction = n == 0; find.alpha = state["find"] as? Bool == true ? 1 : 0
         let back = pill.show(!host.isEmpty && !reels.isOpen && (!mine || (kind == .x && signing)))
         page.free = !mine; if !mine { LastScreen.clear(side: side, id: whose); uncover() }; if web.isOpaque == mine { web.isOpaque = !mine; web.backgroundColor = mine ? .clear : .white; web.scrollView.backgroundColor = web.backgroundColor; web.overrideUserInterfaceStyle = mine ? .unspecified : .light; if mine { tint() } else { shade(.white) } }   // AppleやGoogleのログイン画面は地の色を持たないことがあり、黒い地に黒い字になる
         if kind == .youtube {
@@ -957,7 +1046,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         return UIColor(red: p[0] / 255, green: p[1] / 255, blue: p[2] / 255, alpha: 1)
     }
     private func shade(_ c: UIColor) {
-        view.backgroundColor = c; bar.backgroundColor = c; pull.paper = c; defer { dress() }; defer { for v in [strip, sift, find, face, aback] { v.overrideUserInterfaceStyle = light ? .light : .dark } }; var w: CGFloat = 0, a: CGFloat = 0; light = c.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a) && w > 0.55
+        view.backgroundColor = c; bar.backgroundColor = c; pull.paper = c; defer { dress() }; defer { for v in [strip, sift, find, veil, face, aback] { v.overrideUserInterfaceStyle = light ? .light : .dark } }; var w: CGFloat = 0, a: CGFloat = 0; light = c.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a) && w > 0.55
     }
     override var preferredStatusBarStyle: UIStatusBarStyle { watching ? .lightContent : reels.isOpen ? .lightContent : web.alpha == 0 && ghost == nil ? .default : light ? .darkContent : .lightContent }
     private func settled() { let s = stale; stale = nil; turning = false; whole = false; if s != nil || pull.busy { pull.finish(s) { [weak self] in self?.dress(); self?.tint() } } }   // 読み直しの待ちを片付ける
@@ -989,7 +1078,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     /// ほかのSNSを見ているあいだ、一覧のページを窓から外して休ませる(App/Nap.swift)。小窓の動画は別のページなので、音は止まらない
     func nap(_ yes: Bool) { if !yes { web.wake() } else if !shown, arrived, ghost == nil, stale == nil, !turning, !pull.busy, !pull.rising { web.nap(); if cinema?.mode == .closed { film?.web.nap() } } }
     var list: WKWebView { web }
-    private func dropFilm() { if let f = film { home.release(f) }; cinema?.removeFromSuperview(); film = nil; cinema = nil; warm = false }
+    private func dropFilm() { if let f = film { Pip.forget(); home.release(f) }; cinema?.removeFromSuperview(); film = nil; cinema = nil; warm = false }
     func pause(_ yes: Bool) {
         shown = !yes; let m = cinema?.mode ?? .closed; web.still(yes || m != .closed || reels.isOpen); reels.pause(yes)
         // 小窓の音は、ほかのSNSへ移っても続ける。アプリに届いている「再生中」は、いちど閉じて戻ったあとには古いことがある(試験 #51)。止める前に、ページへ直接たしかめる
@@ -1007,8 +1096,13 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         guard let u = a.request.url else { return .cancel }
         guard let f = a.targetFrame else { return .allow }
         if !f.isMainFrame || ["about", "blob", "data"].contains(u.scheme) { return .allow }
-        if w === web, pushy(u) { return .cancel }
+        if w === web, pushy(u) { return .cancel }; if barred(w, u) { return .cancel }
         return stay(u) ? .allow : .cancel
+    }
+    /// シークレットモードのあいだは、ログインへ進ませない(ログインすると、見たものがそのアカウントに残る)。開いている途中に、YouTubeが自分でたしかめに行く分は通す
+    private func barred(_ w: WKWebView, _ u: URL) -> Bool {
+        guard veiled, ["accounts.google.com", "accounts.google.co.jp"].contains(u.host ?? ""), w !== web || web.alpha == 1 else { return false }
+        Word.show("シークレットモードのあいだは、ログインできません", in: view, foot: Dock.height); return true
     }
     /// ログイン前のXは、投稿を押すとApp Storeへ飛ばそうとする。同じ投稿のふつうのページを、ここで開く
     private func pushy(_ u: URL) -> Bool {
@@ -1026,14 +1120,14 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
         let e = e as NSError; if e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" { return }
         if reels.has(w) { hideReels(); reels.clear() } else if w === film?.web { cinema?.close(); dropFilm() }; fresh = false; settled(); medal.stopAnimating(); uncover(); guard shown, presentedViewController == nil else { return }
         let a = UIAlertController(title: "開けませんでした", message: e.localizedDescription, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "もう一度", style: .default) { [weak self] _ in guard let self else { return }; self.medal.startAnimating(); self.web.load(URLRequest(url: self.web.url ?? self.kind.url)) })
+        a.addAction(UIAlertAction(title: "もう一度", style: .default) { [weak self] _ in guard let self else { return }; self.medal.startAnimating(); self.web.load(URLRequest(url: self.web.url ?? self.first)) })
         a.addAction(UIAlertAction(title: "閉じる", style: .cancel)); present(a, animated: true)
     }
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { Trail.shared.note("\(kind)のページが落ちた \(w === web ? "一覧" : w === film?.web ? "動画" : "ショート")\(shown && !early ? "" : "(裏)") 空き\(Room.free)MB"); Room.fell(); if reels.has(w) { reels.died(w); return }; if w === film?.web { cinema?.close(); dropFilm(); return }; if w !== web { return }; fresh = false; settled(); web.alpha = 0; page.past = []; if shown, !early { cover(); w.reload() } else { dead = true } }
     // GoogleやAppleでのログインは、小さな窓を開いて結果を元の画面へ返す
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let u = a.request.url, u.scheme != "about", u.absoluteString != "" {
-            if w === web, pushy(u) { return nil }
+            if w === web, pushy(u) { return nil }; if barred(w, u) { return nil }
             if !fits(u) { _ = stay(u); return nil }
             // ログインの画面から開く窓は、行き先がXの中でも別の窓にする(そこからAppleへ進み、結果を元の画面へ返すため。同じ画面で開くと返す先がなくなる)
             let signing = ["/login", "/i/flow", "/i/jf", "/account"].contains { w.url?.path.hasPrefix($0) == true }
@@ -1065,6 +1159,10 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var debugGhost: Bool { ghost != nil }
     func debugSettings() { sift.sendActions(for: .touchUpInside) }
     var debugSift: Bool { !sift.isHidden && sift.alpha > 0 && sift.superview != nil }
+    /// シークレットモードのボタンの様子と、隣のロゴとのすきま(検索とのすきまも見て、狭いほう)
+    var debugVeil: String { veil.isHidden || veil.alpha == 0 ? "なし" : (veil.accessibilityValue ?? "-") }
+    var debugGap: CGFloat { let w: CGFloat = veiled ? 15 : 12; return min(veil.center.x - w - strip.convert(CGPoint(x: strip.debugEdge, y: 0), to: view).x, find.center.x - 12 - veil.center.x - w) }
+    func debugSecret() { veil.sendActions(for: .touchUpInside) }
     func debugHome() { heard(["home": true, "top": Double(web.bounds.height - 80)]) }
     var debugTrace: [CGFloat] { pull.trace }
     var debugPuller: Pull { pull }

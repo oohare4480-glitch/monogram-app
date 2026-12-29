@@ -51,6 +51,17 @@ import WebKit
     /// ページが落ちた。アプリを離れているあいだや、戻った直後に届いたものは、ほかのアプリのために片付けられただけなので、数えない
     static func fell() { if UIApplication.shared.applicationState == .active, CACurrentMediaTime() - came > 3 { short() } }
     static var came = 0.0   // アプリが表に出た時刻
+    /// 最後に指が触れた時刻と、画面の上の端・下の端からの距離
+    static var press = (at: -100.0, top: CGFloat.infinity, foot: CGFloat.infinity)
+    /// 下の端から払って、アプリを閉じようとしているところか。画面を消すボタン、上から引き下ろす通知やコントロールセンター、電話などで離れるときと見分ける
+    static var homing: Bool {
+        #if DEBUG
+        let most = 15.0   // 模擬機は遅く、払ってから閉じるまでに10秒かかることがある
+        #else
+        let most = 3.0
+        #endif
+        return press.foot < 44 && CACurrentMediaTime() - press.at < most
+    }
     /// 画面が止まるまで、長くても3分待つ
     static func calm() async { var n = 0; while n < 9, !(await quiet()) { n += 1 } }
 
@@ -82,7 +93,9 @@ import WebKit
 /// 指が画面に触れているかだけを見る係。自分からは何も始めず、ほかの動きのじゃまもしない
 final class Feel: UIGestureRecognizer {
     init() { super.init(target: nil, action: nil); cancelsTouchesInView = false; delaysTouchesEnded = false }
-    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) { Room.finger = true }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) {
+        Room.finger = true; guard let w = view?.window, let y = t.first?.location(in: w).y else { return }; Room.press = (CACurrentMediaTime(), y, w.bounds.height - y)
+    }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { left(e) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { left(e) }
     private func left(_ e: UIEvent) { if (e.touches(for: self) ?? []).allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) { state = .failed } }   // 最後の1本が離れたら、次に備える

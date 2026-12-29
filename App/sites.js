@@ -30,7 +30,9 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   // ---- ショートを見る画面。アプリが前・今・次の3枚を開き、最初の住所に #nfreel を付ける(App/Reels.swift)
   let reel = false; try { if (location.hash.startsWith("#nfreel")) sessionStorage.nfreel = "1"; reel = YT && sessionStorage.nfreel === "1"; } catch {}
   // 目印は、読んだらすぐ住所から消す。残したままだと、YouTubeは「開きたい住所と違う」とみて、同じ動画をもう一度読み込む。流れ始めた動画が数秒で始め直しになり、戻した音もまた消されていた(2026-12-29に、本物のページで確かめた。目印なしなら1回しか読み込まない)
-  if (/^#nf(player|reel)/.test(location.hash)) try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+  // ---- シークレットモード(App/Accounts.swift)。最初の住所に #nfsecret が付く。使い捨ての保存場所なので、印を控えておけば、同じ場所を使う動画やショートの画面からも見え、終わると場所ごと消える。拡張機能は、この印があれば「見た絵の覚え」を残さない(tools/build_ext.py)
+  try { if (location.hash === "#nfsecret") localStorage.setItem("nf-secret", "1"); } catch {}
+  if (/^#nf(player|reel|secret)/.test(location.hash)) try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
   const say = (v) => h?.postMessage(v).catch(() => {});
   // フィルターの設定の印。設定が決まったとき・変わったときに、拡張機能が html に書いて知らせてくる。アプリは、変わっていたら、前の設定で撮った画面の写し(次に開いた直後に出す絵)を捨てる
   addEventListener("nf-rule", () => window.webkit?.messageHandlers?.nfrule?.postMessage(D.documentElement.dataset.nfRule || "").catch(() => {}));
@@ -219,7 +221,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
     if (film) return movie(); if (reel) return reelState();
     const p = location.pathname; if (!ready) { if (!laid && D.querySelector(CARD)) laid = performance.now(); if (!crested && !YT && p === "/home" && crest()) crested = performance.now(); }
-    ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > (!YT && /^\/(login|i\/(flow|jf))/.test(p) && D.querySelector("input") ? 0 : 40) && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"]')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
+    ready ||= !!D.body && (YT || p !== "/home" || (!!D.querySelector("article") && (crest() || performance.now() - (posts ||= performance.now()) > 700)) || performance.now() > 6000) && judged() && (D.body.innerText || "").replace(/\s/g, "").length > (!YT && /^\/(login|i\/(flow|jf))/.test(p) && D.querySelector("input") ? 0 : 40) && (!YT || performance.now() > 5000 || !/^\/($|results|feed)/.test(p) || [...D.querySelectorAll('.page-container a[href*="/watch"], .page-container a[href*="/shorts/"], .page-container a[href*="ServiceLogin"], .page-container ytm-feed-nudge-renderer')].some((a) => a.getBoundingClientRect().height > 0));   // 起動画面(ロゴだけ)のあいだは、まだ見せない
     if (YT) {
       if (loud && /^\/shorts\//.test(p)) { const v = D.querySelector("#movie_player video"), m = D.querySelector("#movie_player"); if (v?.currentTime > 0 && !v.paused) { loud = false; try { if (m.isMuted?.()) m.unMute(); } catch {} } }   // 自分で開いたショートは、音を出す
       if (/^\/shorts\//.test(p)) return { mode: "none", ready };   // ショートの最中は、位置を測らない(払っている途中の引っかかりになる)
@@ -315,21 +317,29 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       scrollTo(0, 0); tapAt = 0; go("/"); setTimeout(look, 50);
     });
   }
+  // ---- アプリを閉じると、動画は小さな窓に移る(App/Pip.swift が頼む)。窓に移った・戻ったことは、アプリにだけ伝える。YouTubeに伝わると、自分で元の大きさに戻してしまうことがある
+  // nfHold: 窓を頼まれた直後に、このページを止めておく長さ(ミリ秒)。iPhoneが「窓を出してよい」と返事をする前に、窓を始めてしまわないため
+  if (film) for (const n of ["webkitpresentationmodechanged", "enterpictureinpicture", "leavepictureinpicture"]) addEventListener(n, (e) => {
+    e.stopImmediatePropagation(); const v = e.target, m = v.webkitPresentationMode || "", t = performance.now(), hold = v.nfHold || 0; say({ pip: m, ev: n });
+    if (hold && m === "picture-in-picture") { v.nfHold = 0; while (performance.now() - t < hold); }
+  }, true);
   // ---- アプリを閉じても、画面を消しても、音のある動画を流し続ける(YouTubeの動画と、音を出しているXの動画。ショートは除く)
   if (h && (film || !YT)) {
     const P = Document.prototype, real = Object.getOwnPropertyDescriptor(P, "visibilityState")?.get, M = HTMLMediaElement.prototype, play0 = M.play, pause0 = M.pause, now = () => performance.now();
     if (real) {
-      const gone = () => real.call(D) !== "visible"; let cur = null, ran = -1e9, left = -1e9, asked = -1e9, cut = -1e9, keep = false, shut = false;
+      const gone = () => real.call(D) !== "visible"; let cur = null, ran = -1e9, left = -1e9, asked = -1e9, cut = -1e9, keep = false, shut = false, box = -1e9;   // box: 最後に、小さな窓に出ていた時刻
       // 流し続けているあいだだけ、ページには「見えている」と伝える(ページ自身が止めてしまうため)
       Object.defineProperty(P, "visibilityState", { configurable: true, enumerable: true, get() { return keep ? "visible" : real.call(this); } });
       Object.defineProperty(P, "hidden", { configurable: true, enumerable: true, get() { return keep ? false : real.call(this) !== "visible"; } });
       const loud = (v) => !v.muted && v.volume > 0;
-      const back = () => { if (keep && (gone() || shut) && cur?.isConnected && cur.paused && !cur.ended && now() - left < 6000) play0.call(cur).catch(() => {}); };   // iPhoneが止めた分だけを、続きから流す
+      const boxed = () => { if (cur?.webkitPresentationMode === "picture-in-picture") box = now(); return now() - box < 1000 && now() - left > 1500; };   // 小さな窓が出ているあいだか、閉じた直後に止まったら、窓の一時停止か×を押したということ。続きは流さない
+      const back = () => { if (keep && !boxed() && (gone() || shut) && cur?.isConnected && cur.paused && !cur.ended && now() - left < 6000) play0.call(cur).catch(() => {}); };   // iPhoneが止めた分だけを、続きから流す
       M.pause = function () { if (this === cur && !this.paused) { if (keep && gone() && now() - left < 1000) return; asked = now(); if (gone()) keep = false; } return pause0.apply(this, arguments); };
       M.play = function () { if (this === cur && gone()) { keep = true; } return play0.apply(this, arguments); };
-      for (const n of ["playing", "timeupdate"]) D.addEventListener(n, (e) => { const v = e.target; if (v instanceof HTMLVideoElement && !v.paused && loud(v)) { cur = v; ran = now(); } }, true);
+      for (const n of ["playing", "timeupdate"]) D.addEventListener(n, (e) => { const v = e.target; if (v instanceof HTMLVideoElement && !v.paused && loud(v)) { cur = v; ran = now(); boxed(); } }, true);
       // iPhoneは、アプリが閉じ始めたところで先に動画を止め、少したってから「画面が隠れた」と伝えてくる。だれも頼んでいないのに止まった時刻を覚えておく
-      D.addEventListener("pause", (e) => { if (e.target !== cur) return; if (asked < ran) cut = now(); if (gone()) back(); }, true);
+      D.addEventListener("pause", (e) => { if (e.target !== cur) return; if (asked < ran) cut = now(); if (!gone()) return; if (boxed()) say({ pip: "picture-in-picture", ev: "pause" }); back(); }, true);
+      addEventListener("nf-lock", () => { if (gone() && cur?.isConnected && cur.paused && !cur.ended) play0.call(cur).catch(() => {}); });   // 小さな窓が出たまま画面を消すと、iPhoneが動画を止める。アプリが「画面を消したから」と見分けたら、続きを流す
       addEventListener("visibilitychange", (e) => {
         shut = false; if (!gone()) { keep = false; return; }
         left = now(); keep = !!cur?.isConnected && !cur.ended && asked < ran && (left - ran < 1500 || (cut > ran - 1000 && left - cut < 8000)); if (!keep) return;

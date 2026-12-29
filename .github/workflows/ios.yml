@@ -11,12 +11,12 @@ on:
       mode:
         description: "build=作れるか試すだけ(Apple の鍵は使わない) / test=にせのサイトとiPhoneの模擬機で動かして確かめる / finger=指と同じ触り方で試して、動きをコマ送りの写真にする / upload=署名して TestFlight に上げる"
         type: choice
-        options: [build, test, finger, pad, first, tour, tour-real, real, shorts, read, tate, upload]
+        options: [build, test, finger, pad, first, tour, tour-real, real, shorts, read, tate, pip, lock, upload]
         default: build
       mac:
-        description: "使う Mac。macos-26(Apple のチップ)が混んでいるときは、macos-15(Apple のチップ)か、Intel の macos-26-intel(模擬機の動きは、とても遅い)"
+        description: "使う Mac。macos-26(Apple のチップ)が混んでいるときは、macos-15(Apple のチップ)か、Intel の macos-26-intel(模擬機の動きは、とても遅い)。xcode-27 は、iOS 27 の模擬機が入った Mac"
         type: choice
-        options: [macos-26, macos-15, macos-26-intel]
+        options: [macos-26, macos-15, macos-26-intel, xcode-27]
         default: macos-26
 
       pad:
@@ -45,6 +45,12 @@ jobs:
       - name: 新しい Xcode を選ぶ
         if: inputs.mac == 'macos-15'
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -vi -e beta -e rc | sort -V | tail -1)" && xcodebuild -version
+
+      - name: iOS 27 の Xcode を選ぶ(まだ正式に出ていない版は、模擬機が入っていないので使わない)
+        if: inputs.mac == 'xcode-27'
+        run: |
+          for v in 27.9 27.8 27.7 27.6 27.5 27.4 27.3 27.2 27.1; do x=/Applications/Xcode_$v.app; [ -e "$x" ] || continue; case "$(readlink -f "$x")" in *andidate*|*eta*) continue;; esac; sudo xcode-select -s "$x"; break; done
+          xcodebuild -version; xcrun simctl list runtimes
 
       - name: 作れるか試す(鍵は使わない)
         if: inputs.mode == 'build'
@@ -83,6 +89,10 @@ jobs:
         run: |
           mkdir -p build/sim/out && python3 tools/build_ext.py && swiftc -O -swift-version 5 -parse-as-library tools/cloud/sim/read.swift App/TextReader.swift -o build/sim/read
           build/sim/read tools/cloud/sim/img/tate build/sim/out/read.json && node tools/cloud/sim/read.js build/sim/out/read.json App/ext | tee build/sim/out/tate.txt; exit "${PIPESTATUS[0]}"
+
+      - name: アプリを閉じたとき、動画が小さな窓に移るかを見る(鍵は使わない)
+        if: inputs.mode == 'pip' || inputs.mode == 'lock'
+        run: bash tools/cloud/sim/pip.sh ${{ inputs.mode }}
 
       - name: 署名して TestFlight に上げる
         if: inputs.mode == 'upload'

@@ -4,7 +4,7 @@ import WebKit
 @main final class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        Trail.shared.begin(); Accounts.sweep(); window = UIWindow(frame: UIScreen.main.bounds)
+        Trail.shared.begin(); Accounts.begin(); window = UIWindow(frame: UIScreen.main.bounds)
         window?.rootViewController = Deck(); window?.makeKeyAndVisible()
         return true
     }

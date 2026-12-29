@@ -7,19 +7,19 @@ import WebKit
 enum Accounts {
     /// id が空のものは、最初からある保存場所。signed は、ログインできたのを一度でも見たか
     struct One: Codable, Equatable { var id = "", name = "", signed = false }
-    enum Pick { case to(String), add, back, drop(String) }
+    enum Pick { case to(String), add, back, drop(String), secret }
     static let sides = ["yt", "ig", "x"], titles = ["yt": "YouTube", "ig": "インスタ", "x": "X"]
     private static let hosts = ["yt": ["youtube.com", "google.com", "google.co.jp", "googlevideo.com", "ytimg.com"], "ig": ["instagram.com", "facebook.com", "cdninstagram.com", "fbcdn.net"], "x": ["x.com", "twitter.com", "twimg.com"]]
     private static var box: UserDefaults { .standard }
 
     static func list(_ s: String) -> [One] { box.data(forKey: "accounts-" + s).flatMap { try? JSONDecoder().decode([One].self, from: $0) } ?? [One()] }
     private static func keep(_ l: [One], _ s: String) { if l != list(s) { box.set(try? JSONEncoder().encode(l), forKey: "accounts-" + s) } }
-    static func now(_ s: String) -> String { box.string(forKey: "account-" + s) ?? "" }
+    static func now(_ s: String) -> String { if s == "yt", let n = secret { return n }; return box.string(forKey: "account-" + s) ?? "" }
     static func one(_ s: String) -> One { let n = now(s); return list(s).first { $0.id == n } ?? One(id: n) }
     static func title(_ a: One, _ s: String) -> String { a.name.isEmpty ? (a.signed || a.id.isEmpty ? "アカウント\((list(s).firstIndex(of: a) ?? 0) + 1)" : "ログインの途中") : a.name }
-    static func pick(_ s: String, _ id: String) { box.set(now(s), forKey: "accountWas-" + s); box.set(id, forKey: "account-" + s) }
+    @MainActor static func pick(_ s: String, _ id: String) { if s == "yt" { hide(false) }; box.set(now(s), forKey: "accountWas-" + s); box.set(id, forKey: "account-" + s) }
     /// 新しいアカウントの場所を作って、そこへ移る。ログインしないまま残っている場所があれば、それを使う
-    static func add(_ s: String) {
+    @MainActor static func add(_ s: String) {
         var l = list(s); if let a = l.first(where: { !$0.id.isEmpty && !$0.signed }) { pick(s, a.id); return }
         let a = One(id: UUID().uuidString); l.append(a); keep(l, s); pick(s, a.id)
     }
@@ -32,10 +32,23 @@ enum Accounts {
     }
     /// 足したばかりのアカウントは、ログインの画面から開く
     static func start(_ s: String) -> URL? {
+        if s == "yt", secret != nil { return URL(string: "https://m.youtube.com/#nfsecret") }   // 印は App/sites.js が読んで、すぐ消す
         let a = one(s); guard !a.id.isEmpty, !a.signed else { return nil }
         return URL(string: ["x": "https://x.com/i/flow/login", "ig": "https://www.instagram.com/accounts/login/", "yt": "https://accounts.google.com/ServiceLogin?service=youtube&hl=ja&continue=https%3A%2F%2Fm.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26hl%3Dja%26next%3D%252F"][s]!)
     }
     @MainActor static func store(_ id: String) -> WKWebsiteDataStore { UUID(uuidString: id).map { WKWebsiteDataStore(forIdentifier: $0) } ?? .default() }
+
+    // MARK: シークレットモード(YouTubeだけ)
+    /// 入りのあいだだけ使う、使い捨ての保存場所の番号。アカウントの一覧には入れない。覚えておかないので、アプリを開き直すと、いつも切りに戻る。
+    /// ログインしていない、まっさらなYouTubeになるので、見た動画も検索も、今のアカウントの履歴やおすすめに残らない。このiPhoneの中にも、画面の写し・見た絵の覚えを残さない(Site.keep と tools/build_ext.py)
+    private(set) static var secret: String?
+    /// 切ると、そのあいだの記録(YouTubeが置いた控え・検索・見たもの)を、場所ごと消す
+    @MainActor static func hide(_ yes: Bool) {
+        if yes, secret == nil { let n = UUID().uuidString; secret = n; box.set(n, forKey: "secretPlace") }   // 途中でアプリが落ちても、次に開いたときに消せるように、番号だけ控えておく
+        else if !yes, let n = secret { secret = nil; box.removeObject(forKey: "secretPlace"); trash.append(n); sweep() }
+    }
+    /// 起動したとき。前に消せなかった場所と、シークレットモードのまま終わったときの場所を消す
+    @MainActor static func begin() { if let n = box.string(forKey: "secretPlace") { box.removeObject(forKey: "secretPlace"); trash.append(n) }; sweep() }
 
     // MARK: 小さな絵
     private static func file(_ s: String, _ id: String) -> URL { URL.applicationSupportDirectory.appending(path: "accounts/\(s)-\(id.isEmpty ? "main" : id).png") }
@@ -73,12 +86,13 @@ enum Accounts {
     // MARK: 選ぶ
     /// 長押しで出すメニュー。開くたびに、今の一覧から作り直す
     @MainActor static func menu(_ s: String, _ on: @escaping (Pick) -> Void) -> UIMenu {
-        UIMenu(title: "\(titles[s]!)のアカウント", children: [UIDeferredMenuElement.uncached { done in MainActor.assumeIsolated {
+        UIMenu(title: s == "yt" && secret != nil ? "シークレットモード中です。見た動画や検索は、履歴に残りません" : "\(titles[s]!)のアカウント", children: [UIDeferredMenuElement.uncached { done in MainActor.assumeIsolated {
             let l = list(s), n = now(s), blank = UIImage(systemName: "person.crop.circle")
             var a: [UIMenuElement] = l.map { x in UIAction(title: title(x, s), image: face(s, x.id) ?? blank, state: x.id == n ? .on : .off) { _ in on(.to(x.id)) } }
             a.append(UIMenu(options: .displayInline, children: [UIAction(title: "アカウントを追加", image: UIImage(systemName: "plus")) { _ in on(.add) }]))
+            if s == "yt" { let hid = secret != nil; a.append(UIMenu(options: .displayInline, children: [UIAction(title: hid ? "シークレットモードを終わる" : "シークレットモードにする", image: Veil.icon(22, on: hid)) { _ in on(.secret) }])) }
             let rest = l.filter { $0.id != n }
-            if !rest.isEmpty { a.append(UIMenu(title: "アカウントを外す", image: UIImage(systemName: "minus.circle"), children: rest.map { x in UIAction(title: title(x, s), image: face(s, x.id) ?? blank, attributes: .destructive) { _ in on(.drop(x.id)) } })) }
+            if !rest.isEmpty, s != "yt" || secret == nil { a.append(UIMenu(title: "アカウントを外す", image: UIImage(systemName: "minus.circle"), children: rest.map { x in UIAction(title: title(x, s), image: face(s, x.id) ?? blank, attributes: .destructive) { _ in on(.drop(x.id)) } })) }
             done(a)
         } }])
     }

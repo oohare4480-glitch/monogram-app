@@ -8,8 +8,8 @@ cd "$(dirname "$0")/../../.."; W="$PWD/build/sim"; O="$W/out"; B=com.yoshihama.c
 printf '127.0.0.1 %s\n' "www.instagram.com instagram.com i.instagram.com" | sudo tee -a /etc/hosts >/dev/null   # 念のため、本物のインスタへの道をふさぐ
 python3 tools/build_ext.py --probe   # フィルターが何に時間を使ったかも測る
 U=$(xcrun simctl list devices available -j | python3 -c "
-import json,sys
-d=json.load(sys.stdin)['devices']; c=[(k.split('iOS-')[1].split('-'),v['name'],v['udid']) for k,l in d.items() if 'iOS-' in k for v in l if v['name'].startswith('iPhone')]
+import json,re,sys
+d=json.load(sys.stdin)['devices']; c=[(m[1].split('-'),v['name'],v['udid']) for k,l in d.items() for m in [re.search(r'\.iOS-([0-9-]+)$', k)] if m for v in l if v['name'].startswith('iPhone')]
 best=max([int(x) for x in a[0]] for a in c); c=[a for a in c if [int(x) for x in a[0]]==best]
 c.sort(key=lambda a:(not a[1].startswith('iPhone 17'),'Pro' in a[1],a[1])); print(c[0][1],best,file=sys.stderr); print(c[0][2])")
 ( xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null ) & BOOT=$!

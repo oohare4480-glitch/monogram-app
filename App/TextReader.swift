@@ -48,10 +48,13 @@ actor TextReader {
             return r
         } catch { done[k] = nil; order.removeAll { $0 == k }; throw error }
     }
-    /// 縦書きの用意が間に合わない・時間切れになったなどで、ふつうの読み方だけで返した絵と、その回数。3回目からは読み直さない。
-    /// 画面のほうは、これを受け取ると、少しあとでもう一度頼んでくる(tools/build_ext.py の readAgain)。読んでいる最中にアプリを離れると、戻ったときに時間切れになるので、実機でも起きる
-    private var short: [String: Int] = [:]
-    func half(_ url: URL) -> Bool { (1...2).contains(short[Self.key(url)] ?? 0) }
+    /// 縦書きをまだ見ていない絵(ふつうの読み方だけで返した)。縦書きを読めるまで「問題なし」とは言い切らず、画面のほうが少しあとでもう一度頼んでくる(tools/build_ext.py の readAgain)。
+    /// 読んでいる最中にアプリを離れると、戻ったときに時間切れになるので、実機でも起きる。
+    /// late は本当に時間切れになった回数。3回だめだった絵は、もう縦書きには頼まない(1回に12秒かかる)。用意の途中や、休んでいるあいだに頼まれた分は数えない。
+    /// 前は、それも数えていたので、休んでいるあいだに3回を使い切り、一度も読まないまま「問題なし」として7日も覚えていた。
+    /// flat はそのとき読めた行。読み直すときに使い回す(込み合って時間切れになったのに、同じ重い仕事を足さないため)
+    private var short: [String: (late: Int, flat: [[String: Any]])] = [:]
+    func half(_ url: URL) -> Bool { short[Self.key(url)] != nil }
     /// 記録に残すひとこと(用意にかかった秒数)
     static var log: ((String) -> Void)?
     private static var told: [String: Int] = [:], tell = NSLock()
@@ -98,6 +101,7 @@ actor TextReader {
     private func leave(_ t: Bool) { let w = waiting[t, default: []]; if w.isEmpty { running[t, default: 1] -= 1 } else { waiting[t]!.remove(at: w.firstIndex { $0.site == shown } ?? 0).go.resume() } }
     private func fetch(_ u: URL) async -> Data? { guard let (d, r) = try? await session.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes else { return nil }; return d }
     private func load(_ url: URL) async throws -> [[String: Any]] {
+        let k = Self.key(url), was = short[k]; if let was, was.late >= 3 { return was.flat }   // 何度も時間切れになった絵は、取りにも行かない
         // 順番が来たときにもう見ていないサイトなら、順番をゆずって待つ(YouTubeの読み残しが、開いたばかりのXの絵より先に読まれないように)
         let tube = url.host?.hasSuffix("ytimg.com") == true
         while true {
@@ -109,7 +113,7 @@ actor TextReader {
         }
         defer { leave(tube) }
         // 大きい絵と小さい絵は、同時に取りに行って、同時に読む。順番にすると、1枚ごとの待ち時間がそのまま足し算になる
-        let sizes = Self.sizes(url), side = tube && sizes.count > 1 ? Task { await fetch(url) } : nil
+        let sizes = Self.sizes(url), side = tube && sizes.count > 1 && was == nil ? Task { await fetch(url) } : nil
         let data: Data
         if url.scheme == "data", let i = url.absoluteString.firstIndex(of: ","), let d = Data(base64Encoded: String(url.absoluteString[url.absoluteString.index(after: i)...])) { data = d }
         else if url.scheme == "https", let h = url.host, Self.hosts.contains(where: h.hasSuffix) {
@@ -121,15 +125,19 @@ actor TextReader {
         // 前は、縦書きを読むのはYouTubeのサムネだけで、インスタの筆文字の「いじめるヤツって…クズが」が、そのまま出ていた(2026-12-29の「なかなかエグい投稿がフィルターされてない」)
         await awake()
         let flat = Task { () -> [[String: Any]] in
+            if let was { return was.flat }
             guard tube else { return try await Self.inLane(on: Self.lane) { try Self.recognize(data, 1280) } }
             // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。
             // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る。頼まれた小さい絵そのものを取って読む
             let d = await side?.value ?? data; return try await Self.inLane { try Self.recognize(d, 320) }
         }
-        let big = await Live.read(data), k = Self.key(url); if big == nil, await Live.works { short[k, default: 0] += 1 } else { short[k] = nil }; await awake()
-        if tube { var more: [[String: Any]] = []; if big == nil { more = try await Self.inLane { try Self.recognize(data, 1280) } }; return (big ?? []) + more + (try await flat.value) }   // 使えない機種や、返事が無いときは、大きい絵もふつうの文字認識で読む
+        let got = await Live.read(data), big = got.lines; await awake()
+        var lines = try await flat.value
+        if tube, big == nil, was == nil { lines = try await Self.inLane { try Self.recognize(data, 1280) } + lines }   // 使えない機種や、返事が無いときは、大きい絵もふつうの文字認識で読む
+        if big == nil, await Live.works { if short.count > 300, let x = short.keys.first(where: { $0 != k }) { short[x] = nil }; short[k] = ((was?.late ?? 0) + (got.tried ? 1 : 0), lines) } else { short[k] = nil }
+        if tube { return (big ?? []) + lines }
         // 同じ行が2回入ると、文が長いと見られて判定がゆるくなるので、もう読めている行は足さない
-        let lines = try await flat.value, have = lines.map(Self.bare).joined(); return lines + (big ?? []).filter { !have.contains(Self.bare($0)) }
+        let have = lines.map(Self.bare).joined(); return lines + (big ?? []).filter { !have.contains(Self.bare($0)) }
     }
     private static func bare(_ l: [String: Any]) -> String { (l["text"] as? String ?? "").filter { !$0.isWhitespace } }
 
@@ -160,23 +168,24 @@ actor TextReader {
         guard warming else { return }; let t = Date(), r = await once(img, nil); warming = false
         TextReader.log?(String(format: "縦書きの用意%.1f秒%@", Date().timeIntervalSince(t), r == nil ? " 失敗" : ""))
     }
-    /// 読めた行。使えないとき、用意ができていないとき、返事が無いときは nil。
+    /// 読めた行。使えないとき、用意ができていないとき、返事が無いときは nil。tried は、本当に頼んでみたか(用意の途中や、休んでいるあいだなら false)
+    struct Got { let lines: [[String: Any]]?, tried: Bool }
     /// 1枚ずつ順に読む。まとめて頼むと、中で順番待ちになった分まで「返事が無い」と数えてしまい、縦書きを読みのがした
-    static func read(_ data: Data) async -> [[String: Any]]? {
-        guard works, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return nil }
+    static func read(_ data: Data) async -> Got {
+        guard works, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return Got(lines: nil, tried: true) }
         #if DEBUG
-        if debugMiss { let h = data.hashValue; if missed.insert(h).inserted { return nil } }
+        if debugMiss { let h = data.hashValue; if missed.insert(h).inserted { return Got(lines: nil, tried: true) } }
         #endif
-        while warming { if Date() > patience { return nil }; try? await Task.sleep(for: .milliseconds(100)) }
+        while warming { if Date() > patience { return Got(lines: nil, tried: false) }; try? await Task.sleep(for: .milliseconds(100)) }
         if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
         defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }
-        guard Date() >= quiet else { return nil }
+        guard Date() >= quiet else { return Got(lines: nil, tried: false) }
         let t = Date(), r = await once(img, 12); TextReader.took("縦書きも読む", t, r == nil ? " 時間切れ" : "")
         #if DEBUG
         debugTimes.append(String(format: "%.1f", Date().timeIntervalSince(t)) + (r == nil ? "x" : ""))
         #endif
-        if r != nil { misses = 0 } else { misses += 1; if misses >= 3 { misses = 0; quiet = Date().addingTimeInterval(120) } }   // 3枚続けてだめなら、2分は頼まない(1枚ごとに12秒待たされるため)
-        return r
+        if r != nil { misses = 0 } else { misses += 1; if misses >= 3 { misses = 0; quiet = Date().addingTimeInterval(60) } }   // 3枚続けてだめなら、1分は頼まない(1枚ごとに12秒待たされるため)。前は2分で、込んでいるあいだに頼まれた絵を読み直すまでが長すぎた(試験 #318)
+        return Got(lines: r, tried: true)
     }
     #if DEBUG
     static var debugTimes: [String] = []   // 1枚ごとの秒数。xは、時間切れか失敗
