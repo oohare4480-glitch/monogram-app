@@ -1,7 +1,8 @@
 #!/bin/bash
 # iPadの模擬機で、縦と横の画面を順に開いて写真に撮る。指は使わず、アプリの中から動かす(App/Deck.swift の tour)ので、Intel の Mac でも動く。
 # tour.sh fake = にせのサイト / tour.sh real = 本物のYouTube(ログインなし。インスタへの道は、ふさいだまま)。別々のMacで同時に動かせる
-PAD="${PAD-1}"; SPA=1; LATE=4500; source "$(dirname "$0")/setup.sh"; mkdir -p "$O/pad"
+# Xは新しい作りの(xnew.html)。前の作りのXは、pad.sh と run.sh で見る
+PAD="${PAD-1}"; SPA=1; XNEW=1; LATE=4500; source "$(dirname "$0")/setup.sh"; mkdir -p "$O/pad"
 walk() {   # 名前 長くても何秒か アプリへの頼み…
   local n=$1 end=$((SECONDS + $2)) k=0 c l; shift 2; D=$(xcrun simctl get_app_container "$U" $B data)/Documents; rm -f "$D/tour.txt" "$D/tour.shot"; xcrun simctl launch --terminate-running-process "$U" $B "$@" >/dev/null
   while [ $SECONDS -lt $end ]; do
