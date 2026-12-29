@@ -206,7 +206,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private var blank: Set<Int> = [], roused = 0.0, lag = 0   // blank: 起こしたばかりで、まだ描かれていない画面。roused: 起こしてから描かれるまでの時間、lag: 起きるのが遅いページのまね(どちらも試験用)
     private func rouse(_ i: Int) {
         guard let w = i == 1 ? home.current?.web : sites[i]?.list, w.napping else { return }; blank.insert(i); let t0 = CACurrentMediaTime(); nap(i, false)
-        Task { _ = try? await w.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); roused = CACurrentMediaTime() - t0; if lag > 0 { try? await Task.sleep(for: .milliseconds(lag)) }; blank.remove(i) }
+        Task { _ = try? await w.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); roused = CACurrentMediaTime() - t0; if roused > 0.3 { Trail.shared.note(String(format: "%@を起こすのに%.1f秒", ["yt", "インスタ", "x"][i], roused)) }; if lag > 0 { try? await Task.sleep(for: .milliseconds(lag)) }; blank.remove(i) }
     }
     private func nap(_ i: Int, _ yes: Bool) { if i == 1 { home.nap(yes) } else { sites[i]?.nap(yes) } }
     /// めくり終わって落ち着いたら、見ていない画面のページを休ませる。そのまま20秒戻ってこなければ、使っていない用意も閉じる
