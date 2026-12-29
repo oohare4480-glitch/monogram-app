@@ -84,5 +84,10 @@ echo "application-identifier=$GOT get-task-allow=$DEV" | tee "$LOGS/check.txt"
 [ "$GOT" = "$TEAM_ID.$BUNDLE_ID" ] && [ "$DEV" != true ] || { echo "署名の中身がおかしいので、上げずに止めます"; exit 1; }
 
 echo "== 4. App Store Connect に上げる"
-export_archive upload || { echo "上げられませんでした(logs/upload.log)"; exit 1; }
+# Apple の側の都合で、たまに断られる(2026-12-29の #239 は「資格の期限切れ」。直前の署名は、同じ鍵で通っていた)。少し待って、3回まで送る
+for n in 1 2 3; do
+  export_archive upload && break
+  [ "$n" = 3 ] && { echo "上げられませんでした(logs/upload.log)"; exit 1; }
+  echo "断られたので、30秒待ってもう一度送ります(${n}回目)"; sleep 30
+done
 echo "上げました。TestFlight に出るまで、数分から数十分かかります"
