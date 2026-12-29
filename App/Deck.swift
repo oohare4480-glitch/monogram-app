@@ -128,7 +128,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     }
     /// 先に開いた隣の画面を、今の画面の後ろで描かせて写しを取る。最初にめくったときから、中身が見えるように
     private func peek(_ s: Site, _ i: Int) async {
-        guard at != i else { return }; await TextReader.shared.only(at, i); defer { let a = at; Task { await TextReader.shared.only(a) } }; view.sendSubviewToBack(s.view); s.view.isHidden = false; let end = CACurrentMediaTime() + 20
+        guard at != i else { return }; await TextReader.shared.only(at, i); defer { let a = at; Task { await TextReader.shared.only(a) } }; view.sendSubviewToBack(s.view); s.view.isHidden = false; let end = CACurrentMediaTime() + (Self.trying ? 60 : 20)   // 混んだMacの試験では、ページが動き出すまでに20秒かかることがある(#254・#259)
         while !s.arrived, !s.dead, sites[i] === s, CACurrentMediaTime() < end, at != i, !moving { try? await Task.sleep(for: .milliseconds(200)) }
         if at != i, !moving { try? await Task.sleep(for: .milliseconds(900)) }
         // 最初に見える絵を読み終わるまで待ってから写しを取る(長くても6秒)。先に取ると、めくったときに、まだ灰色のままの絵が並んで見える
@@ -460,7 +460,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         var gone = 0; let see = { if self.home.debugHome?.crown != true { gone += 1 } }
         await beat("インスタを送る") { await roll(ig, 24, 80, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see) }; check("送ってもロゴの段が消えない", gone == 0, "消えた\(gone)回 位置\(Int(ig.scrollView.contentOffset.y))"); await nap(500)
 
-        await until("YouTubeの写しができる", 45) { looks[0] != nil }; say("--- YouTube 用意=\(sites[0]?.arrived ?? false)"); await until("Xを開き始める", 45) { sites[2] != nil }; await until("Xの写しができる", 45) { looks[2] != nil }; await nap(300); do { let n = Trail.shared.debugMost; check("裏で開くページは、1枚ずつ", n == 1, "\(n)枚"); let k = Trail.shared.debugTold; usleep(300_000); await nap(100); check("画面が止まった長さが、記録に残る", Trail.shared.debugTold > k) }
+        await until("YouTubeの写しができる", 75) { looks[0] != nil }; say("--- YouTube 用意=\(sites[0]?.arrived ?? false)"); await until("Xを開き始める", 45) { sites[2] != nil }; await until("Xの写しができる", 75) { looks[2] != nil }; await nap(300); do { let n = Trail.shared.debugMost; check("裏で開くページは、1枚ずつ", n == 1, "\(n)枚"); let k = Trail.shared.debugTold; usleep(300_000); await nap(100); check("画面が止まった長さが、記録に残る", Trail.shared.debugTold > k) }
         func paint(_ n: String, _ w: WKWebView?) async { let t = clock(); _ = try? await w?.callAsyncJavaScript("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return 1", contentWorld: .page); say("--- \(n): 戻ってから描き始めるまで\(Int((clock() - t) * 1000))ms") }
         func seen(_ n: String, _ w: WKWebView, _ card: String) async {
             let s = w.scrollView, r = await js(w, "(()=>{const a=[...document.querySelectorAll('\(card)')],b=a.map(e=>e.getBoundingClientRect()),v=a.filter((e,i)=>b[i].height>4&&b[i].bottom>60&&b[i].top<innerHeight),h=document.elementFromPoint(innerWidth/2,innerHeight/2);return ['見える'+v.filter(e=>+getComputedStyle(e).opacity>.9).length,'範囲'+v.length,'全部'+a.length,v[0]?.dataset.nfState,'高さ'+document.documentElement.scrollHeight,'y'+scrollY,innerWidth+'x'+innerHeight,document.visibilityState,h?.localName,document.documentElement.dataset.nfActive].join(' ')})()")
