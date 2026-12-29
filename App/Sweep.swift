@@ -1,16 +1,16 @@
 import UIKit
 import WebKit
 
-/// 横に払う指の速さを、触れた時刻から自分でも測る。アプリが忙しいと、指の動きがまとめて1回で届く。そのときiPhoneの測る速さは0になるので、速く払っても、元の画面へ戻されていた(試験 #365)
+/// 横に払う指の速さを、触れた時刻から自分でも測る。アプリが忙しいと、指の動きがまとめて1回で届いて、iPhoneの測る速さが小さく出る。速く払っても、元の画面へ戻されていた(試験 #365 #369)
 class Dash: UIPanGestureRecognizer {
     private var path: [(when: TimeInterval, x: CGFloat)] = []   // 触れた所から離した所まで。同じ場所のままの分は入れない
     private var up: TimeInterval = 0
     /// 離したときの横の速さ(1秒にいくつ動くか)。止めてから離したら0
     var dash: CGFloat {
-        let known: CGFloat = velocity(in: view).x; if abs(known) > 20 || path.count < 2 { return known }
+        let known: CGFloat = velocity(in: view).x; if path.count < 2 { return known }
         let end = path[path.count - 1]; if up - end.when > 0.1 { return known }
         let near = path.dropLast().first { end.when - $0.when < 0.12 }, head = near ?? path[path.count - 2], time: TimeInterval = end.when - head.when
-        return time > 0.004 ? (end.x - head.x) / CGFloat(time) : known
+        let mine: CGFloat = time > 0.004 ? (end.x - head.x) / CGFloat(time) : known; return mine * known < 0 || abs(mine) < abs(known) ? known : mine
     }
     fileprivate func note(_ ts: Set<UITouch>, _ e: UIEvent) {
         guard let t = ts.first else { return }; up = t.timestamp

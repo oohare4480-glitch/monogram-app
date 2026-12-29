@@ -216,7 +216,7 @@ final class Sweep: XCTestCase {
         // インスタの、重ねて開いた画面
         for _ in 0..<2 { drag((w / 2, h * 0.4), (w / 2, h * 0.62), 900); nap(1) }; nap(4)
         if tap((0..<14).map { "user\($0)" }) {
-            check("インスタのプロフィールが開く", has("フォロワー")); shot("ig-user"); note("HOLD プロフィールからXへ"); drag((r, m), (r - w * 0.56, m), 500, hold: 4); goes(2, "プロフィールの画面からも、Xへ"); drag((l, m), (r, m)); goes(1, "インスタへ戻る"); check("プロフィールは、開いたまま", has("フォロワー")); shot("ig-user-back")
+            for _ in 0..<12 where !has("フォロワー") { nap(1) }; check("インスタのプロフィールが開く", has("フォロワー")); shot("ig-user"); note("HOLD プロフィールからXへ"); drag((r, m), (r - w * 0.56, m), 500, hold: 4); goes(2, "プロフィールの画面からも、Xへ"); drag((l, m), (r, m)); goes(1, "インスタへ戻る"); check("プロフィールは、開いたまま", has("フォロワー")); shot("ig-user-back")
             drag((edge, h / 2), (edge + w * 0.55, h / 2), 1200); nap(2.5); check("左端から引くと、ホームへ戻る", now() == 1 && !has("フォロワー", 1), "今は\(now())"); shot("ig-home")
         }
         // YouTube

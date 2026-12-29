@@ -791,7 +791,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     }
     func webExtensionController(_ c: WKWebExtensionController, sendMessage m: Any, toApplicationWithIdentifier id: String?, for x: WKWebExtensionContext) async throws -> Any? {
         guard let m = m as? [String: Any], m["type"] as? String == "ocr", let s = m["url"] as? String, let u = URL(string: s) else { return ["error": "頼みの形が違います"] }
-        do { let l = try await TextReader.shared.read(u); return ["lines": l, "half": await TextReader.shared.half(u)] } catch { return ["error": error.localizedDescription] }
+        do { let l = try await TextReader.shared.read(u); return ["lines": l, "half": await TextReader.shared.half(u), "soon": await TextReader.shared.soon(u)] } catch { return ["error": error.localizedDescription] }
     }
 }
 

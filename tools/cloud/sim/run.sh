@@ -8,7 +8,7 @@ if [ "$WHAT" != people ]; then
 echo "== 動かす"
 ( while [ ! -f "$W/stop" ]; do xcrun simctl io "$U" screenshot --type=jpeg "$O/shots/$(python3 -c 'import time;print("%.2f"%time.time())').jpg" >/dev/null 2>&1; sleep 0.15; done ) & SHOOT=$!
 P1=$(xcrun simctl launch --terminate-running-process "$U" $B -demo | awk '{print $2}'); D=$(xcrun simctl get_app_container "$U" $B data)/Documents/demo.txt
-end=$((SECONDS + $([ "$WHAT" = demo ] && echo 1700 || echo 900))); did=""
+end=$((SECONDS + $([ "$WHAT" = demo ] && echo 2100 || echo 900))); did=""
 while [ $SECONDS -lt $end ]; do
   sleep 1; [ -f "$D" ] || continue; grep -q ' END$' "$D" && break
   for n in BG1 BG2 BG3; do if grep -q " $n\$" "$D" && [[ "$did" != *$n* ]]; then did="$did $n"; sleep 1; xcrun simctl launch "$U" com.apple.Preferences >/dev/null; echo "$n 閉じました"; sleep 20; P2=$(xcrun simctl launch "$U" $B | awk '{print $2}'); [ "$P1" = "$P2" ] || echo "NG アプリが起動し直しになった($P1 → $P2)" | tee -a "$O/extra.txt"; fi; done

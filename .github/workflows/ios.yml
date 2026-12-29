@@ -11,7 +11,7 @@ on:
       mode:
         description: "build=作れるか試すだけ(Apple の鍵は使わない) / test=にせのサイトとiPhoneの模擬機で動かして確かめる(demo と people は、その前半と後半。遅いMacで分けて動かすとき) / finger=指と同じ触り方で試して、動きをコマ送りの写真にする / upload=署名して TestFlight に上げる"
         type: choice
-        options: [build, test, demo, people, finger, sweep, pad, first, tour, tour-real, real, shorts, read, tate, pip, lock, upload]
+        options: [build, test, demo, people, finger, sweep, pad, first, tour, tour-real, real, shorts, read, tate, pip, lock, sound, upload]
         default: build
       mac:
         description: "使う Mac。macos-26(Apple のチップ)が混んでいるときは、macos-15(Apple のチップ)か、Intel の macos-26-intel(模擬機の動きは、とても遅い)。xcode-27 は、iOS 27 の模擬機が入った Mac"
@@ -95,7 +95,7 @@ jobs:
           build/sim/read tools/cloud/sim/img/tate build/sim/out/read.json && node tools/cloud/sim/read.js build/sim/out/read.json App/ext | tee build/sim/out/tate.txt; exit "${PIPESTATUS[0]}"
 
       - name: アプリを閉じたとき、動画が小さな窓に移るかを見る(鍵は使わない)
-        if: inputs.mode == 'pip' || inputs.mode == 'lock'
+        if: inputs.mode == 'pip' || inputs.mode == 'lock' || inputs.mode == 'sound'
         run: bash tools/cloud/sim/pip.sh ${{ inputs.mode }}
 
       - name: 署名して TestFlight に上げる

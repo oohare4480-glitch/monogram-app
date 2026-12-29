@@ -55,6 +55,9 @@ actor TextReader {
     /// flat はそのとき読めた行。読み直すときに使い回す(込み合って時間切れになったのに、同じ重い仕事を足さないため)
     private var short: [String: (late: Int, flat: [[String: Any]])] = [:]
     func half(_ url: URL) -> Bool { short[Self.key(url)] != nil }
+    /// 縦書きを読む用意がまだ終わっていないだけの絵(時間切れとは違い、待てば読める)。画面のほうは、用意が終わるのを待って読み直す(tools/build_ext.py の readLater)。
+    /// 前は、時間切れと同じ扱いで、3分半ほどで読み直しをやめていた。用意がそれより長くかかると、縦書きの絵が出たままになった(試験 #368 では、iOS 27の模擬機で11分半)
+    func soon(_ url: URL) async -> Bool { guard half(url) else { return false }; return await Live.late }
     /// 記録に残すひとこと(用意にかかった秒数)
     static var log: ((String) -> Void)?
     private static var told: [String: Int] = [:], tell = NSLock()
@@ -114,7 +117,7 @@ actor TextReader {
     private func leave(_ t: Bool) { let w = waiting[t, default: []]; if w.isEmpty { running[t, default: 1] -= 1 } else { waiting[t]!.remove(at: w.firstIndex { $0.site == shown } ?? 0).go.resume() } }
     private func fetch(_ u: URL) async -> Data? { guard let (d, r) = try? await session.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count < Self.maxBytes else { return nil }; return d }
     private func load(_ url: URL) async throws -> [[String: Any]] {
-        let k = Self.key(url), was = short[k]; if let was, was.late >= 3 { return was.flat }   // 何度も時間切れになった絵は、取りにも行かない
+        let k = Self.key(url), was = short[k]; if let was { if was.late >= 3 { return was.flat }; if await Live.late { return was.flat } }   // 何度も時間切れになった絵と、縦書きを読む用意がまだの絵は、取りにも行かない
         // 順番が来たときにもう見ていないサイトなら、順番をゆずって待つ(YouTubeの読み残しが、開いたばかりのXの絵より先に読まれないように)
         let tube = url.host?.hasSuffix("ytimg.com") == true
         while true {
@@ -175,6 +178,7 @@ actor TextReader {
     static var works: Bool { ImageAnalyzer.isSupported }
     // 最初の用意に、数秒から数分かかることがある(模擬機では約3分)。用意のあいだは、起動から15秒までなら待ち、そのあとは待たずにふつうの読み方だけで返す
     private static var patience = Date.distantPast, warming = false
+    static var late: Bool { warming }   // まだ用意ができていない
     static func begin() { guard works else { return }; warming = true; patience = Date().addingTimeInterval(15) }
     /// 用意は途中でやめない(時間切れで取り消すと、いつまでも用意が終わらないため)
     static func warm(_ img: CGImage) async {
@@ -202,7 +206,6 @@ actor TextReader {
     }
     #if DEBUG
     static var debugTimes: [String] = []   // 1枚ごとの秒数。xは、時間切れか失敗
-    static var late: Bool { warming }   // まだ用意ができていない
     static var debugMiss = false; private static var missed = Set<Int>()   // debugMiss: どの絵も、1回目は時間切れになったことにする
     #endif
     private static var busy = false, line: [CheckedContinuation<Void, Never>] = [], misses = 0, quiet = Date.distantPast

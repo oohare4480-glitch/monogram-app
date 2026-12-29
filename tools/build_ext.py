@@ -20,7 +20,7 @@ m['background'] = {'page': 'background.html', 'persistent': False}
 (O / 'manifest.json').write_text(json.dumps(m, ensure_ascii=False, indent=1), 'utf8')
 bg = (U / 'background.js').read_text('utf8')
 bg = sub(bg, 'if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("guide.html") });', '')
-bg = sub(bg, '    out[i] = scores[j];\n    if (!batch[j].ocrFailed)', '    if (useOcr && (items[i].images || []).length && items[i].images.every((u) => ocrFull.has(u))) scores[j].sure = true; // どの絵も最後まで読めた(9で使う)\n    out[i] = scores[j];\n    if (!batch[j].ocrFailed && (!useOcr || !(items[i].images || []).length || scores[j].sure))') # 読み終わっていない絵の結果は覚えない(覚えると、あとで読み直しても同じ答えになる)
+bg = sub(bg, '    out[i] = scores[j];\n    if (!batch[j].ocrFailed)', '    if (useOcr && (items[i].images || []).length && items[i].images.every((u) => ocrFull.has(u))) scores[j].sure = true; // どの絵も最後まで読めた(9で使う)\n    else if (useOcr && (items[i].images || []).some((u) => ocrSoon.has(u))) scores[j].soon = true; // 縦書きを読む用意を待っている\n    out[i] = scores[j];\n    if (!batch[j].ocrFailed && (!useOcr || !(items[i].images || []).length || scores[j].sure))') # 読み終わっていない絵の結果は覚えない(覚えると、あとで読み直しても同じ答えになる)
 (O / 'background.js').write_text(bg, 'utf8')
 src = (U / 'ocr.js').read_text('utf8'); keep = []
 for n in ['cleanLine', 'looksLikeText', 'strongNegative']:
@@ -192,16 +192,31 @@ c = sub(c, '  // ---------- 画像を読み終わるまで、その画像だけ�
   // ---------- 画像を読み終わるまで、その画像だけぼかす ----------
 '''.replace('@STAMP@', stamp))
 c = sub(c, 'item.images && item.images.length > 0 && !allClean(item.images);', 'item.images && item.images.length > 0 && !allClean(item.images) && seenScore(item.images) < 0;')
-c = sub(c, '    const before = cache.get(key);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n', '    const before = cache.get(key);\n    if (before && result.sure) seenNote(item.images, result.score > before.score ? result.score : 0);\n    if (before && !result.sure && result.score <= before.score) readAgain(key, item, alive);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n')
-# 忙しくて時間切れになった絵が、そのまま出続けていた(試験 #178)。画面に残っているあいだに、4回まで読み直す(4秒・20秒・1分・2分あと。アプリのほうは、時間切れが続くと1分休むので、その先まで待つ)。中身が別の投稿に替わっていたら、やめる
-c = sub(c, '  const askRead = (item) => new Promise', '''  function readAgain(key, item, els) {
-    const wait = [4000, 20000, 60000, 130000][item.again = (item.again ?? -1) + 1]; if (!wait) return;
-    const was = els.map((e) => [e, e._nfSig]);
-    setTimeout(() => {
-      const on = was.filter(([e, s]) => e.isConnected && e._nfEntry && e._nfSig === s && e.dataset.nfState !== "revealed").map(([e]) => e);
-      if (on.length && !ocrQueue.some((j) => j.key === key)) { ocrQueue.push({ key, item, els: on }); runOcrQueue(); }
-    }, wait);
+c = sub(c, '    const before = cache.get(key);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n', '    const before = cache.get(key);\n    if (before && result.sure) seenNote(item.images, result.score > before.score ? result.score : 0);\n    if (!result.soon) lateReady();\n    if (before && !result.sure && result.score <= before.score) (result.soon ? readLater : readAgain)(key, item, alive);\n    if (!before || result.score <= before.score) return; // 画像で点が上がったときだけ反映\n')
+# 忙しくて時間切れになった絵が、そのまま出続けていた(試験 #178)。画面に残っているあいだに、4回まで読み直す(4秒・20秒・1分・2分あと。アプリのほうは、時間切れが続くと1分休むので、その先まで待つ)。中身が別の投稿に替わっていたら、やめる。
+# 時間切れではなく、アプリの用意(縦書きを読む部分。起動のたびに数秒、長いと何分も)がまだのときは、終わるまで待つ(readLater)。終わったかどうかは、15秒ごとに、画面に近い1枚だけを頼んで確かめ、終わっていたら残りも頼む(全部で頼み続けると、そのぶん忙しくなる)
+c = sub(c, '  const askRead = (item) => new Promise', '''  function requeue({ key, item, was }) {
+    const on = was.filter(([e, s]) => e.isConnected && e._nfEntry && e._nfSig === s && e.dataset.nfState !== "revealed").map(([e]) => e);
+    if (!on.length || ocrQueue.some((j) => j.key === key)) return false;
+    ocrQueue.push({ key, item, els: on }); runOcrQueue(); return true;
   }
+  const waitJob = (key, item, els) => ({ key, item, was: els.map((e) => [e, e._nfSig]) });
+  function readAgain(key, item, els) {
+    const wait = [4000, 20000, 60000, 130000][item.again = (item.again ?? -1) + 1]; if (!wait) return;
+    const job = waitJob(key, item, els); setTimeout(() => requeue(job), wait);
+  }
+  const late = new Map(); let lateTimer = 0; // 縦書きを読む用意を待っている絵
+  function readLater(key, item, els) {
+    late.delete(key); late.set(key, waitJob(key, item, els)); if (late.size > 200) late.delete(late.keys().next().value);
+    if (!lateTimer) lateTimer = setTimeout(lateCheck, 15000);
+  }
+  function lateCheck() {
+    lateTimer = 0; const far = (j) => Math.abs(topOf(j.was.map(([e]) => e)));
+    const near = [...late.values()].map((j) => [j, far(j)]).filter(([, d]) => d < (innerHeight || 800) * 2).sort((a, b) => a[1] - b[1]);
+    for (const [j] of near) { late.delete(j.key); if (requeue(j)) return; }
+    if (late.size) lateTimer = setTimeout(lateCheck, 15000);
+  }
+  function lateReady() { if (!late.size) return; clearTimeout(lateTimer); lateTimer = 0; const all = [...late.values()]; late.clear(); all.forEach(requeue); }
   const askRead = (item) => new Promise''')
 c = sub(c, '    return { score: Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, reason: reason.slice(0, 80) };\n  }', '    const mine = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0, pic = settings.ocr ? seenScore(item.images) : -1; // 前に読んで合わないと分かっている絵は、読み直さずにすぐ消す\n    return pic > mine ? { score: pic, reason: tr("reasonImage") } : { score: mine, reason: reason.slice(0, 80) };\n  }')
 c = sub(c, '  function resetAll() {\n    cache.clear();\n', '  function resetAll() {\n    seenPics.clear();\n    cache.clear();\n')

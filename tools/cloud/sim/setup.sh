@@ -11,6 +11,8 @@ warm() {   # アプリへの頼み。変数のすぐ後ろに日本語を書く�
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "GitHubのMacの中だけで動かしてください(/etc/hosts を書き換えるため)"; exit 2; }
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."; H="$PWD/tools/cloud/sim"; W="$PWD/build/sim"; O="$W/out"; B=com.yoshihama.checkerapp; rm -rf "$W"; mkdir -p "$O/shots"
 python3 tools/build_ext.py
+# 絵や動画を受け持つWebKitの裏方が落ちても、アプリは動き続け、動画だけが止まって見える(試験 #368)。落ちた記録があれば、どの試験でも残す
+trap 'for f in "$HOME"/Library/Logs/DiagnosticReports/*WebKit*; do [ -f "$f" ] && { cp "$f" "$O/"; echo "-- WebKitの裏方が落ちた記録: ${f##*/}"; }; done' EXIT
 
 echo "== にせのサイト"
 NAMES="www.instagram.com instagram.com i.instagram.com accountscenter.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com scontent.cdninstagram.com accounts.google.com"

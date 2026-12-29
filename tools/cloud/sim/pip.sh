@@ -1,6 +1,7 @@
 #!/bin/bash
 # アプリを閉じたとき、YouTubeの動画が小さな窓に移って流れ続けるか、戻ると元の場所で続くかを見る(App/Deck.swift の pip)。にせのサイトだけ。
 # iPhoneの模擬機では小さな窓が使えないことがあるので、iPadの模擬機でも動かす(python tools/cloud/ios.py --run pip --ipad)
+# pip.sh sound は、小さな窓を使わずに、20秒閉じても音が続くか(iPhoneの模擬機で動かす)。音が続いたかは、ページ自身が書き留めた動画の進みで決める。アプリから聞くと、閉じているあいだは返事が遅れ、止まったように見える(試験 #372)
 source "$(dirname "$0")/setup.sh"; mkdir -p "$O/pip"
 [ "${1:-}" = lock ] && touch "$W/shoot"   # 写真は、離れているあいだだけ撮る(撮り続けると、模擬機がそれだけで忙しくなり、窓を頼むやりとりが遅くなる)
 ( while [ ! -f "$W/stop" ]; do [ -f "$W/shoot" ] && xcrun simctl io "$U" screenshot --type=jpeg "$O/pip/$(python3 -c 'import time;print("%.2f"%time.time())').jpg" >/dev/null 2>&1; sleep 0.6; done ) & SHOOT=$!
@@ -15,13 +16,16 @@ if [ "${1:-}" = lock ]; then   # 画面を消したとき(pip.sh lock)。消す�
   ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && { cp ~/Library/Logs/DiagnosticReports/*hecker* "$O/"; echo "NG アプリが落ちました"; exit 1; }
   grep -q '^END$' "$O/pip.txt" && ! grep '^NG' "$O/pip.txt" && ! grep ' NG ' "$O/lock.txt"; exit
 fi
-P1=$(xcrun simctl launch --terminate-running-process "$U" $B -pip -noread | awk '{print $2}'); end=$((SECONDS + 780)); did=""
+REST=9; MORE=""; [ "${1:-}" = sound ] && { REST=20; MORE="-sound"; }
+P1=$(xcrun simctl launch --terminate-running-process "$U" $B -pip -noread $MORE | awk '{print $2}'); end=$((SECONDS + 780)); did=""
 while [ $SECONDS -lt $end ]; do
   sleep 0.5; [ -f "$D/pip.txt" ] || continue; grep -q '^END$' "$D/pip.txt" && break
-  for n in $(grep -oE '^BG[0-9A-Z]+$' "$D/pip.txt"); do if [[ "$did " != *" $n "* ]]; then did="$did $n"; sleep 1; echo "$n $(date +%s)"; xcrun simctl launch "$U" com.apple.Preferences >/dev/null; touch "$W/shoot"; sleep 9; rm -f "$W/shoot"; P2=$(xcrun simctl launch "$U" $B | awk '{print $2}'); [ "$P1" = "$P2" ] || echo "NG アプリが起動し直しになった" | tee -a "$O/extra.txt"; sleep 1.5; xcrun simctl io "$U" screenshot --type=jpeg "$O/pip/$(python3 -c 'import time;print("%.2f"%time.time())')-$n-back.jpg" >/dev/null 2>&1; fi; done
+  for n in $(grep -oE '^BG[0-9A-Z]+$' "$D/pip.txt"); do if [[ "$did " != *" $n "* ]]; then did="$did $n"; sleep 1; echo "$n $(date +%s)"; xcrun simctl launch "$U" com.apple.Preferences >/dev/null; touch "$W/shoot"; sleep $REST; rm -f "$W/shoot"; P2=$(xcrun simctl launch "$U" $B | awk '{print $2}'); [ "$P1" = "$P2" ] || echo "NG アプリが起動し直しになった" | tee -a "$O/extra.txt"; sleep 1.5; xcrun simctl io "$U" screenshot --type=jpeg "$O/pip/$(python3 -c 'import time;print("%.2f"%time.time())')-$n-back.jpg" >/dev/null 2>&1; fi; done
 done
 touch "$W/stop"; wait $SHOOT; cp "$D/pip.txt" "$O/pip.txt"; cp "$D/trail.txt" "$O/trail.txt" 2>/dev/null
 logs
+# だれがアプリを止めたのか: WebKitが「音を流している」と届け出た記録と、止める係(runningboardd)の記録
+[ -z "$MORE" ] || perl -e 'alarm 200; exec @ARGV' xcrun simctl spawn "$U" log show --last 8m --style compact --predicate '(subsystem == "com.apple.WebKit" AND (category == "ProcessSuspension" OR category == "MediaSession" OR category == "Media" OR category == "Process")) OR (process == "runningboardd" AND eventMessage CONTAINS "yoshihama") OR (process == "Checker" AND subsystem == "com.apple.runningboard") OR (process == "Checker" AND eventMessage CONTAINS[c] "audible")' 2>/dev/null | cut -c12-520 | tail -30000 > "$O/bg.log"
 sips -Z 700 "$O"/pip/*.jpg >/dev/null 2>&1; echo "写真 $(ls "$O/pip" | wc -l)枚"; echo "== 結果"; cat "$O/pip.txt"; echo; echo "-- アプリの記録"; cat "$O/trail.txt"
 ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i checker && { cp ~/Library/Logs/DiagnosticReports/*hecker* "$O/"; echo "NG アプリが落ちました"; exit 1; }
 grep -q '^END$' "$O/pip.txt" && ! grep '^NG' "$O/pip.txt" && [ ! -f "$O/extra.txt" ]

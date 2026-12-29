@@ -193,8 +193,12 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         case .ended, .cancelled, .failed:
             guard moving else { return }; let v = -((g as? Dash)?.dash ?? 0) / w, from = Int(start.rounded()); if g.state == .ended { follow() }   // 離す直前の動きも数える
             // 勢いよく払ったら、短くても、払った向きの隣へ行く。ゆっくりなら、近いほうへ
-            var aim = g.state == .ended ? Int(pos.rounded()) : at; if g.state == .ended, abs(v) > 0.6 { aim = v > 0 ? Int(floor(pos + 0.001)) + 1 : Int(ceil(pos - 0.001)) - 1 }
+            // 勢いの目安は、画面の幅の6割を1秒で動く速さ。iPadは幅が広いので、それだとiPhoneの倍以上の速さが要り、短く払うと戻されていた(試験 #369)。260で頭打ちにする
+            let fast = abs(v) * w > min(w * 0.6, 260); var aim = g.state == .ended ? Int(pos.rounded()) : at; if g.state == .ended, fast { aim = v > 0 ? Int(floor(pos + 0.001)) + 1 : Int(ceil(pos - 0.001)) - 1 }
             if g === sweep, abs(x) < 28 { aim = from }   // 画面の途中では、ほんの少し横にずれただけなら、切り替えない
+            #if DEBUG
+            let known = Int(g.velocity(in: view).x), mine = Int(-v * w), way = Int(x), goal = aim; ear?.put { "  離した 横\(way) 速さ\(mine)(iPhoneの測り方では\(known)) \(from)から\(goal)へ" }
+            #endif
             settle(min(2, max(0, min(from + 1, max(from - 1, aim)))), v)
         default: break
         }
@@ -274,18 +278,19 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private func ready() {
         Task {
             while !(home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true) { try? await Task.sleep(for: .milliseconds(500)) }   // 開けないままなら、触る側が開き直す
-            let e = Ear(); e.cancelsTouchesInView = false; e.delaysTouchesEnded = false; e.page = { [weak self] in guard let self else { return nil }; return at == 1 ? home.debugHome?.web : sites[at]?.debugWeb }; view.window?.addGestureRecognizer(e)
+            let e = Ear(); ear = e; e.cancelsTouchesInView = false; e.delaysTouchesEnded = false; e.page = { [weak self] in guard let self else { return nil }; return at == 1 ? home.debugHome?.web : sites[at]?.debugWeb }; view.window?.addGestureRecognizer(e)
             try? await Task.sleep(for: .seconds(5)); try? String(format: "%.3f", Date().timeIntervalSince1970).write(to: URL.documentsDirectory.appending(path: "sync.txt"), atomically: true, encoding: .utf8)
         }
     }
     /// 届いた指と、それを受け取った部品を touch.txt に残す。押したのに何も起きなかったとき、アプリまで届いていたのかを見分ける(忙しいMacで、指が1回だけ効かなかった。試験 #142・#146)。
     /// 文字を作るのは、画面を描く係ではさせない(部品の名前を文字にするだけで、触れた瞬間に0.1秒止まっていた。試験 #209)
+    private weak var ear: Ear?
     private final class Ear: UIGestureRecognizer {
         private final class Note: @unchecked Sendable { var lines: [String] = [], was = "" }   // desk の上だけで触る
         var page: (() -> WKWebView?)?
         private var moves = 0, end = CGPoint.zero, eye: CADisplayLink?, till = 0.0; private let desk = DispatchQueue(label: "touch"), note = Note()
         /// once: 前と同じ文なら書かない
-        private func put(once: Bool = false, _ s: @escaping () -> String) {
+        func put(once: Bool = false, _ s: @escaping () -> String) {
             let t = Date().timeIntervalSince1970, n = note; desk.async { let l = s(); if once { if l == n.was { return }; n.was = l }; n.lines.append(String(format: "%.2f ", t) + l) }
         }
         private func save() { let n = note; desk.async { try? n.lines.joined(separator: "\n").write(to: URL.documentsDirectory.appending(path: "touch.txt"), atomically: true, encoding: .utf8) } }
@@ -433,12 +438,17 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         func cover() -> Int { (view.window?.windowScene?.windows ?? []).filter { !$0.isHidden && $0 !== view.window && type(of: $0) == UIWindow.self }.count }
         /// lock: 閉じるかわりに、画面を消す(tools/cloud/sim/finger/Finger.swift の testLock)。窓は見えないので、音が続くかだけを見る
         func away(_ n: String, quick: Bool = false, lock: Bool = false, cut: Bool = false, home: String = "inline", first: (() async -> Void)? = nil) async {
-            _ = try? await y.debugFilm?.evaluateJavaScript("(v=>{v.currentTime=1;v.play();return 0})(document.querySelector('video'))"); await nap(2)   // 見本の動画は90秒しかないので、毎回、頭から
+            _ = try? await y.debugFilm?.evaluateJavaScript("(v=>{if(!window.nfBeat)document.addEventListener('timeupdate',(e)=>{if(!e.target.paused)window.nfBeat.push(Date.now()/1000)},true);window.nfBeat=[];v.currentTime=1;v.play();return 0})(document.querySelector('video'))"); await nap(2)   // 見本の動画は90秒しかないので、毎回、頭から。nfBeat: 動画が進んだ時刻
             Pip.debugQuick = quick; Pip.debugCut = cut; Pip.debugBegan = nil; Pip.debugLog = []; await first?(); say("--- \(n) 前: \(await look()) 隠れている=\(y.view.isHidden)"); let t = CACurrentMediaTime(), was = Double((await look()).split(separator: " ").dropFirst(2).first ?? "") ?? -1; say(n)
             while UIApplication.shared.applicationState != .background { if CACurrentMediaTime() - t > 75 { for x in Pip.debugLog { say("    " + x) }; say("NG \(n) 閉じられない(アプリ\(UIApplication.shared.applicationState.rawValue) 画面\(view.window?.windowScene?.activationState.rawValue ?? -9))"); return }; await nap(0.05) }
-            let left = CACurrentMediaTime(); var seen = ""
-            while UIApplication.shared.applicationState != .active { let l = await look(), k = "\(Pip.on ? "窓あり" : "窓なし") " + l.split(separator: " ").enumerated().filter { $0.offset != 2 }.map { String($0.element) }.joined(separator: " "); if k != seen { seen = k; say(String(format: "    %.1f秒 %@ %@", CACurrentMediaTime() - left, k, l)) }; await nap(0.4) }
-            let off = CACurrentMediaTime() - left, up = seen.hasPrefix("窓あり"); await nap(3); if quick { _ = await until("\(n) 開き直したあと、また流れる", 40, { y.sounding && y.debugFilm != nil }); await nap(2) }; let l = await look(), now = Double(l.split(separator: " ").dropFirst(2).first ?? "") ?? -1
+            let left = CACurrentMediaTime(), from = Date.now.timeIntervalSince1970; var seen = "", beat = left, gap = 0.0, asking = false   // gap: アプリ自身の時計が、いちばん空いた長さ
+            func ask() async { let l = await look(), k = "\(Pip.on ? "窓あり" : "窓なし") " + l.split(separator: " ").enumerated().filter { $0.offset != 2 }.map { String($0.element) }.joined(separator: " "); if k != seen { seen = k; say(String(format: "    %.1f秒 %@ %@", CACurrentMediaTime() - left, k, l)) }; asking = false }
+            while UIApplication.shared.applicationState != .active { let at = CACurrentMediaTime(); gap = max(gap, at - beat); beat = at; if !asking { asking = true; Task { await ask() } }; await nap(0.4) }   // 返事は待たずに次へ進む。閉じているあいだは、iOS 27では、ページからの返事が開き直すまで来ないことがある(試験 #372)
+            let off = CACurrentMediaTime() - left, till = Date.now.timeIntervalSince1970, up = seen.hasPrefix("窓あり"); gap = max(gap, CACurrentMediaTime() - beat); say(String(format: "--- アプリの時計の、いちばん長い空き%.1f秒", gap)); await nap(3)
+            // 音が続いていたかは、ページ自身が書き留めた、動画の進み(0.25秒ごとの知らせ)で決める
+            let held = (try? await y.debugFilm?.evaluateJavaScript("((a,b)=>{let g=0,at=0,p=null,n=0;for(const t of window.nfBeat||[]){if(t<a-1||t>b+1)continue;n++;if(p&&t-p>g){g=t-p;at=p-a}p=t}return [n?Math.max(g,b-1-p):99,at,n].join(' ')})(\(from),\(till))")) as? String ?? "99 0 0", rest = held.split(separator: " ").compactMap { Double($0) }
+            let hole: Double = rest.first ?? 99, at: Double = rest.count > 1 ? rest[1] : 0, heard: Double = rest.last ?? 0, soft = quick || cut || lock
+            say((soft ? "--- " : hole < 4 ? "OK " : "NG ") + String(format: "%@ 閉じているあいだ、音がとぎれない いちばん長い空き%.1f秒(閉じてから%.1f秒後) 知らせ%.0f回", n, hole, at, heard)); if quick { _ = await until("\(n) 開き直したあと、また流れる", 40, { y.sounding && y.debugFilm != nil }); await nap(2) }; let l = await look(), now = Double(l.split(separator: " ").dropFirst(2).first ?? "") ?? -1
             for x in Pip.debugLog { say("    " + x) }; if lock || n.hasPrefix("SWIPE") { say("    最後の指 " + finger() + " (離れたのは\(String(format: "%.1f", CACurrentMediaTime() - left))秒前)") }
             say((lock || quick || cut ? "--- " : up == Pip.works ? "OK " : "NG ") + "\(n) 閉じているあいだの小さな窓=\(up)"); say((l.hasPrefix(home + " 流") && !Pip.on && cover() == (home == "inline" ? 0 : 1) ? "OK " : "NG ") + "\(n) 戻ると、元の場所で続く \(l) 残った窓\(cover())")
             say((now - was > off * 0.8 ? "OK " : cut ? "--- " : "NG ") + String(format: "%@ 止まらずに流れ続けた 閉じていた%.1f秒 進んだ%.1f秒", n, off, now - was))   // cut: 出きる前に離れきったときは、窓が出ないこともある。戻ったら続きが流れればよい
@@ -453,6 +463,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         if ProcessInfo.processInfo.arguments.contains("-lock") {
             // LOCK1: 見ている途中で画面を消す(窓は出さない) LOCK2: 払って閉じ、窓が出てから画面を消す(iPhoneが動画を止めるので、続きを流す)
             await away("LOCK1", lock: true); await nap(2); Pip.debugGlow = 0; await away("LOCK2", lock: true); Pip.debugGlow = nil; await nap(2); await pull("PULL1"); for n in ["SWIPE1", "SWIPE2", "SWIPE3"] { await nap(2); await away(n) }; say("END"); return
+        }
+        if ProcessInfo.processInfo.arguments.contains("-sound") {
+            // 小さな窓を使わずに、音だけで流し続けられるか(画面を消したときと同じ)。ページの画面・小窓・ほかのSNSを見ながらの小窓
+            await away("BG1"); await nap(2); y.debugShrink(); await nap(2); await away("BG2"); await nap(2); jump(1); await nap(3); await away("BG3"); await nap(2); await away("BG4"); await nap(2); jump(2); await nap(5); await away("BG5"); await nap(1); jump(0); await nap(2); await away("BG6"); say("END"); return
         }
         Pip.debugAny = true; await away("BG1"); await nap(2); await away("BG1B", cut: true); await nap(2); y.debugShrink(); await nap(2); await away("BG2"); await nap(2); await away("BG2B"); await nap(2); jump(1); await nap(4); await away("BG3"); await nap(1); jump(0); await nap(3)
         // BG4: アプリが前にいるあいだに頼み、窓が出てから離れる BG5: 全画面で見ているときに離れる(iPhoneが自分で窓にし、戻ると全画面) BG6: 比べるため、頼むだけで待たない
@@ -619,7 +633,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             while s != "false", clock() - t < 180 { await nap(500); s = await js(w, "(a=>a.length?a.some(i=>{const e=i.closest('article'),c=e.closest('[data-testid=cellInnerDiv]')||e;return[e,c].every(n=>n.getBoundingClientRect().height>4&&getComputedStyle(n).visibility!=='hidden'&&+getComputedStyle(n).opacity>.05)}):'絵がない')([...document.querySelectorAll('article img[src*=\(k)]')])") }
             check(n, s == "false", "\(s == "true" ? "見えたまま " : s == "false" ? "" : s + " ")\(Int(clock() - t))秒")
         }
-        var since = clock(); await wiped("Xの絵を読んで、合わない投稿を消す", x.debugWeb, "BAD"); if Live.works { await wiped("Xの、縦書きの筆文字の投稿も消す", x.debugWeb, "FUDE") }
+        var since = clock(); await wiped("Xの絵を読んで、合わない投稿を消す", x.debugWeb, "BAD")
+        /// 縦書きを読む用意が終わるまで待つ。模擬機では何分もかかることがある(試験 #368 は、iOS 27で11分半)。終わったあと、読み直して消えるかを見る
+        if Live.works { let t = clock(); while Live.late, clock() - t < 900 { await nap(500) }; if clock() - t > 1 { say(String(format: "--- 縦書きの用意を待った%.0f秒", clock() - t)) } }
+        if Live.works { await wiped("Xの、縦書きの筆文字の投稿も消す", x.debugWeb, "FUDE") }
         func starve() { UIApplication.shared.perform(Selector(("_performMemoryWarning"))) }
         for k in 0..<4 { starve(); await nap(120); await swipe(k % 2 == 0 ? 1 : 2, hold: 80); starve(); await until("メモリが足りないまま切り替える\(k + 1)", 8) { clean() } }; check("下のメニューは、ページより手前のまま", home.debugOver); await until("Xを開き直せる", 30) { at == 2 && sites[2]?.arrived == true }; Room.debugRest(); calls = []; await nap(500)
         await until("離れたインスタが休む", 8) { ig.napping }; lag = 1200; var held = 0.0, reach = false; let mid = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
@@ -678,8 +695,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         func away(_ n: String, film: Bool = true) async {
             let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
             while UIApplication.shared.applicationState != .background { if clock() - t > 100 { say("NG 閉じられない"); return }; await nap(100) }; let left = clock()
-            while UIApplication.shared.applicationState != .active { await nap(200) }; let off = clock() - left; guard film else { return }; let b = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1
-            check(n + " アプリを閉じているあいだも流れ続ける", b - a > off * 0.85, String(format: "閉じていた%.1f秒 進んだ%.1f秒", off, b - a) + " 再生中=\(y.sounding)")
+            var beat = clock(), gap = 0.0; while UIApplication.shared.applicationState != .active { await nap(200); gap = max(gap, clock() - beat); beat = clock() }; let off = clock() - left; guard film else { return }; let b = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1
+            check(n + " アプリを閉じているあいだも流れ続ける", b - a > off * 0.85, String(format: "閉じていた%.1f秒 進んだ%.1f秒 止められていた%.1f秒", off, b - a, gap) + " 再生中=\(y.sounding)")
         }
         check("フィルターの裏方は、見ているあいだ作り直されない", home.debugBorn == 1, "\(home.debugBorn)回"); await away("BG1"); await nap(1500); y.debugShrink(); await nap(900); await swipe(1); await until("めくり終わる", 5) { clean() }; await nap(2500); check("小窓の音は、インスタへ移っても続く", y.sounding); await until("音を流していても、YouTubeの一覧のページは休む", 12) { y.debugWeb.napping }; check("音を流していても、YouTubeの一覧のページは休んでいる", y.debugWeb.napping); await away("BG2"); check("アプリを閉じているあいだに、使っていない用意を手放す", home.debugAlone, "ページ\(home.count)"); await nap(1000)
         // アプリを離れるときの写し。前の作り方(次に描くのを待つ)では、離れているあいだ返事が来ないことを、並べて確かめる
