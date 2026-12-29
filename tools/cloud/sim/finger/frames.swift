@@ -92,7 +92,8 @@ if count == 0 { print("録画の時計を読めません"); exit(1) }
 for i in wants.indices where wants[i].still > 0 {
     if wants[i].base.isEmpty { wants[i].base = prior?.1 ?? [] }; guard !wants[i].base.isEmpty else { print("比べる絵なし", wants[i].name); continue }; let b = wants[i].base
     // 動いてはいけない所: いちばん下のメニューと、一覧のすぐ上の段(Xでは「おすすめ・フォロー中」、ほかはアプリの帯)
-    let foot = Int(Double(H) - 74 / pt)..<Int(Double(H) - 30 / pt), head = Int((wants[i].top - 48) / pt)..<Int((wants[i].top - 3) / pt)
+    // Xのメニューは浮いていて、すぐ下にも投稿が見える。読み直すと投稿は替わるので、メニューの内側だけを見る(試験 #300 は、メニューは動いていないのに、下に見える投稿の文字で不合格になった)
+    let low = wants[i].name.contains("-x-") ? (94.0, 46.0) : (74.0, 30.0), foot = Int(Double(H) - low.0 / pt)..<Int(Double(H) - low.1 / pt), head = Int((wants[i].top - 48) / pt)..<Int((wants[i].top - 3) / pt)
     for (t, r) in wants[i].rows { let (d, g) = drop(r, b, wants[i].top); func off(_ k: Range<Int>, _ b: [Float]) -> Float { var s: Float = 0; for y in k { s += abs(r[y] - b[y]) }; return s / Float(max(1, k.count)) }; let o = wants[i].old; print(String(format: "見た目 %@ %.4f %.1f %.1f %.1f %.1f", wants[i].name, t, d, g, min(off(foot, b), o.isEmpty ? .infinity : off(foot, o)), off(head, b))) }
 }
 for w in wants {

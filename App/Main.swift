@@ -762,7 +762,8 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         default: break
         }
         guard let s = m.body as? String, s.count < 8_000_000, let u = URL(string: s) else { return (nil, "頼みの形が違います") }
-        do { return (try await TextReader.shared.read(u).filter { ($0["confidence"] as? Double ?? 0) >= 0.3 }.compactMap { $0["text"] as? String }.joined(separator: " "), nil) }
+        // half: 縦書きをまだ見ていない(用意が間に合わない・時間切れ)。ページのほうは、「問題なし」とは言い切らない
+        do { let l = try await TextReader.shared.read(u); return (["text": l.filter { ($0["confidence"] as? Double ?? 0) >= 0.3 }.compactMap { $0["text"] as? String }.joined(separator: " "), "half": await TextReader.shared.half(u)] as [String: Any], nil) }
         catch { return (nil, error.localizedDescription) }
     }
 

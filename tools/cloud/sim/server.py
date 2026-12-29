@@ -26,6 +26,10 @@ for(const a of document.querySelectorAll('#nav a'))a.__reactFiber$t={memoizedPro
 addEventListener('click',(e)=>{const a=e.target.closest?.('a[href]');if(!a||e.defaultPrevented)return;if(a.id==='prev'){e.preventDefault();history.back()}else if(/^\\/user/.test(a.getAttribute('href'))){e.preventDefault();GO.go(a.getAttribute('href'))}})}</script></html>''')
 # LATE=ミリ秒 を付けて動かすと、読み直した直後のしばらくは、上の段も下のメニューもまだ無い。本物のインスタは組み立てに何秒かかかる。そのあいだに、アプリのロゴの段が消えないかを見る
 LATE = os.environ.get('LATE')
+# FUDE を付けて動かすと、インスタとXの3つ目の投稿が、縦書きの筆文字の絵(「いじめるヤツって…クズが」。test/tate.py が作る)になる。読み取って消せるかを見る(run.sh)
+if os.environ.get('FUDE'):
+    IMG['fude'] = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'img', 'tate', 'ng-fude1.jpg'), 'rb').read()
+    a = '60% 70%)"></div>'; assert IG.count(a) == 1; IG = IG.replace(a, '''60% 70%)">${n==2?'<img alt="" width="340" height="380" style="object-fit:cover" src="https://scontent.cdninstagram.com/v/FUDE2.jpg?x=1">':''}</div>''')
 def late(h):   # 上の段と下のメニューを <template> に入れておき(まだページに無いのと同じ)、読み直しのときだけ、あとから置く
     for a, b in (('<div class="top" id="top">', '<template><div class="top" id="top">'), ('</a></div>\n<main', '</a></div></template>\n<main'), ('<div id="nav">', '<template><div id="nav">'),
                  ('</a></div>\n<script>', '''</a></div></template>\n<script>const PUT={},WAIT=performance.getEntriesByType('navigation')[0]?.type==='reload'||localStorage.late?%d:0;for(const q of document.querySelectorAll('template')){const e=document.adoptNode(q.content.firstElementChild);PUT[e.id]=e;if(WAIT)setTimeout(()=>q.replaceWith(e),WAIT);else q.replaceWith(e)}</script>\n<script>''' % int(LATE)),
@@ -41,6 +45,7 @@ setTimeout(()=>{for(let i=0;i<12;i++){const c=document.createElement('div');c.da
 let l=0;addEventListener('scroll',()=>{document.getElementById('top').style.transform=scrollY>l&&scrollY>60?'translateY(-53px)':'';l=scrollY;if(cells.length)draw()});
 document.querySelector('[data-testid=AppTabBar_Home_Link]').addEventListener('click',async(e)=>{e.preventDefault();await fetch('/i/api/graphql/abc/HomeTimeline?x=1');gen++;draw()});
 document.querySelector('[data-testid=DashButton_ProfileIcon_Link]').addEventListener('click',()=>{layers.innerHTML='<div data-testid="mask" style="position:fixed;inset:0;background:#0006;z-index:9"></div><div style="position:fixed;inset:0 25%% 0 0;background:#fff;z-index:10;padding:30px">プロフィール<br>ブックマーク</div>'})</script></html>''' % GOOD
+if os.environ.get('FUDE'): a = "${n==1?'BAD':'OK'}"; assert X.count(a) == 1; X = X.replace(a, "${n==1?'BAD':n==2?'FUDE':'OK'}")
 if SPA: X = X.replace('</html>', '''<script>{const M=document.querySelector('main'),T=document.getElementById('top');let y=0;
 const draw=()=>{const m=/^\\/u(\\d+)/.exec(location.pathname);let v=document.getElementById('post');if(m){if(!v){y=scrollY;v=document.createElement('div');v.id='post';M.before(v)}v.innerHTML='<div style="height:53px;display:flex;align-items:center;gap:24px;padding:0 16px"><button id="prev" aria-label="戻る" style="border:0;background:none;font-size:22px">←</button><b>ポスト</b></div>'+html(+m[1]);T.style.display=M.style.display='none';scrollTo(0,0)}else if(v){v.remove();T.style.display=M.style.display='';scrollTo(0,y)}};
 addEventListener('popstate',()=>setTimeout(draw,30));
@@ -85,8 +90,8 @@ class S(http.server.BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(body)
     def do_GET(self):
         u, host = urlparse(self.path), self.headers.get('Host', ''); open(LOG, 'a').write('%.2f %s %s\n' % (time.time(), host, self.path[:160]))
-        if host in ('i.ytimg.com', 'pbs.twimg.com'):
-            k = 'me' if 'profile_images' in u.path else 'bad' if '/BAD' in u.path or '/vi/aaaaaaaaa11/' in u.path else 'tate' if '/vi/aaaaaaaaa13/' in u.path else 'good'; return self.out(IMG[k], 'image/jpeg')
+        if host in ('i.ytimg.com', 'pbs.twimg.com', 'scontent.cdninstagram.com'):
+            k = 'me' if 'profile_images' in u.path else 'bad' if '/BAD' in u.path or '/vi/aaaaaaaaa11/' in u.path else 'tate' if '/vi/aaaaaaaaa13/' in u.path else 'fude' if '/FUDE' in u.path else 'good'; return self.out(IMG[k], 'image/jpeg')
         if u.path == '/a.jpg': return self.out(IMG['me'], 'image/jpeg')   # 覚えているアカウントの絵
         if u.path == '/tick': return self.out(b'', 'text/plain')
         if u.path == '/hang': HANG[0] = time.time() + float(u.query or 0); return self.out(b'', 'text/plain')

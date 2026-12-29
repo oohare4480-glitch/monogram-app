@@ -39,8 +39,8 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
       const url = c.reduce((a, b) => (Math.abs((b.width || 0) - 720) < Math.abs((a.width || 0) - 720) ? b : a)).url;
       stat.ocr++;
       try {
-        const t = await h.postMessage(url);
-        if (!t || !bad(t)) { dispatchEvent(new CustomEvent("nf-clean", { detail: fileOf(url) })); continue; } // 問題なし: ぼかさなくてよいと伝える
+        const r = await h.postMessage(url);
+        if (!bad(r?.text || "")) { if (r && !r.half) dispatchEvent(new CustomEvent("nf-clean", { detail: fileOf(url) })); continue; } // 問題なし: ぼかさなくてよいと伝える。縦書きをまだ見ていない絵(half)は、画面に出たところで、もう一度読む
         known.set(id, true); stat.late++;
         late.push({ user: m.user?.username || "", cap: (m.caption?.text || "").replace(/\s+/g, "").slice(0, 24), code: m.code }); if (late.length > 200) late.shift();
         hideLate(); return;

@@ -546,10 +546,13 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
 
         // 絵を読む・自分の絵を取る・メモリが足りなくなる、を続けて起こしても落ちないか(本物のXは絵が多く、iPhoneではここが苦しい)
         check("Xの自分の絵が出る", x.debugFace); x.debugWeb.scrollView.contentOffset.y = 0
-        // 模擬機の文字認識は、1枚に1分以上かかることがある。消えるまで3分待ち、かかった時間も残す
-        var since = clock(), still = "true"
-        while still != "false", clock() - since < 180 { await nap(500); still = await js(x.debugWeb, "[...document.querySelectorAll('article')].some(e=>{const c=e.closest('[data-testid=cellInnerDiv]');return e.querySelector('img[src*=BAD]')&&e.getBoundingClientRect().height>4&&c.getBoundingClientRect().height>4&&getComputedStyle(c).visibility!=='hidden'&&+getComputedStyle(c).opacity>.05&&+getComputedStyle(e).opacity>.05&&getComputedStyle(e).visibility!=='hidden'})") }
-        check("Xの絵を読んで、合わない投稿を消す", still == "false", "\(Int(clock() - since))秒")
+        // 模擬機の文字認識は、1枚に1分以上かかることがある。消えるまで3分待ち、かかった時間も残す。k は、絵の住所に入っている文字
+        func wiped(_ n: String, _ w: WKWebView, _ k: String) async {
+            let t = clock(); var s = "true"
+            while s != "false", clock() - t < 180 { await nap(500); s = await js(w, "(a=>a.length?a.some(i=>{const e=i.closest('article'),c=e.closest('[data-testid=cellInnerDiv]')||e;return[e,c].every(n=>n.getBoundingClientRect().height>4&&getComputedStyle(n).visibility!=='hidden'&&+getComputedStyle(n).opacity>.05)}):'絵がない')([...document.querySelectorAll('article img[src*=\(k)]')])") }
+            check(n, s == "false", "\(s == "true" ? "見えたまま " : s == "false" ? "" : s + " ")\(Int(clock() - t))秒")
+        }
+        var since = clock(); await wiped("Xの絵を読んで、合わない投稿を消す", x.debugWeb, "BAD"); if Live.works { await wiped("Xの、縦書きの筆文字の投稿も消す", x.debugWeb, "FUDE") }
         func starve() { UIApplication.shared.perform(Selector(("_performMemoryWarning"))) }
         for k in 0..<4 { starve(); await nap(120); await swipe(k % 2 == 0 ? 1 : 2, hold: 80); starve(); await until("メモリが足りないまま切り替える\(k + 1)", 8) { clean() } }; check("下のメニューは、ページより手前のまま", home.debugOver); await until("Xを開き直せる", 30) { at == 2 && sites[2]?.arrived == true }; Room.debugRest(); calls = []; await nap(500)
         await until("離れたインスタが休む", 8) { ig.napping }; lag = 1200; var held = 0.0, reach = false; let mid = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
@@ -557,6 +560,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         check("起きるのが遅いページは、描かれるまで前の絵を出しておく", held > 1.15 && reach, "\(Int(held * 1000))ms 待つあいだも触れる=\(reach)"); await paint("インスタ", ig); say("--- 起こしてから描かれるまで\(Int(roused * 1000))ms"); check("戻ったインスタのページは起きている", !ig.napping && ig.window != nil); gone = 0; await nap(300)
         await roll(ig, 24, 60, see); await roll(ig, -18, 40, see); await roll(ig, 30, 60, see); check("SNSを切り替えたあとに送っても、ロゴの段が消えない", gone == 0, "消えた\(gone)回")
         for k in 0..<4 { lift(); settle(k % 2 == 0 ? 2 : 1); await nap(140) }; lift(); place(1.4); await nap(60); settle(1); await until("続けて何度も払っても片付く", 6) { clean() }; check("最後はインスタ", at == 1 && home.debugHome?.crown == true)
+        if Live.works { ig.scrollView.contentOffset.y = 0; await wiped("インスタの、縦書きの筆文字の投稿を消す", ig, "FUDE") }   // 前は、縦書きを読むのがYouTubeのサムネだけで、そのまま出ていた(2026-12-29の「なかなかエグい投稿がフィルターされてない」)
         await roll(ig, 60, 50, see); await nap(300); let eye2 = Blink({ self.home.debugHome?.crown == true && self.home.debugBar }); await beat("インスタの読み直し") { await flow("インスタ", ig, { home.debugTap() }, { home.debugTrace }); await nap(600); await until("インスタの読み直しが終わる", 14) { home.debugHome?.resting == true } }; do { let k = eye2.stop(); check("読み直すあいだも、ロゴの段と下のメニューが消えない", k == 0, "消えた\(k)回") }; check("元の位置に戻る", ig.scrollView.transform == .identity && home.debugHome?.crown == true); await nap(600); await seen("インスタ", ig, "article")
         await until("読み直したあと、ページに「操作中」と伝わる", 20) { ig.scrollView.subviews.contains(where: \.isFirstResponder) }; check("「操作中」が、ページの中へ届く", await js(ig, "document.hasFocus()") == "true")
         await giveUp("インスタ", ig, 9, home.debugPuller, { home.debugTap() }, { home.debugHome?.resting == true }); check("あきらめても、ロゴの段と下のメニューが出ている", home.debugHome?.crown == true && home.debugBar)

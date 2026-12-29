@@ -11,7 +11,7 @@ on:
       mode:
         description: "build=作れるか試すだけ(Apple の鍵は使わない) / test=にせのサイトとiPhoneの模擬機で動かして確かめる / finger=指と同じ触り方で試して、動きをコマ送りの写真にする / upload=署名して TestFlight に上げる"
         type: choice
-        options: [build, test, finger, pad, first, tour, tour-real, real, shorts, read, upload]
+        options: [build, test, finger, pad, first, tour, tour-real, real, shorts, read, tate, upload]
         default: build
       mac:
         description: "使う Mac。macos-26(Apple のチップ)が混んでいるときは、macos-15(Apple のチップ)か、Intel の macos-26-intel(模擬機の動きは、とても遅い)"
@@ -77,6 +77,12 @@ jobs:
       - name: サムネの文字を、本物の文字認識がどう読むか書き出す(鍵は使わない)
         if: inputs.mode == 'read'
         run: mkdir -p build/sim/out && swiftc -O -swift-version 5 -parse-as-library tools/cloud/sim/read.swift App/TextReader.swift -o build/sim/read && build/sim/read tools/cloud/sim/read.txt build/sim/out/read.json
+
+      - name: 自分で作った縦書きの絵を、本物の文字認識で読んで、消えるかを見る(鍵は使わない)
+        if: inputs.mode == 'tate'
+        run: |
+          mkdir -p build/sim/out && python3 tools/build_ext.py && swiftc -O -swift-version 5 -parse-as-library tools/cloud/sim/read.swift App/TextReader.swift -o build/sim/read
+          build/sim/read tools/cloud/sim/img/tate build/sim/out/read.json && node tools/cloud/sim/read.js build/sim/out/read.json App/ext | tee build/sim/out/tate.txt; exit "${PIPESTATUS[0]}"
 
       - name: 署名して TestFlight に上げる
         if: inputs.mode == 'upload'

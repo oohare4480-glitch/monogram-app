@@ -13,7 +13,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../.."; H="$PWD/tools/cloud/sim"; W="$PWD/
 python3 tools/build_ext.py
 
 echo "== にせのサイト"
-NAMES="www.instagram.com instagram.com i.instagram.com accountscenter.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com accounts.google.com"
+NAMES="www.instagram.com instagram.com i.instagram.com accountscenter.instagram.com m.youtube.com www.youtube.com youtube.com x.com www.x.com i.ytimg.com pbs.twimg.com scontent.cdninstagram.com accounts.google.com"
 ( cd "$W"
   printf '[req]\ndistinguished_name=dn\nx509_extensions=ca\nprompt=no\n[dn]\nCN=Monogram Test CA\n[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n' > ca.cnf   # -addext で足すと、macos-15 の openssl では同じ項目が2つになり、信用されない証明書ができた(試験 #60)
   openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -config ca.cnf 2>/dev/null
@@ -24,7 +24,7 @@ printf '127.0.0.1 %s\n::1 %s\n' "$NAMES" "$NAMES" | sudo tee -a /etc/hosts >/dev
 for R in 157.240.0.0/16 31.13.24.0/21 31.13.64.0/18 57.144.0.0/14 163.70.128.0/17 179.60.192.0/22 185.60.216.0/22; do sudo route -n add -net "$R" 127.0.0.1 -reject >/dev/null 2>&1 || true; done   # 念のため、本物のインスタの場所への道をふさぐ
 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
 swift "$H/clip.swift" "$W/clip.mp4" || exit 1
-touch "$O/server.log"; sudo nohup env IG_SOFT="${IG_SOFT:-}" XNEW="${XNEW:-}" SPA="${SPA:-}" LATE="${LATE:-}" TAPS="${PAD:-}" python3 "$H/server.py" "$W/cert.pem" "$W/key.pem" "$W/clip.mp4" "$O/server.log" > "$O/server-err.txt" 2>&1 &
+touch "$O/server.log"; sudo nohup env IG_SOFT="${IG_SOFT:-}" XNEW="${XNEW:-}" SPA="${SPA:-}" LATE="${LATE:-}" FUDE="${FUDE:-}" TAPS="${PAD:-}" python3 "$H/server.py" "$W/cert.pem" "$W/key.pem" "$W/clip.mp4" "$O/server.log" > "$O/server-err.txt" 2>&1 &
 sleep 2; curl -s --cacert "$W/ca.pem" https://www.instagram.com/ | grep -q '駅前のパン屋' || { echo "にせのサイトにつながりません"; openssl version; openssl x509 -in "$W/ca.pem" -noout -text | grep -A1 -i -e basic -e "key usage"; curl -sv --cacert "$W/ca.pem" https://www.instagram.com/ 2>&1 >/dev/null | grep -i -e ssl -e tls -e cert | head; tail -5 "$O/server-err.txt"; exit 1; }
 
 echo "== 模擬機とアプリを用意する"

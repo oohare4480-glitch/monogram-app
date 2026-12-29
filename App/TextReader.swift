@@ -117,16 +117,21 @@ actor TextReader {
             for u in sizes { if let d = await fetch(u) { got = d; break } }
             guard let got else { throw Failure("画像を取れません") }; data = got
         } else { throw Failure("読めない場所の画像です") }
-        // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。両方読んで、合わせる
-        // 大きい絵は、写真の中の文字を選べる機能(テキスト認識表示)と同じ読み方で読む。ふつうの文字認識は、縦書きの「明日殺す」などを1文字も読めないため。
-        // 使えない機種や、返事が無いときは、ふつうの文字認識で読む
-        await awake(); guard tube else { return try await Self.inLane(on: Self.lane) { try Self.recognize(data, 1280) } }
-        // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る(「ぶっ殺す」など)。頼まれた小さい絵そのものを取って読む
-        let little = Task { () -> [[String: Any]] in let d = await side?.value ?? data; return try await Self.inLane { try Self.recognize(d, 320) } }
+        // どの絵も、2つの読み方で同時に読んで、合わせる。写真の中の文字を選べる機能(テキスト認識表示)は、縦書きも読める。ふつうの文字認識は、縦書きを1文字も読めない。
+        // 前は、縦書きを読むのはYouTubeのサムネだけで、インスタの筆文字の「いじめるヤツって…クズが」が、そのまま出ていた(2026-12-29の「なかなかエグい投稿がフィルターされてない」)
+        await awake()
+        let flat = Task { () -> [[String: Any]] in
+            guard tube else { return try await Self.inLane(on: Self.lane) { try Self.recognize(data, 1280) } }
+            // サムネの飾り文字は、大きい絵でだけ読める字と、小さい絵でだけ読める字がある(「ぶっ殺す」が、大きいと「ぶつます」になるなど)。
+            // 小さい絵は、縮めて作るとYouTubeの小さい絵と少し違い、読めない字が出る。頼まれた小さい絵そのものを取って読む
+            let d = await side?.value ?? data; return try await Self.inLane { try Self.recognize(d, 320) }
+        }
         let big = await Live.read(data), k = Self.key(url); if big == nil, await Live.works { short[k, default: 0] += 1 } else { short[k] = nil }; await awake()
-        var more: [[String: Any]] = []; if big == nil { more = try await Self.inLane { try Self.recognize(data, 1280) } }
-        return (big ?? []) + more + (try await little.value)
+        if tube { var more: [[String: Any]] = []; if big == nil { more = try await Self.inLane { try Self.recognize(data, 1280) } }; return (big ?? []) + more + (try await flat.value) }   // 使えない機種や、返事が無いときは、大きい絵もふつうの文字認識で読む
+        // 同じ行が2回入ると、文が長いと見られて判定がゆるくなるので、もう読めている行は足さない
+        let lines = try await flat.value, have = lines.map(Self.bare).joined(); return lines + (big ?? []).filter { !have.contains(Self.bare($0)) }
     }
+    private static func bare(_ l: [String: Any]) -> String { (l["text"] as? String ?? "").filter { !$0.isWhitespace } }
 
     fileprivate static func open(_ data: Data, _ most: Int) throws -> CGImage {
         let o: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most]
