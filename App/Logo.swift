@@ -121,10 +121,12 @@ final class Strip: UIView {
     @objc private func tapped(_ g: UITapGestureRecognizer) { if let i = side(g.location(in: self)) { onPick?(i) } }
     private static func mark(_ n: String) -> UIImageView { UIImageView(image: UIImage(named: n)) }
     private static func draw(_ w: CGFloat, _ h: CGFloat, _ f: @escaping (CGRect) -> Void) -> UIImageView { let r = CGRect(x: 0, y: 0, width: w, height: h); return UIImageView(image: UIGraphicsImageRenderer(size: r.size).image { _ in f(r) }) }
-    private static func camera() -> UIView { draw(24, 24) { r in
-        let c = UIGraphicsGetCurrentContext()!, p = CGMutablePath()
+    private static func camera() -> UIView { glyph(24) }
+    /// カメラの印。大きく出しても、ふちがぼやけないように、その大きさで描き直す。line は線の太さ(24の大きさのとき)
+    static func glyph(_ s: CGFloat, line: CGFloat = 2.2) -> UIImageView { draw(s, s) { _ in
+        let c = UIGraphicsGetCurrentContext()!, p = CGMutablePath(), r = CGRect(x: 0, y: 0, width: 24, height: 24); c.scaleBy(x: s / 24, y: s / 24)
         func ring(_ q: UIBezierPath, _ w: CGFloat) { p.addPath(q.cgPath.copy(strokingWithWidth: w, lineCap: .round, lineJoin: .round, miterLimit: 1)) }
-        ring(UIBezierPath(roundedRect: r.insetBy(dx: 2.2, dy: 2.2), cornerRadius: 6), 2.2); ring(UIBezierPath(ovalIn: r.insetBy(dx: 7.3, dy: 7.3)), 2.2); p.addEllipse(in: CGRect(x: 16.2, y: 5.4, width: 2.6, height: 2.6))
+        ring(UIBezierPath(roundedRect: r.insetBy(dx: 2.2, dy: 2.2), cornerRadius: 6), line); ring(UIBezierPath(ovalIn: r.insetBy(dx: 7.3, dy: 7.3)), line); p.addEllipse(in: CGRect(x: 16.2, y: 5.4, width: 2.6, height: 2.6))
         c.addPath(p); c.clip(); let g = CGGradient(colorsSpace: nil, colors: [UIColor(red: 1, green: 0.8, blue: 0.3, alpha: 1), UIColor(red: 0.96, green: 0.2, blue: 0.35, alpha: 1), UIColor(red: 0.65, green: 0.2, blue: 0.8, alpha: 1)].map(\.cgColor) as CFArray, locations: [0, 0.5, 1])!
         c.drawLinearGradient(g, start: .init(x: 2, y: 24), end: .init(x: 22, y: 0), options: []) } }
     private static func x(_ s: CGFloat) -> UIView { let l = UILabel(); l.text = "𝕏"; l.font = .systemFont(ofSize: s, weight: .bold); l.textColor = .label; l.sizeToFit(); return l }

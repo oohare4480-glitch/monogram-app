@@ -78,6 +78,11 @@ final class Pad: XCTestCase {
         }
         note("リンクが見つからない " + n); return false
     }
+    /// iPadの、左の余白に縦に並ぶメニューを、名前で探して、指で押す
+    private func menu(_ n: String) {
+        let e = app.buttons.matching(NSPredicate(format: "label == %@", n)).allElementsBoundByIndex.first { $0.isHittable && $0.frame.maxX < 100 }; guard let e else { note("NG 縦のメニューに「\(n)」がない"); shot("no-menu"); return }
+        let f = e.frame; note("メニューの\(n) \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"); at(f.midX, f.midY).tap()
+    }
     /// 左から右へ引いて戻る。途中で止めて、前の画面が後ろに見えているところも撮る
     private func back(_ n: String, _ x: CGFloat) { note(n + " 途中まで"); drag((x, h / 2), (x + w * 0.2, h / 2), 300, hold: 0.4); nap(1.5); shot("kept"); note(n); drag((x, h / 2), (x + w * 0.55, h / 2), 1200); nap(2.5) }
     /// 起動して最初に触れたとき、ちゃんと送れるか。左の余白と真ん中を交代で、何度も起動し直して確かめる(試験 #146・#186・#196 では、余白の最初の1回だけ動かなかった)
@@ -97,9 +102,10 @@ final class Pad: XCTestCase {
         if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "用意を待ちきれなかった")
         for n in ["p", "l"] {
             turn(n); let m: CGFloat = 30; shot("ig")
-            drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("ig-margin-scroll")
-            at(w / 2 - 157, h - 51).tap(); nap(5); note("ig 余白で引く"); drag((m, h * 0.3), (m, h * 0.3 + 240), 420, hold: 1.5); nap(4); shot("ig-pulled")
+            drag((m, h * 0.82), (m, h * 0.42), 1800); nap(2); shot("ig-margin-scroll")   // 余白の、縦のメニューの下から始める
+            menu("ホーム"); nap(5); note("ig 余白で引く"); drag((m, h * 0.3), (m, h * 0.3 + 240), 420, hold: 1.5); nap(4); shot("ig-pulled")
             if link("user1", then: "フォロワー") { nap(1.5); shot("ig-user"); back("ig 端から戻る", 2); shot("ig-back") }
+            menu("プロフィール"); nap(6); shot("ig-profile"); menu("リール"); nap(6); shot("ig-reels"); menu("ホーム"); nap(3); shot("ig-home")
             drag((w - 70, top), (60, top), 2600); nap(5); shot("x"); nap(6); shot("x-later")   // Macが忙しいと、休んでいたページが描かれるまで何秒もかかる。遅いだけか、描かれないままかを、2枚で見分ける
             if link("なまえ1", then: "ポスト") { nap(1.5); shot("x-post"); back("x 余白から戻る", max(2, (w - 470 * 1.3) / 2 - 30)); shot("x-back") }
             drag((m, h * 0.7), (m, h * 0.3), 1800); nap(2); shot("x-margin-scroll"); nap(5); shot("x-margin-later")

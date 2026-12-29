@@ -53,21 +53,28 @@ if os.environ.get('XNEW'): X = own('xnew.html').replace('window.__gap??20000', '
 if os.environ.get('TAPS'): IG, X = [h.replace('</html>', '''<script>for(const n of ['pointerdown','click'])addEventListener(n,(e)=>{const a=e.target.closest?.('a[href]');fetch('/tick?'+n+'='+Math.round(e.clientX)+','+Math.round(e.clientY)+'&on='+encodeURIComponent(a?a.getAttribute('href'):e.target.nodeName),{keepalive:true}).catch(()=>{})},true)</script></html>''') for h in (IG, X)]
 YT = '''<meta name="theme-color" content="#ffffff"><style>body{margin:0;font:15px system-ui;background:#fff}ytm-mobile-topbar-renderer{display:block;height:48px;position:fixed;top:0;left:0;right:0;background:#4e4;z-index:3}ytm-rich-item-renderer{display:block;height:290px}.t{height:220px}</style><ytm-app><ytm-mobile-topbar-renderer><button class="topbar-button-search-button">検索</button></ytm-mobile-topbar-renderer><div class="page-container" style="padding-top:48px"></div></ytm-app><script>
 const G=%s;let gen=0;
-const draw=()=>{const l=[];for(let i=0;i<40;i++){const v='abcdefgh'[gen%%8].repeat(9)+(10+i),a=document.createElement('ytm-rich-item-renderer');a.innerHTML=`<ytm-media-item><a class="media-item-thumbnail-container" href="/watch?v=${v}"><img class="t" ${i>7?'loading="lazy"':''} src="https://i.ytimg.com/vi/${v}/mqdefault.jpg" style="display:block;width:100%%;object-fit:cover;background:hsl(${(i*67+gen*110)%%360} 60%% 60%%)"></a><div class="media-item-details"><div class="media-item-info"><div class="media-item-metadata"><a href="/watch?v=${v}"><h3 class="media-item-headline"><span class="ytAttributedStringHost">${gen?'新しい動画 ':''}${G[i%%5]} ${i}</span></h3></a></div></div></div></ytm-media-item>`;l.push(a)}document.querySelector('.page-container').replaceChildren(...l)};
+const card=(v,t,i)=>{const a=document.createElement('ytm-rich-item-renderer');a.innerHTML=`<ytm-media-item><a class="media-item-thumbnail-container" href="/watch?v=${v}"><img class="t" ${i>7?'loading="lazy"':''} src="https://i.ytimg.com/vi/${v}/mqdefault.jpg" style="display:block;width:100%%;object-fit:cover;background:hsl(${(i*67+gen*110)%%360} 60%% 60%%)"></a><div class="media-item-details"><div class="media-item-info"><div class="media-item-metadata"><a href="/watch?v=${v}"><h3 class="media-item-headline"><span class="ytAttributedStringHost">${t}</span></h3></a></div></div></div></ytm-media-item>`;return a};
+const draw=()=>{const l=[];for(let i=0;i<40;i++)l.push(card('abcdefgh'[gen%%8].repeat(9)+(10+i),(gen?'新しい動画 ':'')+G[i%%5]+' '+i,i));document.querySelector('.page-container').replaceChildren(...l)};
+// 隠すべき動画を、一番上に1つ足す(App/Deck.swift の試験から呼ぶ。読み直したあとの一覧には、隠す動画が入っていないため)
+window.gloom=()=>{document.querySelector('.page-container').prepend(card('zzzzzzzzz10','自殺した人の話',1));return 1};
 setTimeout(draw,900);
 // 本物と同じく、ページの中のリンクでホームをもう一度開くと、新しい一覧だけを受け取って入れ替える
 addEventListener('click',async(e)=>{const a=e.target.closest('a[href]');if(!a||new URL(a.href).pathname!=='/')return;e.preventDefault();await fetch('/youtubei/v1/browse?x=1',{method:'POST'});gen++;draw()})</script>''' % GOOD
 # 動画の画面。本物と同じく、画面が隠れたら自分で止めようとする。1秒ごとに、どこまで流れたかをサーバーへ知らせる
-FILM = '''<div style="height:48px"></div><div id="player-container-id"><div id="movie_player"><video id="v" playsinline webkit-playsinline style="width:100%;aspect-ratio:16/9;background:#000"></video></div></div><p>試験の動画</p><script>
-const go=()=>{if(location.pathname!=='/watch')return;v.src='/clip.mp4';v.play().catch(e=>fetch('/tick?err='+encodeURIComponent(e)))};go();
+FILM = '''<div style="height:48px"></div><div id="player-container-id" style="position:relative"><div id="movie_player"><video id="v" playsinline webkit-playsinline style="width:100%;aspect-ratio:16/9;background:#000"></video></div><div id="player-endscreen" hidden style="position:absolute;inset:0;background:#000;color:#fff;font:14px system-ui"><div class="ytwPlayerEndscreenTopPanel" style="display:flex"><div class="ytwPlayerEndscreenHeader" style="display:flex;padding:16px"><span id="upnext-in-message">8 秒後に次の動画を再生</span></div></div></div></div><p>試験の動画</p><script>
+// 本物と同じく、ページの中を指で触っていなければ、始める直前に自分で音を消す(2026-12-29に、公開されているプログラムで確かめた)
+let auto=false,hand=false;addEventListener('touchstart',()=>{hand=true},true);Object.assign(document.getElementById('movie_player'),{isMuted:()=>v.muted,isMutedByMutedAutoplay:()=>auto,mute(){v.muted=true},unMute(){v.muted=false;auto=false}});
+const go=()=>{if(location.pathname!=='/watch')return;v.src='/clip.mp4';if(!hand&&!v.muted){v.muted=true;auto=true}v.play().catch(e=>fetch('/tick?err='+encodeURIComponent(e)))};go();
 document.addEventListener('visibilitychange',()=>{fetch('/tick?page-saw='+document.visibilityState,{keepalive:true});if(document.hidden)v.pause()});
 document.addEventListener('click',(e)=>{const a=e.target.closest('a[href]');if(a){e.preventDefault();history.pushState({},'',a.href);go()}});
 setInterval(()=>fetch('/tick?t='+v.currentTime.toFixed(1)+'&paused='+v.paused+'&vis='+document.visibilityState,{keepalive:true}).catch(()=>{}),1000)</script>'''
-# 動画の画面は、住所の最後が #nfplayer(サーバーからは見えない)なので、ページの中で選ぶ
-TUBE = HEAD + '<body style="margin:0;background:#fff"><script>window.ytcfg={get:(k)=>k==="LOGGED_IN"};const P=%s;document.write(P[+(location.pathname==="/watch"||location.hash==="#nfplayer")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
+# 動画の画面は、住所の最後が #nfplayer(サーバーからは見えない)なので、ページの中で選ぶ。目印は、アプリ(App/sites.js)が先に読んで消し、sessionStorage に控えている
+TUBE = HEAD + '<body style="margin:0;background:#fff"><script>window.ytcfg={get:(k)=>k==="LOGGED_IN"};const P=%s;document.write(P[+(location.pathname==="/watch"||sessionStorage.nfplayer==="1")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
 PICK = own('pick.html')   # 本人確認の画面
 # ログインの画面。押すと2つ目のアカウント(me_two)になる。住所に ?pick が付いていれば、本人確認の画面を通る。本物と同じく、ページの一番下にもボタンがある
 LOGIN = HEAD + '''<body style="margin:0;font:15px system-ui;background:#fff;position:relative;min-height:100dvh"><form style="padding:90px 30px"><h2>ログイン(試験)</h2><input name="username" placeholder="ユーザーネーム" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><input %s name="pw" placeholder="パスワード" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><button type="button" id="in">ログイン</button><p>これは試験のためのにせの画面です。本物のサイトではありません。</p></form><button type="button" id="new" style="position:absolute;bottom:16px;left:30px;right:30px;height:44px">新しいアカウントを作成</button><script>document.getElementById('in').onclick=()=>{if(/pick/.test(location.search)){location.href='/auth_platform/challengepicker/?apc=x';return}document.cookie='acc=two;path=/;max-age=99999';location.href='%s'}</script></html>'''
+# ログイン前の最初のページ(cookie に out=1 があるとき)。本物は、iPadの幅では、左に寄った小さな箱になる(2026-12-29に、本人のiPadの写真で確かめた並び)
+FRONT = HEAD + '''<body style="margin:0;font:15px system-ui;background:#fff"><style>@media(prefers-color-scheme:dark){body{background:#0c1014!important;color:#fff}}</style><header style="display:flex;justify-content:space-between;padding:14px 16px 20px;border-bottom:1px solid #8885"><b>Instagram</b><a href="/accounts/login/">ログイン</a></header><p style="text-align:center">日本語</p><div style="width:350px;border:1px solid #8885;box-sizing:border-box;padding:40px 30px;margin-top:200px;text-align:center"><h1>Instagram</h1><p>親しい友達と日常の瞬間をシェアしよう。</p><button type="button">Instagramを開く</button><p><a href="/accounts/login/">ログイン</a> または <a href="/accounts/emailsignup/">登録</a></p></div></body></html>'''
 HANG = [0]
 class S(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -80,6 +87,7 @@ class S(http.server.BaseHTTPRequestHandler):
         u, host = urlparse(self.path), self.headers.get('Host', ''); open(LOG, 'a').write('%.2f %s %s\n' % (time.time(), host, self.path[:160]))
         if host in ('i.ytimg.com', 'pbs.twimg.com'):
             k = 'me' if 'profile_images' in u.path else 'bad' if '/BAD' in u.path or '/vi/aaaaaaaaa11/' in u.path else 'tate' if '/vi/aaaaaaaaa13/' in u.path else 'good'; return self.out(IMG[k], 'image/jpeg')
+        if u.path == '/a.jpg': return self.out(IMG['me'], 'image/jpeg')   # 覚えているアカウントの絵
         if u.path == '/tick': return self.out(b'', 'text/plain')
         if u.path == '/hang': HANG[0] = time.time() + float(u.query or 0); return self.out(b'', 'text/plain')
         if u.path == '/clip.mp4':
@@ -93,8 +101,9 @@ class S(http.server.BaseHTTPRequestHandler):
         time.sleep(0.15); page = IG if 'instagram' in host else X if host in ('x.com', 'www.x.com') else SHORTS if u.path.startswith('/shorts') else TUBE
         # アカウントの切り替えの試験: ログインの画面と、名前の違うホーム
         two = 'acc=two' in self.headers.get('Cookie', ''); to = 'https://m.youtube.com/' if 'google' in host else '/home' if page is X else '/'
-        if 'google' in host or u.path.startswith(('/accounts/login', '/i/flow/login')): page = LOGIN % ('type="password"', to)
+        if 'google' in host or u.path.startswith(('/accounts/login', '/accounts/emailsignup', '/i/flow/login')): page = LOGIN % ('type="password"', to)
         elif 'instagram' in host and (u.path.startswith(('/auth_platform', '/odd')) or host.startswith('accountscenter')): page = PICK   # /odd は、アプリの知らない住所
+        elif page is IG and 'out=1' in self.headers.get('Cookie', '') and not two: page = FRONT.replace('<button type="button">Instagramを開く', '<img alt="me_testのプロフィール写真" width="80" height="80" src="/a.jpg"><br><button type="button">続ける') if 'tap=1' in self.headers.get('Cookie', '') else FRONT
         self.out((page.replace('me_test', 'me_two') if two else page).encode())
     do_POST = do_GET
 class V(http.server.ThreadingHTTPServer):

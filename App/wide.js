@@ -5,11 +5,13 @@
 //   minimum-scale 帯の幅÷並べる幅。横へはみ出す部品があるページが、全体に縮んでしまうのを防ぐ。1だけ小さく言う(下の理由)
 // initial-scale や maximum-scale は書かない。書くと、向きを変えた瞬間に帯の幅で並べ直されて、Xの並びが替わる
 if (/(^|\.)(instagram|x|twitter)\.com$/.test(location.hostname)) {
-  const PHONE = 470, V = window.visualViewport; let had = null;
+  const PHONE = 470, V = window.visualViewport; let had = null, last = 0;   // last: 細い窓で、いま並べている幅
   const want = (m) => {
     // 帯の幅 = ページの見えている幅 × 見せている倍率。見えている幅は、きりのいい数に丸められて届くので、向きを変えた直後は1ずれることがある(470が471になる)。
     // そのまま「471ぶんより小さくしない」と書くと、右が1はみ出したまま直らない(iPhoneの部品は、1%より小さい倍率のずれを直さない。試験 #124)。それで、470のまわりは470とみなし、下限は1だけ小さく言う
-    const w = Math.round(V.width * V.scale), n = w > 200 && w < PHONE - 3 ? w : PHONE, fit = /viewport-fit\s*=\s*\w+/.exec(m.content)?.[0];
+    // 細い窓でも同じ。替わった直後に399と届き、399で並べて400の帯に合わせて大きくしたあと、今度は400と届く。そこで400に並べ直すと、大きさはそのままなので、右が1はみ出す(試験 #273・#278)。2までの違いなら、並べる幅は変えない(大きさのほうが、帯に合う)
+    const w = Math.round(V.width * V.scale), n = w > 200 && w < PHONE - 3 ? (Math.abs(w - last) > 2 ? w : last) : PHONE, fit = /viewport-fit\s*=\s*\w+/.exec(m.content)?.[0];
+    if (w > 200) last = n < PHONE ? n : 0;
     return `width=${n}, ${w > 200 ? `minimum-scale=${Math.floor((w - 1) / n * 1e4) / 1e4}, ` : ""}user-scalable=no${fit ? ", " + fit : ""}`;
   };
   const eye = new MutationObserver(() => look());

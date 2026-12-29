@@ -32,13 +32,20 @@ import WebKit
     /// 頼まれる前に、もう1枚開いてよいか。メモリの少ないiPhoneでは、空きが十分あって、しばらく「足りない」と言われていないときだけ。
     /// iPhoneは、空きが全体の15%(4GBなら0.6GB)を切ると「足りない」と言い、5%を切るとページを落とす。1枚読み込むあいだは0.3GBほど使うので、その分を足しておく。
     /// must は、最後に使ったSNS(次に行くことが、いちばん多い)。空きが少なめでも開く(ほかのアプリが残っているだけなら、iPhoneがそちらを片付ける)。more は、開いたあとに残しておきたい分
-    static func spare(must: Bool = false, more: Int = 300) -> Bool { CACurrentMediaTime() >= rested && (!small || free >= (must ? 350 : Int(ProcessInfo.processInfo.physicalMemory / 1_048_576) * 15 / 100 + more)) }
+    static func spare(must: Bool = false, more: Int = 300) -> Bool {
+        let t = CACurrentMediaTime()
+        // must の1枚だけは、「足りない」と言われたのが1回目なら、25秒たって空きが戻っていれば、早めに開く。2026-12-29に届いた記録(ビルド369)では、起動の9秒後に「足りない」と言われ、その36秒後には空きが0.73GBに戻っていたのに、
+        // 1分待つ決まりのため用意されず、YouTubeへ行ったとき、前回の画面が3秒見えていた。そこで開いたとき(空き0.70GB)も、また「足りない」とは言われなかった
+        if t < rested { return must && shorts < 2 && t - shortAt > 25 && free >= 620 }
+        return !small || free >= (must ? 350 : Int(ProcessInfo.processInfo.physicalMemory / 1_048_576) * 15 / 100 + more)
+    }
     private static var rested = 0.0, shorts = 0, shortAt = -1000.0
     /// 足りないと言われた、またはページが落ちた。しばらく(1分・2分・4分・8分)は、頼まれていないページを開かない。続けて届いた分は、1回と数える。15分なにもなければ、数え直す
     static func short() { let t = CACurrentMediaTime(); if t - shortAt > 900 { shorts = 0 }; if t - shortAt > 20 { shorts += 1 }; shortAt = t; rested = max(rested, t + 60 * pow(2, Double(max(1, min(shorts, 4)) - 1))) }
     #if DEBUG
     static var fake: Int? = 4000   // 試験で使う、空きのうその値(MB)。模擬機では、Macの空きが見えてしまうため
     static func debugRest() { rested = 0; shorts = 0; shortAt = -1000 }
+    static func debugPass(_ s: Double) { rested -= s; shortAt -= s }   // s 秒たったことにする
     #endif
 
     /// ページが落ちた。アプリを離れているあいだや、戻った直後に届いたものは、ほかのアプリのために片付けられただけなので、数えない

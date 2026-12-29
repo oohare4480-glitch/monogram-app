@@ -18,7 +18,7 @@ final class Tab: NSObject, WKWebExtensionTab {
     var past: [(path: String, shot: UIView)] = [] { didSet { swipe() } }   // 開いてきた道の写し(引いて戻るとき、後ろに見せる)
     var free = true { didSet { swipe() } }   // iPhone標準の「引いて戻る」を使ってよいか
     private func swipe() { let on = free && past.isEmpty; if web.allowsBackForwardNavigationGestures != on { web.allowsBackForwardNavigationGestures = on } }
-    var menu: Bool?   // 下のメニューを出す画面か(最後に届いた知らせ)
+    var menu: Bool?, beside: Bool?   // メニューを出す画面か(最後に届いた知らせ)。menu: 下に浮かせるとき、beside: 左の余白に縦に置くとき(iPad。ページに重ならないので、メッセージの中などでも出しておける)
     // gated: ログインや本人確認の画面が出ている(ホームのほかの画面で)。sign: そのうち、名前やパスワードを入れる画面。away: インスタの本体ではないページ(アカウントセンターなど)。low: ページの下の端
     var gated = false, sign = false, away = false, low: NSLayoutConstraint?
     init(_ web: WKWebView, _ root: String, _ owner: Browser) { self.web = web; self.root = root; self.owner = owner }
@@ -43,7 +43,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// run: アプリを閉じても動かし続けるページ(YouTubeの動画とX)。ほかは、見えていないあいだiPhoneにまるごと休ませてもらう
     func made(_ id: String, run: Bool = false) -> WKWebViewConfiguration { let c = conf.copy() as! WKWebViewConfiguration; c.websiteDataStore = Accounts.store(id); let p = WKPreferences(); p.inactiveSchedulingPolicy = run ? .none : .suspend; c.preferences = p; return c }
     private var whose = Accounts.now("ig")   // 今ある画面が、どのアカウントのものか
-    var onAccount: ((Accounts.Pick) -> Void)?, onLogin: (() -> Void)?   // onLogin: ホームのほかの画面で、ログインが終わった(または、ログアウトした)
+    var onAccount: ((Accounts.Pick) -> Void)?, onLogin: (() -> Void)?, onRule: (() -> Void)?   // onLogin: ホームのほかの画面で、ログインが終わった(または、ログアウトした) onRule: フィルターの設定が変わった
     private lazy var pill = BackPill("ig", in: view, quit: { [weak self] in self?.quit() }) { [weak self] in self?.onAccount?($0) }
     /// 一覧が動いている最中か。指で送っているあいだだけでなく、読み直しているあいだも(重い用意は、止まってから始める。裏の画面を1枚作るだけで、0.3〜0.6秒止まる。試験 #141)
     var rolling: Bool { guard let t = current else { return false }; if let p = t.pull { return p.moving || t.stale != nil }; let s = t.web.scrollView; return s.isTracking || s.isDragging || s.isDecelerating }
@@ -98,10 +98,19 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private let controller = WKWebExtensionController(configuration: .default())
     private let cover = UILabel(), wait = Medal(), photos = PhotoPicker(), slide = Slide()
     private let reelHead = UIView()   // ショート動画の上の段(「+」と見出し)
-    private let lane = Lane(); private var zoom: CGFloat = 1   // ページを置く帯と、ページの中の1が画面のいくつに見えるか(iPad。App/Pad.swift)
+    private let lane = Lane(), pipe = Lane(); private var zoom: CGFloat = 1   // ページを置く帯(pipe はリールの分)と、ページの中の1が画面のいくつに見えるか(iPad。App/Pad.swift)
+    private var flat: [NSLayoutConstraint] = [], rail: [NSLayoutConstraint] = []   // メニューの置き方。下に横長か、左に縦長(iPad)か
+    private var hall: Hall?   // ログイン前の入口と、ログインの画面の上の段(App/Hall.swift)。使うときに作る
 
     override func loadView() { let v = Side(frame: UIScreen.main.bounds); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.page = { [weak self] in self?.current?.web }; view = v }
-    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); zoom = lane.fit(view.bounds.size) }
+    override func viewWillLayoutSubviews() { super.viewWillLayoutSubviews(); zoom = lane.fit(view.bounds.size); _ = pipe.fit(view.bounds.size); if Pad.on { stand() } }
+    /// iPadのメニューの置き場所。左の余白に入るなら縦に、細い窓ではiPhoneと同じに下へ
+    private func stand() {
+        let yes = Pad.rail(view.bounds.size), x = min(20, ((view.bounds.width - Pad.column(view.bounds.size).wide) / 2 - 62) / 2); if let l = rail.first, l.constant != x { l.constant = x }; guard yes != bar.tall || !(yes ? rail : flat)[0].isActive else { return }
+        bar.tall = yes; NSLayoutConstraint.deactivate(yes ? flat : rail); NSLayoutConstraint.activate(yes ? rail : flat); if known, let m = current.flatMap({ menu($0) }) { bar.isHidden = !m }; ground()
+    }
+    /// この画面で、メニューを出すか(まだ知らせが届いていなければ nil)
+    private func menu(_ t: Tab) -> Bool? { bar.tall ? t.beside : t.menu }
     override func viewWillTransition(to s: CGSize, with c: any UIViewControllerTransitionCoordinator) { super.viewWillTransition(to: s, with: c); reshape(); c.animate(alongsideTransition: nil) { [weak self] _ in self?.reshaped() } }
     /// iPadの向きや窓の大きさが変わる前と後。前の大きさの写しは使えない
     func reshape() { for t in all { for l in t.past { Slide.blank(l.shot, Self.paper) }; t.pull?.turned() } }
@@ -110,7 +119,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// ページの後ろと左右の色。ストーリーズは黒い画面なので、iPadの左右の余白も黒くする
     private func mat() { view.backgroundColor = current?.full == true || (Pad.on && current?.web.url?.path.hasPrefix("/stories/") == true) ? .black : Self.paper }
     override func viewDidLoad() {
-        super.viewDidLoad(); view.backgroundColor = Self.paper; lane.put(in: view, column: true)
+        super.viewDidLoad(); view.backgroundColor = Self.paper; lane.put(in: view, column: true); pipe.put(in: view, column: true, reel: true)
         #if DEBUG
         mark("画面")
         #endif
@@ -119,11 +128,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(cover)
         wait.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY); wait.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]; view.addSubview(wait); wait.startAnimating()
         bar.translatesAutoresizingMaskIntoConstraints = false; bar.isHidden = true; view.addSubview(bar)
-        // iPadでは、間のびしないように幅を決めて真ん中に置く
+        // iPadでは、左の余白に縦に置く。細い窓では下に置き、間のびしないように幅を決めて真ん中に
         let full = bar.widthAnchor.constraint(equalToConstant: 400); full.priority = .defaultHigh
-        NSLayoutConstraint.activate(Pad.on ? [full, bar.centerXAnchor.constraint(equalTo: view.centerXAnchor), bar.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 22)] : [bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22)])
-        NSLayoutConstraint.activate([
-            bar.heightAnchor.constraint(equalToConstant: 57), bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -23)])
+        flat = [bar.heightAnchor.constraint(equalToConstant: 57), bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -23)] + (Pad.on ? [full, bar.centerXAnchor.constraint(equalTo: view.centerXAnchor), bar.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 22)] : [bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22), bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22)])
+        rail = [bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16), bar.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor), bar.widthAnchor.constraint(equalToConstant: 62), bar.heightAnchor.constraint(equalToConstant: 308)]
+        if Pad.on { stand() } else { NSLayoutConstraint.activate(flat) }
         TextReader.log = { s in Task { @MainActor in Trail.shared.note(s) } }; TextReader.shared.warmUp(); Symbols.warm(); Task { await start() }
     }
 
@@ -188,7 +197,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             conf.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         }
         #endif
-        for n in ["nfocr", "nfhome", "nfnav", "nfpop", "nflike", "nffail", "nfpick", "nfslide", "nfopen", "nfdepth", "nfplus", "nfsite"] { conf.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: n) }
+        for n in ["nfocr", "nfhome", "nfnav", "nfpop", "nflike", "nffail", "nfpick", "nfslide", "nfopen", "nfdepth", "nfplus", "nfsite", "nfrule"] { conf.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: n) }
         NotificationCenter.default.addObserver(self, selector: #selector(leave), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
         makeHead(); bar.onTap = { [weak self] i in self?.tapped(i) }; bar.onHold = { [weak self] in self?.settings() }; bar.people = Accounts.menu("ig") { [weak self] in self?.onAccount?($0) }
@@ -213,7 +222,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func renew() {
         shutGuest(); host = nil; depth = 0; origin = nil
         for i in tabs.indices { shut(i) }
-        whose = Accounts.now("ig"); gate = false; entering = false; roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); first = nil; index = 0
+        whose = Accounts.now("ig"); gate = false; entering = false; roots[4] = ""; avatarURL = ""; known = false; bar.unread = false; bar.avatar = nil; bar.isHidden = true; pill.show(false); hall?.turn(.off); first = nil; index = 0
         ghost(); make(0, load: false); show(0); web.load(URLRequest(url: Accounts.start("ig") ?? Self.home)); remember()
     }
     /// 前回のホームの画面を先に出しておく。新しい投稿が届いたら入れ替わる
@@ -251,12 +260,14 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// アプリを離れるとき、ホームの一番上を見ていれば、その画面を取っておく
     @objc func leave() {
         guard view.window != nil, !view.isHidden, index == 0, host == nil, let t = tabs[0], !t.web.napping, t.ready, t.stale == nil, !bar.isHidden, t.web.url?.path == "/", t.web.scrollView.contentOffset.y < 60 else { return }
-        shotAt = CACurrentMediaTime(); let dark = traitCollection.userInterfaceStyle == .dark, me = bar.avatar, end = UIApplication.shared.brief(), id = whose, c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
-        t.web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: "ig", dark: dark, id: id, me: me) }; end() }
+        shotAt = CACurrentMediaTime(); let dark = traitCollection.userInterfaceStyle == .dark, c = WKSnapshotConfiguration(); c.afterScreenUpdates = false   // 「次に描いたとき」を待つと、アプリを離れたあとは描かないので、返事が来ない
+        LastScreen.take(t.web, c, side: "ig", dark: dark, id: whose, me: bar.avatar) { [weak self] in self?.anew() }
         #if DEBUG
         if args.contains("-demo") { let t0 = Date(); debugOld = -1; t.web.takeSnapshot(with: nil) { [weak self] _, _ in self?.debugOld = Date().timeIntervalSince(t0) } }   // 前の作り方だと、裏にいるあいだに返事が来るか
         #endif
     }
+    /// 写しを残せなかった、またはフィルターの設定が変わって捨てた。次に離れるとき、間をおかずに撮り直す
+    func anew() { shotAt = -.infinity }
     @objc private func back() { nudge(); if tabs[0]?.ready == true { prepare() } }
     /// フィルターの裏方(絵の文字を読む係)を、見ているあいだは閉じさせない。30秒なにも頼まないとiPhoneに閉じられ、次の絵が届いた瞬間に作り直しになる。
     /// 作り直しはWeb画面を1枚作る仕事で、画面を描く係がそのあいだ止まる。動画を見たり投稿を読んだりしたあとに送り始めると、そこで引っかかっていた。声をかけるだけで、30秒の時計が巻き戻る
@@ -268,7 +279,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     var debugPages: [(String, WKWebView)] { all.map { ("ig" + ($0 === guest ? "(重ねる)" : "") + ($0.web.url?.path ?? "-"), $0.web) } + beside.map { ($0.root + ($0.web.url?.path ?? "-"), $0.web) } }
     /// 使っていない用意が残っていないか(この10分に見ていたメニューは、休ませて残す)
     var debugAlone: Bool { guest == nil && tabs.dropFirst().allSatisfy { t in t.map { $0.web.napping && CACurrentMediaTime() - $0.seen < 600 } ?? true } }
-    func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true], t) } }
+    func debugEcho() { if let t = tabs[0] { heard(["me": "/me_test/", "nav": true, "bar": true, "side": true], t) } }
     func debugLean() { lean = true }   // 試験のMacは遅いので、ほかのメニューの先読みを減らす
     func debugShow(_ i: Int) { show(i) }
     var debugIndex: Int { index }
@@ -279,7 +290,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func debugRefresh() { if let t = tabs[0] { refresh(t) } }
     func debugTap() { tapped(0) }
     var debugPill: Bool { !pill.isHidden }
+    var debugHall: Hall? { hall?.isHidden == false ? hall : nil }
+    var debugRail: CGRect? { bar.tall && !bar.isHidden ? bar.frame : nil }
+    var debugLane: (CGRect, CGRect) { (lane.layoutFrame, pipe.layoutFrame) }
     var debugOld = 0.0
+    weak var debugPopup: WKWebView?   // フィルターの設定の窓
     var debugBorn = 0   // フィルターの裏方が作られた回数。作るたびに、iPhoneがここを呼ぶ
     @objc(_webExtensionController:didCreateBackgroundWebView:forExtensionContext:) func debugBirth(_ c: WKWebExtensionController, _ w: WKWebView, _ x: WKWebExtensionContext) { debugBorn += 1; Trail.shared.note("裏方を作った \(debugBorn)回目") }
     var debugTrace: [CGFloat] { tabs[0]?.pull?.trace ?? [] }
@@ -331,7 +346,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         t.full = i == 1; t.top = w.topAnchor.constraint(equalTo: i == 1 ? view.topAnchor : view.safeAreaLayoutGuide.topAnchor)
         t.low = w.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         NSLayoutConstraint.activate([t.top!, t.low!,
-            w.leadingAnchor.constraint(equalTo: lane.leadingAnchor), w.trailingAnchor.constraint(equalTo: lane.trailingAnchor),
+            w.leadingAnchor.constraint(equalTo: (i == 1 ? pipe : lane).leadingAnchor), w.trailingAnchor.constraint(equalTo: (i == 1 ? pipe : lane).trailingAnchor),
             t.spin.topAnchor.constraint(equalTo: w.topAnchor), t.spin.bottomAnchor.constraint(equalTo: w.bottomAnchor), t.spin.leadingAnchor.constraint(equalTo: w.leadingAnchor), t.spin.trailingAnchor.constraint(equalTo: w.trailingAnchor)])
         if i == 0 { t.watch = w.observe(\.url) { [weak self] w, _ in MainActor.assumeIsolated { self?.moved(w.url?.path ?? ""); if Pad.on { self?.mat() } } } }
         if i > 0 {   // ほかの画面でホームへ進んだら、ホームの画面を出す
@@ -363,11 +378,29 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func quit() { guard let t = current, t !== tabs[0] else { return }; t.gated = false; t.sign = false; if t === guest { close() } else { show(0); go(t) } }
     /// ログインの画面にいるときだけ、下に「戻る」を出す。ページの下の端は、アプリが下に出すものに隠れないように、その分だけ上げる(ページの一番下にボタンがあることが多い)
     private func ground() {
-        let on = current?.sign == true && pill.show(true, quit: current !== tabs[0]); if !on { pill.show(false) }
+        hall?.isHidden = hall?.face == .off || current !== tabs[0]; let on = current?.sign == true && pill.show(true, quit: current !== tabs[0]); if !on { pill.show(false) }
         for t in all {
-            guard let l = t.low, t.pull?.busy != true, t.pull?.rising != true else { continue }
-            let y: CGFloat = on && t === current ? BackPill.room + view.safeAreaInsets.bottom : t.away && known && !t.gated ? 23 + 57 + 8 : 0; if l.constant != -y { l.constant = -y }
+            guard let l = t.low, t.pull?.busy != true, t.pull?.rising != true else { settle(t); continue }
+            let y: CGFloat = on && t === current ? BackPill.room + view.safeAreaInsets.bottom : t.away && known && !t.gated && !bar.tall ? 23 + 57 + 8 : 0; if l.constant != -y { l.constant = -y }
+            if t === tabs[0], let h = hall { let y: CGFloat = h.face == .off ? 0 : Strip.height; if t.top?.constant != y { t.top?.constant = y } }   // 上の段の下から、ページを始める
         }
+    }
+    /// 引いて読み直している途中は、ページの大きさを変えない(iPhoneの部品が、一覧を飛ばしてしまう)。終わってから合わせる
+    private var waiting = false
+    private func settle(_ t: Tab) {
+        guard !waiting else { return }; waiting = true
+        Task { [weak self, weak t] in while let t, t.pull?.busy == true || t.pull?.rising == true { try? await Task.sleep(for: .milliseconds(150)) }; self?.waiting = false; self?.ground() }
+    }
+    /// ログイン前の入口(door)や、ログインの画面の上の段(row)を出す。終わったらしまう(off)
+    private func greet(_ f: Hall.Face) {
+        guard let t = tabs[0], f != .off || hall != nil else { return }
+        let h = hall ?? Hall(frame: view.bounds); defer { ground() }; guard h.face != f else { return }
+        if hall == nil {
+            hall = h; h.strip.onPick = { [weak self] in self?.crown.strip.onPick?($0) }
+            h.onGo = { [weak self] p in if let w = self?.tabs[0]?.web, let u = URL(string: p, relativeTo: Self.home) { w.load(URLRequest(url: u)) } }
+        }
+        if f != .off { view.insertSubview(h, belowSubview: bar) }
+        h.turn(f) { [weak self, weak t] in if let self, let t, t === self.tabs[0], t.ready { self.uncover(t) } }; t.web.accessibilityElementsHidden = f == .door
     }
     private func place(_ s: UIView, _ v: UIView) { s.frame = CGRect(x: 0, y: 0, width: v.bounds.width, height: Strip.height); s.autoresizingMask = .flexibleWidth; v.addSubview(s) }
     private func go(_ t: Tab) { if let u = URL(string: t.root, relativeTo: Self.home) { t.web.load(URLRequest(url: u)) } }
@@ -378,7 +411,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if let t = current, t.dead { t.dead = false; revive(t) }
         for t in all { t.web.isHidden = t !== current; t.web.still(t !== current || front != nil) }
         mat(); bar.overrideUserInterfaceStyle = i == 1 ? .dark : .unspecified
-        if known, let m = current?.menu { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
+        if known, let m = current.flatMap({ menu($0) }) { bar.isHidden = !m }   // 作る画面などで隠したまま戻ってこないように
         ground()
         bar.select(i); heads(); setNeedsStatusBarAppearanceUpdate(); if current?.ready == true { tell(soon: true) }
         if let t = current, old !== t { controller.didActivateTab(t, previousActiveTab: old) }; doze()
@@ -411,7 +444,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         for v in [reelHead, l, b] { v.translatesAutoresizingMaskIntoConstraints = false }
         for v in [l, b] as [UIView] { v.layer.shadowOpacity = 0.35; v.layer.shadowRadius = 3; v.layer.shadowOffset = .zero; reelHead.addSubview(v) }
         reelHead.isHidden = true; view.addSubview(reelHead)
-        NSLayoutConstraint.activate([reelHead.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), reelHead.heightAnchor.constraint(equalToConstant: 52), reelHead.leadingAnchor.constraint(equalTo: lane.leadingAnchor), reelHead.trailingAnchor.constraint(equalTo: lane.trailingAnchor),
+        NSLayoutConstraint.activate([reelHead.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor), reelHead.heightAnchor.constraint(equalToConstant: 52), reelHead.leadingAnchor.constraint(equalTo: pipe.leadingAnchor), reelHead.trailingAnchor.constraint(equalTo: pipe.trailingAnchor),
             l.centerXAnchor.constraint(equalTo: reelHead.centerXAnchor), l.centerYAnchor.constraint(equalTo: reelHead.centerYAnchor),
             b.centerYAnchor.constraint(equalTo: reelHead.centerYAnchor), b.widthAnchor.constraint(equalToConstant: 44), b.heightAnchor.constraint(equalToConstant: 44)] + Pad.corner(b, reelHead.leadingAnchor, in: view))
     }
@@ -527,6 +560,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// 読み直しをあきらめ、前のページのまま続ける
     private func remain(_ t: Tab) { t.turning = false; t.ready = t.was }
     private func uncover(_ t: Tab) {
+        if t === tabs[0], hall?.rising == true { return }   // 入口が出きってから外す(出きる前に外すと、後ろのページがちらっと見える)
         t.spin.stopAnimating(); t.spin.plain = true
         guard let b = t.stale else { return }; t.stale = nil; crest(t)
         if let p = t.pull, p.busy { p.finish(b); return }
@@ -541,20 +575,21 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     private func heard(_ d: [String: Any], _ t: Tab) {
         let nav = d["nav"] as? Bool == true; defer { crest(t) }
         if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", whose, name: "@" + me.trimmingCharacters(in: ["/"])) } }
-        let has = d["bar"] as? Bool == true, still = d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
-        if has || !still { t.menu = has }
+        let has = d[bar.tall ? "side" : "bar"] as? Bool == true, still = d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
+        if has || !still { t.menu = d["bar"] as? Bool == true; t.beside = d["side"] as? Bool == true }
         if t === current { if nav { known = true }; let on = known && has, hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
         if t === tabs[0], let l = d["laps"] as? [Double] { laps = l }
-        let door = d["gate"] as? Bool == true, path = t.web.url?.path ?? ""   // door: ログインや本人確認の画面
+        let door = d["gate"] as? Bool == true, out = door && d["out"] as? Bool == true, path = t.web.url?.path ?? ""   // door: ログインや本人確認の画面。out: そのうち、ログイン前の最初のページ
         if t === tabs[0] {
-            if door { LastScreen.clear(side: "ig", id: whose); uncover(t); known = false; gate = true; if t === current { bar.isHidden = true } }
+            if door { LastScreen.clear(side: "ig", id: whose); known = false; gate = true; if t === current { bar.isHidden = true }; greet(out && d["known"] as? Bool != true ? .door : .row); uncover(t) }
             else if nav, gate {   // ログインできたら、前のログインで開いた画面を閉じて、用意を始める
                 gate = false; for i in 1..<5 where i != index { shut(i) }; if host == nil { shutGuest() }
                 if t.ready { onReady?(); onReady = nil; prepare() }
             }
         } else if door { t.gated = true }
         else if t.gated, nav { t.gated = false; if t.web.backForwardList.forwardList.isEmpty { entered(); return } }   // 先へ進んで終わったときだけ。左端から引いて戻ってきただけなら、何も変わっていない
-        t.sign = door && !nav && (d["login"] as? Bool == true || path.hasPrefix("/accounts/login") || path.hasPrefix("/accounts/emailsignup")); if t === current { ground() }
+        if t === tabs[0], !door, d["ready"] as? Bool == true || d["head"] as? Bool == true { greet(.off) }
+        t.sign = door && !nav && (out || d["login"] as? Bool == true || path.hasPrefix("/accounts/login") || path.hasPrefix("/accounts/emailsignup")); if t === current { ground() }
         if t === tabs[0] { topped = d["head"] as? Bool == true; if topped { crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true } }
         if let f = d["reels"] as? Bool { fit(t, full: f) }; defer { heads() }
         if nav { bar.unread = d["unread"] as? Bool == true }
@@ -644,9 +679,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     // 最初に開くときは、ページが届くのを待つあいだに伝える(キーボードの用意は、起動して1回目がいちばん長い。届いてからだと、見え始めた画面が止まる)
     func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { if let t = current, t.web === w, !t.ready, !t.turning { tell(soon: true) } }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
-        guard let t = all.first(where: { $0.web === w }) else { return }; t.turning = false; let out = w.url?.host.map { $0 != Self.home.host } ?? false; guard out || t.away else { return }
+        guard let t = all.first(where: { $0.web === w }) else { return }; t.turning = false; let out = w.url?.host.map { $0 != Self.home.host } ?? false
+        if t === tabs[0], gate, !out, w.url?.path == "/", hall?.face == .row { t.ready = false; t.spin.plain = true; t.spin.startAnimating(); w.bringSubviewToFront(crown) }   // ログインが済んで、ホームを開き始めた。組み立ての途中を見せない
+        guard out || t.away else { return }
         // アカウントセンターなど、インスタの本体ではないページからは、メニューの知らせが届かない。下のボタンがメニューに隠れないように、ページのほうを短くする
-        t.away = out; if out { t.menu = !t.gated; t.ready = true; uncover(t); if t === tabs[0] { topped = false; crest(t) }; if t === current, known { bar.isHidden = t.gated } }; ground()
+        t.away = out; if out { t.menu = !t.gated; t.ready = true; uncover(t); t.beside = t.menu; if t === tabs[0] { topped = false; crest(t) }; if t === current, known { bar.isHidden = t.gated } }; ground()
     }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { 
         if w === current?.web { tell() } else { w.still(true) }
@@ -657,7 +694,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { if let t = all.first(where: { $0.web === w }), t.stale != nil { uncover(t) } }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         let e = e as NSError; if e.code == NSURLErrorCancelled || e.domain == "WebKitErrorDomain" { return }
-        if let t = all.first(where: { $0.web === w }) { if t.turning { remain(t) }; uncover(t); if t !== current { return } }
+        if let t = all.first(where: { $0.web === w }) { if t.turning { remain(t) }; uncover(t); if t === tabs[0] { hall?.rest() }; if t !== current { return } }
         let a = UIAlertController(title: "開けませんでした", message: e.localizedDescription, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "もう一度", style: .default) { _ in w.load(URLRequest(url: w.url ?? Self.home)) }); present(a, animated: true)
     }
@@ -686,6 +723,10 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) async -> (Any?, String?) {
         if m.name == "nfsite" {   // YouTube・Xからは、上の段の様子だけを受ける
             if m.frameInfo.isMainFrame, ["m.youtube.com", "www.youtube.com", "x.com"].contains(m.frameInfo.securityOrigin.host), let d = m.body as? [String: Any], let t = beside.first(where: { $0.web === m.webView }) { hears[ObjectIdentifier(t)]?(d) }
+            return (nil, nil)
+        }
+        if m.name == "nfrule" {   // フィルターの設定の印(設定そのものではなく、変わったことが分かるだけの短い文字)。変わったら、前の設定で撮った写しを捨てる
+            if m.frameInfo.isMainFrame, ["www.instagram.com", "m.youtube.com", "www.youtube.com", "x.com"].contains(m.frameInfo.securityOrigin.host), let s = m.body as? String, !s.isEmpty, LastScreen.rule(s, "shotRule") { onRule?() }
             return (nil, nil)
         }
         guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == "www.instagram.com" else { return (nil, "対象外です") }
@@ -731,7 +772,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     func webExtensionController(_ c: WKWebExtensionController, openWindowsFor x: WKWebExtensionContext) -> [any WKWebExtensionWindow] { [self] }
     func webExtensionController(_ c: WKWebExtensionController, focusedWindowFor x: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { self }
     func webExtensionController(_ c: WKWebExtensionController, presentActionPopup a: WKWebExtension.Action, for x: WKWebExtensionContext) async throws {
-        guard let p = a.popupViewController else { return }; if Pad.on { present(Pad.framed(p), animated: true); return }
+        guard let p = a.popupViewController else { return }
+        #if DEBUG
+        debugPopup = a.popupWebView
+        #endif
+        if Pad.on { present(Pad.framed(p), animated: true); return }
         p.modalPresentationStyle = .pageSheet; p.sheetPresentationController?.detents = [.medium(), .large()]; p.sheetPresentationController?.prefersGrabberVisible = true
         present(p, animated: true)
     }

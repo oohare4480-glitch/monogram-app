@@ -4,6 +4,8 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   const D = document, stat = { seen: 0, cut: 0, ocr: 0, late: 0 };
   let cfg = { enabled: true, strictness: "strict", illness: true, gambling: true, religion: true, ocr: true, level: 10, blockAds: true };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem("nf-settings") || "{}")); } catch {}
+  // フィルターの設定の印(App/sites.js と同じ)。アプリは、変わっていたら、前の設定で撮った画面の写しを捨てる
+  addEventListener("nf-rule", () => window.webkit?.messageHandlers?.nfrule?.postMessage(D.documentElement.dataset.nfRule || "").catch(() => {}));
   for (const n of ["nf-settings", "storage"]) addEventListener(n, () => { try { Object.assign(cfg, JSON.parse(localStorage.getItem("nf-settings") || "{}")); } catch {} });
   const limit = () => 100 - Math.max(1, Math.min(10, Number(cfg.level) || 10)) * 9;
   const bad = (t) => t.length > 1 && scoreByLexicon(t, cfg.strictness, { illness: cfg.illness, gambling: cfg.gambling, religion: cfg.religion }, { lenientLong: true }).score >= limit();
@@ -176,9 +178,11 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   // 住所を並べるだけだと、知らない画面でまた起きる。だから「インスタ自身がメニューを出していなければ、アプリも出さない」と決める。
   // 組み立ての途中も「まだ無い」になるので、投稿がなく、押せる物が見えていて、それが0.9秒続いたときだけにする(ホームの住所では、「ログイン」と書かれた物がなければ3秒)
   let bareAt = 0, bareLook = 0, alone = false;
+  // ログイン前の最初のページに、覚えているアカウント(「○○として続ける」)が並んでいるか。そのときは、アプリの入口でおおわず、1回で入れる本物のページを見せる。絵が届かなかったときは大きさが測れないので、見えていればあるとみなす
+  const saved = () => [...D.querySelectorAll('img[alt*="プロフィール写真"], img[alt*="profile picture" i]')].some((i) => (i.offsetWidth > 35 && i.offsetHeight > 35) || (i.complete && !i.naturalWidth && i.getClientRects().length)) || [...D.querySelectorAll("button, [role='button']")].some((b) => b.offsetWidth && /として(続|ログイン)|^(Continue|Log in) as /i.test(b.textContent));
   const bare = () => {
     let some = false, long = location.pathname === "/";
-    if (!(nav?.isConnected && nav.getClientRects().length) && D.readyState === "complete" && !D.getElementById("splash-screen") && !D.querySelector("article"))
+    if (!(nav?.isConnected && nav.getClientRects().length) && (D.readyState === "complete" || (D.readyState === "interactive" && performance.now() > 8000)) && !D.getElementById("splash-screen") && !D.querySelector("article"))
       for (const e of D.querySelectorAll('button, [role="button"], input, a[href]')) if (e.getClientRects().length && getComputedStyle(e).visibility !== "hidden") { some = true; if (!long || /^(ログイン|Log in)$/.test(e.textContent.trim()) || /\/accounts\/login/.test(e.getAttribute("href") || "")) { long = false; break; } }
     clearTimeout(bareLook); if (!some) { bareAt = 0; return false; }
     bareAt ||= performance.now(); const left = (long ? 3000 : 900) + bareAt - performance.now(); if (left > 0) { bareLook = setTimeout(dock, left + 10); return false; } return true;
@@ -227,6 +231,8 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   });
   let crowned = 0, crownEnd = 0;
   addEventListener("pageshow", (e) => { if (!e.persisted) return; told = ""; head(); dock(); tell("nfslide", { done: true }); });   // iPhoneが取っておいたページに戻ったときは、作り直されないので、今の様子を伝え直す
+  // 部品が並び終わったあとで画像だけが遅れて届いたとき(いつまでも届かないときもある)は、ページの中身が変わらないので、下の見張りでは気づけない。覚えているアカウントの画面で、入口がおおったままになった(試験 #280)
+  addEventListener("load", () => dock()); D.addEventListener("load", () => { if (alone) dock(); }, true); setTimeout(() => dock(), 8100);
   const checkCrown = () => { if (told && crown() !== JSON.parse(told).head) dock(); };
   const watchCrown = () => { crowned ||= setTimeout(() => { crowned = 0; checkCrown(); }, 60); clearTimeout(crownEnd); crownEnd = setTimeout(checkCrown, 450); };
   const inbox = () => /^\/direct\/inbox\/?$/.test(location.pathname);
@@ -281,7 +287,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     }
     if (nav && !nav.classList.contains("nf-nav")) nav.classList.add("nf-nav");
     const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]'), p = location.pathname, key = !!D.querySelector('input[type="password"]'), shut = GATE.test(p); alone = !shut && !inbox() && bare();
-    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: key, out: alone && p === "/" && !key, gate: DOOR.test(p) || (key && !shut) || (alone && p === "/"), reels: /^\/reels?(\/|$)/.test(p), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !alone && !covered()) && !key && !shut && !/^\/(stories|create)(\/|$)|^\/direct\/(?!inbox\/?$)/.test(p), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
+    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: key, out: alone && p === "/" && !key, known: alone && p === "/" && !key && saved(), gate: DOOR.test(p) || (key && !shut) || (alone && p === "/"), reels: /^\/reels?(\/|$)/.test(p), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !alone && !covered()) && !key && !shut && !/^\/(stories|create)(\/|$)|^\/direct\/(?!inbox\/?$)/.test(p), side: !alone && !key && !shut && !/^\/(stories|create)(\/|$)/.test(p), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
       ready: !D.getElementById("splash-screen") && !!nav && !!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || shut || alone || (/^\/direct/.test(p) && !D.getElementById("splash-screen") && !!D.querySelector('[role="button"], [role="textbox"], input')) || key };
     if (key || shut) gate(); if (v.ready && !lapped) { lapped = true; v.laps = laps(); }
     const s = JSON.stringify(v); if (s !== told) { told = s; tell("nfnav", v); setTimeout(() => D.documentElement.classList.toggle("nf-own", !!window.webkit?.messageHandlers?.nfsite && JSON.parse(told).head), v.head ? 60 : 0); }
@@ -374,7 +380,7 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   // 画面の動き方: push は右から、up は下から、zoom は手前へ広がる。null は動かさない(同じアカウントの中の切り替えなど)
   const owner = (p) => p.match(/^\/([\w.]+)\/((reels|tagged|saved|reposts)\/)?$/)?.[1];
   function way(from, to) {
-    if (from === to || to === "/" || /^\/(challenge|explore\/search)/.test(to) || /^\/explore\/search/.test(from)) return null;
+    if (from === to || to === "/" || /^\/(challenge|auth_platform|consent|explore\/search)/.test(to) || /^\/explore\/search/.test(from)) return null;
     if (/^\/stories\//.test(to)) return /^\/stories\//.test(from) ? null : "zoom";
     if (/^\/create\//.test(to)) return /^\/create\//.test(from) ? "push" : "up";
     if (/\/comments\/$/.test(to)) return "up";

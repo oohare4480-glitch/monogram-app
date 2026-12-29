@@ -175,7 +175,9 @@ c = sub(c, '    return { score: Number.isFinite(n) ? Math.max(0, Math.min(100, n
 c = sub(c, '  function resetAll() {\n    cache.clear();\n', '  function resetAll() {\n    seenPics.clear();\n    cache.clear();\n')
 c = sub(c, '  chrome.storage.sync.get(DEFAULTS).then((s) => {\n    settings = { ...DEFAULTS, ...s };\n', '  Promise.all([chrome.storage.sync.get(DEFAULTS), chrome.storage.local.get({ [SEEN_KEY]: null }).catch(() => ({}))]).then(([s, had]) => {\n    settings = { ...DEFAULTS, ...s };\n    seenLoad(had && had[SEEN_KEY]);\n')
 # 3. 設定を、表示前フィルター(画面側で動く)にも伝える
-c = sub(c, '  function markAction() {\n', '  function markAction() {\n    try { const v = JSON.stringify(settings); if (localStorage.getItem("nf-settings") !== v) { localStorage.setItem("nf-settings", v); window.dispatchEvent(new Event("nf-settings")); } } catch {}\n')
+c = sub(c, '  function markAction() {\n', '  function markAction() {\n    try { const v = JSON.stringify(settings); if (localStorage.getItem("nf-settings") !== v) { localStorage.setItem("nf-settings", v); window.dispatchEvent(new Event("nf-settings")); } } catch {}\n'
+    # 設定の印を html に書いて、変わったときだけ知らせる(App/sites.js と tools/prefilter.js が受けてアプリへ伝え、アプリは前の設定で撮った画面の写しを捨てる)
+    '    { const v = JSON.stringify(settings), d = document.documentElement.dataset; let h = 5381; for (let i = 0; i < v.length; i++) h = ((h * 33) ^ v.charCodeAt(i)) >>> 0; if (d.nfRule !== h.toString(36)) { d.nfRule = h.toString(36); window.dispatchEvent(new Event("nf-rule")); } }\n')
 # 表示前フィルター: 辞書ごと1つの関数に閉じ込め、画面側に名前を漏らさない
 pre = ''.join((O / f).read_text('utf8') + '\n' for f in ['lexicon_words.js', 'lexicon.js'])
 (R / 'App' / 'pre.js').write_text('(() => {\nif (!/(^|\\.)instagram\\.com$/.test(location.hostname)) return;   // ほかのサイトでは、辞書の用意に時間を使わない\n' + pre + (R / 'tools' / 'prefilter.js').read_text('utf8') + '})();\n', 'utf8')
@@ -188,4 +190,7 @@ if '--probe' in sys.argv: # 試験のときだけ、かかった時間を画面�
     c = sub(c, '    sweepStale();\n    for', '    { const t = performance.now(); sweepStale(); PT("片付け", t); }\n    for') if '    sweepStale();\n    for' in c else c
     c = sub(c, 'res = await askRead(item);', 'res = await askRead(item); document.documentElement.dataset.ocr = JSON.stringify(res).slice(0, 150);')
 (O / 'content.js').write_text(c, 'utf8')
+# フィルターの中身の印。変わっていたら、アプリは前の中身で撮った画面の写しを、起動したときに捨てる(App/LastScreen.swift)
+body = [p for p in sorted(O.rglob('*'), key=lambda p: p.relative_to(O).as_posix()) if p.is_file()] + [R / 'App' / 'pre.js', R / 'App' / 'TextReader.swift']
+(O / 'stamp.txt').write_text(hashlib.sha1(b''.join(p.read_bytes().replace(b'\r\n', b'\n') for p in body)).hexdigest()[:8], 'utf8')
 print('App/ext', sum(f.stat().st_size for f in O.rglob('*') if f.is_file()) // 1024, 'KB')

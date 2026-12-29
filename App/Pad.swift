@@ -11,10 +11,15 @@ import WebKit
     static let phone: CGFloat = 470
     /// インスタとXへの名乗り。iPhone用のアプリをiPadで動かしたとき、iPhoneが付ける名乗りと同じ(作りをiPhoneとそろえるため。ログイン中に変わらないよう、番号も決めておく)
     static let name = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1"
-    /// 窓の大きさから、ページの幅と、字と絵を大きくする割合を決める。縦向きは大きめに、横向きは写真が縦に収まるように。細い窓(ほかのアプリと並べたとき)では、iPhoneと同じに画面いっぱい
-    static func column(_ s: CGSize) -> (wide: CGFloat, zoom: CGFloat) {
+    /// 左の余白に、縦のメニューを置けるか。置けない細い窓では、iPhoneと同じに、下に置く
+    static func rail(_ s: CGSize) -> Bool { on && s.width >= phone + 2 * side }
+    static let side: CGFloat = 84   // 縦のメニューを置くときの、左右の余白(少なくともこれだけ空ける)
+    /// 窓の大きさから、ページの幅と、字と絵を大きくする割合を決める。縦向きは大きめに。横向きは、4対5の写真の投稿1つが、名前から「いいね」の段まで収まる大きさに(時計とロゴの段が68、投稿1つが470の幅で693)。
+    /// リール(reel)は画面の上から下まで使う縦長の動画なので、高さに合わせて細くする。細い窓(ほかのアプリと並べたとき)では、iPhoneと同じに画面いっぱい
+    static func column(_ s: CGSize, reel: Bool = false) -> (wide: CGFloat, zoom: CGFloat) {
         guard on, s.width > phone else { return (s.width, 1) }
-        let w = (phone * min(s.width / phone, max(1, min(1.35, (s.height / 45).rounded(.down) / 20)))).rounded()
+        let room = (rail(s) ? s.width - 2 * side : s.width) / phone, tall = reel ? s.height * 9 / 16 / phone : (s.height - 68) / 693
+        let w = (phone * min(room, max(1, min(1.35, (tall * 40).rounded(.down) / 40)))).rounded()
         return (w, w / phone)
     }
     /// 名乗りを決める(iPadだけ)
@@ -56,14 +61,15 @@ import WebKit
 
 /// ページを置く帯。iPhoneでは画面いっぱい、iPadのインスタとXでは真ん中の柱
 @MainActor final class Lane: UILayoutGuide {
-    private var wide: NSLayoutConstraint?
-    func put(in v: UIView, column: Bool) {
+    private var wide: NSLayoutConstraint?, reel = false
+    func put(in v: UIView, column: Bool, reel: Bool = false) {
+        self.reel = reel
         v.addLayoutGuide(self); NSLayoutConstraint.activate([topAnchor.constraint(equalTo: v.topAnchor), bottomAnchor.constraint(equalTo: v.bottomAnchor)])
         guard column, Pad.on else { NSLayoutConstraint.activate([leadingAnchor.constraint(equalTo: v.leadingAnchor), trailingAnchor.constraint(equalTo: v.trailingAnchor)]); return }
-        let w = widthAnchor.constraint(equalToConstant: Pad.column(v.bounds.size).wide); wide = w; NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: v.centerXAnchor), w])
+        let w = widthAnchor.constraint(equalToConstant: Pad.column(v.bounds.size, reel: reel).wide); wide = w; NSLayoutConstraint.activate([centerXAnchor.constraint(equalTo: v.centerXAnchor), w])
     }
     /// 窓の大きさに合わせ直し、ページがどれだけ大きく見えるか(ページの中の1が、画面のいくつか)を返す
-    func fit(_ s: CGSize) -> CGFloat { guard let wide else { return 1 }; let c = Pad.column(s); if wide.constant != c.wide { wide.constant = c.wide }; return c.zoom }
+    func fit(_ s: CGSize) -> CGFloat { guard let wide else { return 1 }; let c = Pad.column(s, reel: reel); if wide.constant != c.wide { wide.constant = c.wide }; return c.zoom }
 }
 
 /// 左の余白(ページの左端の少し内側まで。余白がないときは、窓の左端)から右へ引いたときだけ始まる。縦に動いたら、すぐにあきらめて、一覧を送る動きへ譲る

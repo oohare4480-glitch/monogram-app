@@ -1,7 +1,10 @@
 import UIKit
 
-/// 公式アプリと同じ並びの、浮いたガラスのメニュー。選んだ印は横に滑る
+/// 公式アプリと同じ並びの、浮いたガラスのメニュー。選んだ印は、となりへ滑る
 final class TabBar: UIView {
+    /// 縦に並べる(iPadの、左の余白に置くとき。本家のiPadのアプリと同じ場所)
+    var tall = false { didSet { if tall != oldValue { setNeedsLayout() } } }
+    static let icon: CGFloat = Pad.on ? 23 : 21   // 印の大きさ
     var onTap: ((Int) -> Void)?, onHold: (() -> Void)?
     var people: UIMenu? { didSet { items[4].menu = people } }   // プロフィールの絵を長押ししたときのメニュー(アカウントの切り替え)
     /// プロフィールの絵の長押しは、アカウントのメニューにゆずる
@@ -40,20 +43,21 @@ final class TabBar: UIView {
         for (i, b) in items.enumerated() {
             if i == 4, let avatar { b.setImage(avatar, for: .normal) }
             else {
-                b.setImage(Symbols.get(icons[i].0 + (i == selected && i != 3 ? ".fill" : ""), 21, i == selected && i == 3 ? .bold : .medium), for: .normal)
+                b.setImage(Symbols.get(icons[i].0 + (i == selected && i != 3 ? ".fill" : ""), Self.icon, i == selected && i == 3 ? .bold : .medium), for: .normal)
             }
             b.accessibilityTraits = i == selected ? [.button, .selected] : .button
         }
     }
-    private func place() {
-        let w = (bounds.width - 8) / CGFloat(items.count)
-        mark.frame = CGRect(x: 4 + w * CGFloat(selected), y: 4, width: w, height: bounds.height - 8); mark.layer.cornerRadius = mark.bounds.height / 2
+    /// i 番目のボタンの場所
+    private func slot(_ i: Int) -> CGRect {
+        let k = CGFloat(i), w = ((tall ? bounds.height : bounds.width) - 8) / CGFloat(items.count)
+        return tall ? CGRect(x: 0, y: 4 + w * k, width: bounds.width, height: w) : CGRect(x: 4 + w * k, y: 0, width: w, height: bounds.height)
     }
+    private func place() { mark.frame = slot(selected).insetBy(dx: tall ? 4 : 0, dy: tall ? 0 : 4); mark.layer.cornerRadius = min(mark.bounds.width, mark.bounds.height) / 2 }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = (bounds.width - 8) / CGFloat(items.count)
-        for (i, b) in items.enumerated() { b.frame = CGRect(x: 4 + w * CGFloat(i), y: 0, width: w, height: bounds.height) }
-        dot.frame = CGRect(x: items[2].frame.midX + 8, y: bounds.midY - 14, width: 8, height: 8)
+        for (i, b) in items.enumerated() { b.frame = slot(i) }
+        dot.frame = CGRect(x: items[2].frame.midX + 8, y: items[2].frame.midY - 14, width: 8, height: 8)
         place()
     }
 }
@@ -68,9 +72,9 @@ final class TabBar: UIView {
         let k = key(n, s, w); if let m = made[k] { return m }; let m = draw(n, s, w); made[k] = m; return m
     }
     static func warm() {
-        Task.detached(priority: .utility) {
+        let big = TabBar.icon; Task.detached(priority: .utility) {
             var m: [String: UIImage] = [:]; func add(_ n: String, _ s: CGFloat, _ w: UIImage.SymbolWeight) { if let i = draw(n, s, w) { m[key(n, s, w)] = i } }
-            for n in ["house", "play.square", "paperplane", "person.crop.circle"] { add(n, 21, .medium); add(n + ".fill", 21, .medium) }; add("magnifyingglass", 21, .medium); add("magnifyingglass", 21, .bold)
+            for n in ["house", "play.square", "paperplane", "person.crop.circle"] { add(n, big, .medium); add(n + ".fill", big, .medium) }; add("magnifyingglass", big, .medium); add("magnifyingglass", big, .bold)
             for n in ["house", "play.rectangle.on.rectangle", "play.square.stack", "person.crop.circle"] { add(n, 18, .regular); add(n + ".fill", 18, .regular) }
             for (n, s, w) in [("chevron.down", 19, .semibold), ("pause.fill", 20, .semibold), ("play.fill", 20, .semibold), ("xmark", 17, .semibold), ("line.3.horizontal.decrease", 18, .regular), ("magnifyingglass", 18, .regular), ("person.crop.circle", 22, .regular), ("chevron.left", 19, .medium)] as [(String, CGFloat, UIImage.SymbolWeight)] { add(n, s, w) }
             // 絵と字を捨て紙に1回描いて、形を読み込ませる。下のメニューの字の決まり(AttributeContainer)も、初めて使うときに時間がかかる

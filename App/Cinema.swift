@@ -102,6 +102,10 @@ import WebKit
     private func spring(_ a: @escaping () -> Void, _ done: (() -> Void)? = nil) {
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.01 : 0.42, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: a) { _ in done?() }
     }
+    #if DEBUG
+    /// 「小さくする」の矢印の場所(動画のページの中での位置)
+    var debugDown: CGRect { stage.convert(down.frame, to: web) }
+    #endif
     func shrink() { endEditing(true); set(.mini); touch.isHidden = false; touch.alpha = 0; spring({ self.slip = 0; self.place(1); self.touch.alpha = 1 }) }
     @objc func grow() { guard mode == .mini else { return }; set(.full); spring({ self.slip = 0; self.place(0); self.touch.alpha = 0 }) { if self.mode == .full { self.touch.isHidden = true } } }
     func close() {

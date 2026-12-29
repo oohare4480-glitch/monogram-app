@@ -15,7 +15,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     }
   };
   new MutationObserver((ms) => { for (const m of ms) if (m.type === "characterData") look(m.target); else for (const n of m.addedNodes) if (n.nodeType === 3 || (n.nodeType === 1 && !/^(script|style)$/.test(n.localName))) look(n); }).observe(document, { childList: true, subtree: true, characterData: true });
-  const css = () => document.documentElement?.append(Object.assign(document.createElement("style"), { textContent: "[data-nf-gone]{display:none!important}html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]),html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]) *{visibility:hidden!important}html[data-nf-turn] main [role='progressbar']{visibility:hidden!important}[data-nf-pull]{transform:none!important;transition:none!important}[data-nf-pull]>[role='status']:first-child{display:none!important}ytm-pivot-bar-renderer,[data-nf-tab] [data-mode='shorts'] .mobile-topbar-back-arrow{display:none!important}[data-nf-list] .logo-in-player-endpoint{visibility:hidden!important}html[data-nf-path='/results'] :is(.mobile-topbar-header-endpoint,.mobile-topbar-back-arrow){visibility:hidden}*{-webkit-tap-highlight-color:transparent}" }));
+  const css = () => document.documentElement?.append(Object.assign(document.createElement("style"), { textContent: "[data-nf-gone]{display:none!important}html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]),html[data-nf-bar] :is(ytm-mobile-topbar-renderer,[data-nf-top]) *{visibility:hidden!important}html[data-nf-turn] :is(main [role='progressbar'],[data-nf-flag]){visibility:hidden!important}html[data-nf-turn] [data-nf-pull]{translate:0 var(--nf-lift,0px)}[data-nf-pull]{transform:none!important;transition:none!important}[data-nf-pull]>[role='status']:first-child{display:none!important}ytm-pivot-bar-renderer,[data-nf-tab] [data-mode='shorts'] .mobile-topbar-back-arrow{display:none!important}[data-nf-list] .logo-in-player-endpoint{visibility:hidden!important}html[data-nf-path='/results'] :is(.mobile-topbar-header-endpoint,.mobile-topbar-back-arrow){visibility:hidden}*{-webkit-tap-highlight-color:transparent}" }));
   document.documentElement ? css() : document.addEventListener("readystatechange", css, { once: true });
 
   // 上の段の様子をアプリへ伝える。送るのは高さと有無だけ
@@ -23,10 +23,17 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   let told = "", ready = false, wait = 0, shown = false;
   // ---- 動画を見る画面(YouTube)。アプリが別に開き、最初の住所に #nfplayer を付ける
   let film = false; try { if (location.hash === "#nfplayer") sessionStorage.nfplayer = "1"; film = YT && sessionStorage.nfplayer === "1"; } catch {}
+  // アプリの「小さくする」の矢印(左から4〜48、動画の上から2〜46)は、動画の左上に重なる。同じところにYouTubeが出す文字は、矢印を避けて置き直す(2026-12-29の「秒後に次の動画を再生の秒数が隠れている」。場所は、本物のページで測った)
+  //   終わったあとの「○秒後に次の動画を再生」= 右へ / 「プロモーションを含みます」= 操作の印と一緒に出ているあいだだけ下へ(右は、自動再生や歯車の印でいっぱい) / 「ミュートを解除」= 右へ。音を戻したあと(data-nf-loud)は、消えかけの印も出さない
+  if (film) { const put = () => D.documentElement?.append(Object.assign(D.createElement("style"), { textContent: "#player-endscreen [class*='EndscreenHeader']{padding-left:52px!important}#player-control-overlay [class*='PaidContentOverlayLink']{transition:translate .2s}#player-control-overlay.fadein [class*='PaidContentOverlayLink']{translate:0 38px}.ytp-unmute{left:36px!important}[data-nf-loud] .ytp-unmute{display:none!important}" })); D.documentElement ? put() : D.addEventListener("readystatechange", put, { once: true }); }
   let loud = film && location.pathname === "/watch";
   // ---- ショートを見る画面。アプリが前・今・次の3枚を開き、最初の住所に #nfreel を付ける(App/Reels.swift)
   let reel = false; try { if (location.hash.startsWith("#nfreel")) sessionStorage.nfreel = "1"; reel = YT && sessionStorage.nfreel === "1"; } catch {}
+  // 目印は、読んだらすぐ住所から消す。残したままだと、YouTubeは「開きたい住所と違う」とみて、同じ動画をもう一度読み込む。流れ始めた動画が数秒で始め直しになり、戻した音もまた消されていた(2026-12-29に、本物のページで確かめた。目印なしなら1回しか読み込まない)
+  if (/^#nf(player|reel)/.test(location.hash)) try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
   const say = (v) => h?.postMessage(v).catch(() => {});
+  // フィルターの設定の印。設定が決まったとき・変わったときに、拡張機能が html に書いて知らせてくる。アプリは、変わっていたら、前の設定で撮った画面の写し(次に開いた直後に出す絵)を捨てる
+  addEventListener("nf-rule", () => window.webkit?.messageHandlers?.nfrule?.postMessage(D.documentElement.dataset.nfRule || "").catch(() => {}));
   // Xの新しいサイトは、自分でも「引っ張って更新」を付ける(一覧を包む箱の先頭に、輪を出す場所 role=status を置き、指の動きを見張る)。アプリの動きと二重になって一覧が余分に下がり、矢印と輪が2つ出るうえ、
   // 指の動きのたびにページの返事を待つので、送り始めも遅れる。箱に指の見張りを付けるところだけを断り、読み込み中に箱を下げるのも、上の決まり([data-nf-pull])で止める(2026-12-29に、公開ページの作りで確かめた)。
   // 断った見張り(pulls)は取っておき、通知やプロフィールなどを読み直すときに、X自身の「その場で新しくする」を呼び出すのに使う
@@ -57,17 +64,22 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
   }, true);
   const movie = () => {
     const v = D.querySelector("video"), id = location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") || "" : "";
-    const on = !!v && !!id && v.currentTime > 0 && v.readyState > 2 && v.src !== "";
-    if (loud && on) { loud = false; try { const m = D.querySelector("#movie_player"); if (m?.isMuted?.()) m.unMute(); } catch {} }   // 自分で押して開いた動画なので、音を出す
+    const on = !!v && !!id && v.currentTime > 0 && v.readyState > 2 && v.src !== "" && !stay(id);   // stay: 前の動画が、まだ映っている
+    if (loud && on) { loud = false; const m = D.querySelector("#movie_player"); try { if (!m?.isMutedByMutedAutoplay && m?.isMuted?.()) m.unMute(); } catch {} }   // 下の voice の代わり(YouTubeの作りが変わったとき)
     // 幅の広い画面(iPad)では、動画の枠が幅いっぱいとは限らないので、場所も伝える
     const q = innerWidth > 520 && D.querySelector("#movie_player")?.getBoundingClientRect(), box = q && q.width > 200 && q.top > -4 && q.top < 120 ? [q.x, q.y, q.width, q.height].map(Math.round) : undefined;
-    return { v: id, up: !!v || D.readyState === "complete", on: on && !stay(id), run: !!v && !v.paused, ctl: !!D.querySelector("#player-control-overlay.fadein"), box };
+    return { v: id, up: !!v || D.readyState === "complete", on, run: !!v && !v.paused, ctl: !!D.querySelector("#player-control-overlay.fadein"), box };
   };
   // 前の動画がまだ映っているあいだは「始まった」と言わない
   let lastId = "", lastSrc = ""; const stay = (id) => { const s = D.querySelector("video")?.src || ""; if (id !== lastId) { if (s === lastSrc && lastSrc) return true; lastId = id; } lastSrc = s; return false; };
   // 動画を下へ払って小さくできるように、ページ側が指の動きを押さえ込むのを止める(シークバーは、そのまま)
   if (film) for (const n of ["touchstart", "touchmove"]) addEventListener(n, (e) => { const t = e.target; if (t.closest?.("#player-container-id") && !t.closest('[role="slider"], input, .ytProgressBarLineHost, .ytPlayerProgressBarHost, [class*="rogressBar"], [class*="rogress-bar"]')) e.preventDefault = () => {}; }, { capture: true, passive: true });
   if (YT) for (const n of ["playing", "pause", "timeupdate", "loadeddata"]) D.addEventListener(n, () => soon(), true);
+  // YouTubeは、ページの中を指で触っていないと、動画を始める直前に自分で音を消し、左上に「ミュートを解除」の印を出す(2026-12-29に、公開されているプログラムで確かめた。iPhoneでは touchstart だけを数える)。
+  // アプリは、一覧で押された動画を別の画面で開くので、触っていないことになる。自分で押して開いた動画なので、YouTubeが消した音は、流れ始めたらすぐ戻す。続けて流れる次の動画も同じ。
+  // 前は「開いて1回だけ」戻していたが、2本目からは、まだ残っている前の動画でその1回を使ってしまい、音が消えたままだった(「何故自動でミュートになる」の知らせ)。本人が消した音と、広告の音には触らない
+  const voice = (e) => { const v = e.target, m = location.pathname === "/watch" && v.closest?.("#movie_player"); if (!m || v.paused || (e.type !== "playing" && !(v.currentTime > 0)) || m.classList.contains("ad-showing")) return; try { if (m.isMutedByMutedAutoplay?.()) { m.unMute(); D.documentElement.toggleAttribute("data-nf-loud", !m.isMuted()); } } catch {} };
+  if (YT && !reel) for (const n of ["playing", "timeupdate", "volumechange"]) D.addEventListener(n, voice, true);
 
   // ---- 開く・戻るときに滑らせる
   const base = (p) => YT ? /^\/($|shorts|watch|feed\/(subscriptions|you|library)$)/.test(p) : /^\/($|home$|explore$|notifications|messages$|login|logout|i\/(flow|jf))/.test(p);
@@ -220,7 +232,9 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", top: low(), knob: post(), hat: hem(), ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/(flow|jf))/.test(p) ? "bar" : "none", n: 0, ready };
   };
-  const tell = () => { wait = 0; if (!D.body || !h) return; if (!YT && !hands) greet(); const v = state(); if (v.ready && !film && !reel && !lapped) { lapped = true; v.laps = laps(); } const s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => { told = ""; }); } };
+  // ページの地の色。アプリは、上の段と下のメニューをこの色に合わせる(ページが名乗る theme-color は、地の色と違うことがある)
+  const paper = () => { for (const e of [D.documentElement, D.body]) { const c = getComputedStyle(e).backgroundColor.match(/[\d.]+/g)?.map(Number); if (c?.length === 3 || c?.[3] > .9) return c.slice(0, 3); } };
+  const tell = () => { wait = 0; if (!D.body || !h) return; if (!YT && !hands) greet(); const v = state(); if (YT && !film && !reel && !/^\/shorts\//.test(location.pathname)) { const c = paper(); if (c) v.paper = c; } if (v.ready && !film && !reel && !lapped) { lapped = true; v.laps = laps(); } const s = JSON.stringify(v); { const b = v.mode === "bar" && v.n > 0; if (b !== (D.documentElement.dataset.nfBar === "1")) b ? (D.documentElement.dataset.nfBar = "1") : delete D.documentElement.dataset.nfBar; if (v.ready === false) wait ||= setTimeout(tell, 150); } if (!reel && v.ready && !shown) { shown = true; say({ done: true }); } if (s !== told) { told = s; h.postMessage(v).catch(() => { told = ""; }); } };
   if (film) addEventListener("visibilitychange", () => { told = ""; soon(); });   // アプリを閉じているあいだの知らせは届かないことがある。戻ったら、今の様子(流れているか)を伝え直す
   const soon = () => { wait ||= setTimeout(tell, shown && !film && !reel && performance.now() - tapAt > 900 && location.pathname === (YT ? "/" : "/home") ? 300 : 60); };   // 一覧を送っているあいだは上の段が変わらないので、たまに見るだけにする(位置を測るたびに、ページ全体の組み直しが起きるため)。押した直後はすぐ見る
   let late = 0; const after = () => { soon(); clearTimeout(late); late = setTimeout(tell, 450); };   // 上の段が動き終わったあとにも、もう一度見る(途中の位置で「隠れた」と決めたままにしない)
@@ -259,21 +273,28 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     };
     addEventListener("nf-fresh", () => {
       if (location.pathname !== "/home") return elsewhere();
-      const t0 = performance.now(), firsts = () => [...D.querySelectorAll('article a[href*="/status/"]')].slice(0, 2).map((a) => a.getAttribute("href")).join(), was = firsts(); let over = false, first = 0, asked = 0, times = 0, got = 0, lost = 0, moved = 0, opened = 0, eye = null;
-      const end = (v) => { if (over) return; over = true; eye?.disconnect(); delete D.documentElement.dataset.nfTurn; say(v); };
+      const t0 = performance.now(), firsts = () => [...D.querySelectorAll('article a[href*="/status/"]')].slice(0, 2).map((a) => a.getAttribute("href")).join(), was = firsts(); let over = false, first = 0, asked = 0, times = 0, got = 0, lost = 0, moved = 0, opened = 0, eye = null, hits = 0, lift = 0, base = null;
+      const root = D.documentElement, had = !!flag(), one = D.querySelector('article a[href*="/status/"]'), href = one?.getAttribute("href"), high = () => one.closest("article").getBoundingClientRect().top + scrollY - lift;
+      const press = (g) => { opened = performance.now(); since = 0; hits++; g.click(); };
+      // 読み直しの最中に札が差し込まれたら、描かれる前に押す。押しても替わるまで1コマほどかかるので、そのあいだは札を隠し、札のぶん(64)だけ下へ跳ねた今の一覧も、元の高さに見せておく(前は、札と跳ねた一覧が0.05秒ほど見えていた。2026-12-29の指の試験)
+      const calm = new MutationObserver(() => {
+        if (over || had) return; const g = !moved && flag(); if (g && !opened) { (g.closest("li") || g).dataset.nfFlag = "1"; press(g); }
+        const d = g && base !== null && one.isConnected && one.getAttribute("href") === href ? high() - base : 0, v = d > 0 && d < 120 ? -d : 0; if (v !== lift) { lift = v; root.style.setProperty("--nf-lift", v + "px"); }
+      });
+      const end = (v) => { if (over) return; over = true; eye?.disconnect(); calm.disconnect(); root.style.removeProperty("--nf-lift"); delete root.dataset.nfTurn; say(v); };
       const ask = () => { const b = house(); if (!b) return false; asked = performance.now(); first ||= asked; times++; b.click(); return true; };
       // 一番上へ戻ると、Xは自分でも新しい投稿を取りに行く。その最中に頼んだ分は捨てられ、届いた投稿は札の後ろにしまわれるので、読み直したのに古い投稿と「35件のポストを表示」だけが残っていた(2026-12-29。わけは公開されているプログラムで確かめた)。
       // got = 頼んだ分が届いた時刻、lost = 頼むより前に始まっていた分が届いた時刻(こちらの頼みは、捨てられたかもしれない)
       try { eye = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (first && ASK.test(e.name)) { if (e.startTime < first - 5) lost = performance.now(); else if (!got) { got = performance.now(); since = 0; } } }); eye.observe({ type: "resource" }); } catch {}
-      D.documentElement.dataset.nfTurn = "1"; scrollTo(0, 0); ask();   // nfTurn: X自身の読み込みの輪を隠す(アプリの輪と2つ並ぶため)
+      root.dataset.nfTurn = "1"; scrollTo(0, 0); if (one) base = high(); calm.observe(D.querySelector("main") || D.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] }); ask();   // nfTurn: X自身の読み込みの輪を隠す(アプリの輪と2つ並ぶため)
       const look = () => {
         if (over) return; const n = performance.now(), f = firsts();
         if (!first && !ask() && n - t0 > 700 && !flag()) return end({ fresh: false, no: true });   // ホームの印が見つからない(下の丸いメニューは、送っているあいだ縮んでいて、上に着いてから開くので、少しだけ待つ): アプリが、ページごと読み直す
         if (!moved && f && f !== was) { moved = n; since = 0; if (scrollY > 1) scrollTo(0, 0); }
-        if (!moved && !opened) {
+        if (!moved && (!opened || (hits < 3 && n - opened > 400))) {   // 押しても替わらなければ、もう一度押す
           // 新しい投稿が札の後ろにしまわれたら(または、返事が遅いのに札が出ていたら)、札を押して出す。頼みが捨てられたのに札も出なければ、もう一度頼む(前の札から20秒たたないと、Xは次の札を出さない)
-          const g = (lost || (got ? n - got > 250 : n - t0 > (first ? 2500 : 700))) && flag();
-          if (g) { opened = n; since = 0; g.click(); } else if (lost && !got && n - lost > 300) { lost = 0; if (times < 3) ask(); }
+          const g = (opened || lost || (got ? n - got > 250 : n - t0 > (first ? 2500 : 700))) && flag();
+          if (g) press(g); else if (!opened && lost && !got && n - lost > 300) { lost = 0; if (times < 3) ask(); }
         }
         const at = moved || (opened && opened + 600) || got;
         if (at ? n - at > 1500 || (n - at > (moved ? 200 : 350) && judged()) : n - Math.max(t0, asked) > 4000 || n - t0 > 8500) return end({ fresh: !!at }); setTimeout(look, 60);

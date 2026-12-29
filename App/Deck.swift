@@ -10,10 +10,10 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
     private var cards: [Int: UIView] = [:], looks: [Int: UIView] = [:]   // looks: 最後に見たときの写し。次に戻るとき、めくっているあいだ見せる
     private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
     override func viewDidLoad() {
-        super.viewDidLoad(); view.backgroundColor = .black; add(home); Task { await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) }
+        super.viewDidLoad(); view.backgroundColor = .black; LastScreen.begin(); add(home); Task { await LastScreen.warm(dark: traitCollection.userInterfaceStyle == .dark, scale: UIScreen.main.scale) }
         stage.backgroundColor = .black; stage.clipsToBounds = true; stage.isHidden = true; cap.isHidden = true; cap.addSubview(strip); view.addSubview(stage); view.addSubview(cap)
         home.strip.onPick = { [weak self] in self?.go($0) }; pan.delegate = self; pan.maximumNumberOfTouches = 1; view.addGestureRecognizer(pan)
-        home.onAccount = { [weak self] in self?.account(1, $0) }; home.onLogin = { [weak self] in self?.renew(1) }
+        home.onAccount = { [weak self] in self?.account(1, $0) }; home.onLogin = { [weak self] in self?.renew(1) }; home.onRule = { [weak self] in self?.anew() }
         home.onReady = { [weak self] in
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
             self?.stock(); self?.tend(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger", "-ready", "-tour"].contains($0) }) { Trail.shared.ask(on: me) }
@@ -244,6 +244,8 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         Task { await TextReader.shared.only(i) }; home.pause(i != 1); for (k, s) in sites { s.pause(k != i) }; home.front = sites[i]?.page; if i != 1 { UserDefaults.standard.set(i, forKey: "deckLast") }; setNeedsStatusBarAppearanceUpdate()
     }
     @objc private func forget() { looks = [:] }
+    /// フィルターの設定が変わった。前の設定で撮った写しはもう捨ててある(LastScreen.rule)。切り替えのときに見せる絵も捨てて、今の画面を、落ち着いたら撮り直す
+    private func anew() { looks = [:]; home.anew(); for s in sites.values { s.anew() } }
     /// アプリを離れた。使っていない用意を閉じて、ほかのアプリにメモリをゆずる(ゆずらないと、iPhone全体が詰まって、このアプリごと終わらされる)
     @objc private func gone() { looks = [:]; guard Room.small else { return }; home.slim(); for s in sites.values { s.slim() } }
     #if DEBUG
@@ -352,6 +354,18 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             await run("document.querySelector('#next').click()"); await until("終わると、新しいログインでホームが開く", 60) { home.debugIndex == 0 && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && home.debugBar && Accounts.one("ig").name == "@me_two" }; await nap(2500); check("前のログインの画面は残っていない", home.debugAlone)
             home.debugShow(4); await until("もう一度プロフィールが開く", 60) { home.debugTab(4)?.ready == true && home.debugBar }; await nap(500); await run("document.cookie='acc=;path=/;max-age=0';location.href='/'"); await until("ログインが変わると、ホームも開き直す", 60) { home.debugIndex == 0 && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && Accounts.one("ig").name == "@me_test" }
         }
+        /// ログアウトして、ホームを開き直したとき: アプリの入口が出て、「ログイン」で、上の段の下にログインの画面が開き、終わるとホームに戻る
+        func hall() async {
+            func top() -> CGFloat { home.debugHome?.web.convert(CGPoint.zero, to: view).y ?? -1 }; func path() -> String { let u = home.debugHome?.web.url; return (u?.host ?? "") + (u?.path ?? "") }; func run(_ s: String) async { _ = try? await home.debugHome?.web.callAsyncJavaScript(s, contentWorld: .page) }
+            home.debugShow(0); await nap(500); await run("document.cookie='out=1;path=/;max-age=9999';location.reload()")
+            await until("ログアウトすると、入口が出る", 40) { home.debugHall?.face == .door && home.debugHall?.rising == false }; await nap(1500); check("入口では、下のメニューが出ない。ほかのSNSへ移れる", !home.debugBar && home.canSwitch)
+            go(0); await until("入口から、YouTubeへ移れる", 20) { !moving && at == 0 }; await nap(600); go(1); await until("入口へ戻れる", 20) { !moving && at == 1 && stage.isHidden }; check("戻っても、入口のまま", home.debugHall?.face == .door)
+            await run("document.cookie='tap=1;path=/;max-age=9999';location.reload()"); await until("覚えているアカウントがあれば、本物のページを見せる", 40) { home.debugHall?.face == .row && home.debugHome?.ready == true }; await nap(600); await clear("覚えているアカウントの画面", home.debugHome?.web)
+            await run("document.cookie='tap=;path=/;max-age=0';location.reload()"); await until("忘れたら、また入口が出る", 40) { home.debugHall?.face == .door && home.debugHall?.rising == false }; await nap(500)
+            home.debugHall?.debugPress(0); await until("「ログイン」で、ログインの画面が開く", 40) { path().hasPrefix("www.instagram.com/accounts/login") && home.debugHall?.face == .row }; await nap(900); check("ログインの画面は、上の段の下から始まる", abs(top() - brim) < 1, "\(top()) \(brim)"); await clear("入口から開いたログインの画面", home.debugHome?.web)
+            await run("document.querySelector('#in').click()"); await until("ログインすると、入口がしまわれて、ホームが出る", 60) { home.debugHall == nil && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && home.debugBar }; await nap(1200); check("ホームは、画面の上から始まる", abs(top() - (brim - Strip.height)) < 1, "\(top())"); check("新しい名前になる", Accounts.one("ig").name == "@me_two")
+            await run("document.cookie='out=;path=/;max-age=0';document.cookie='acc=;path=/;max-age=0'")
+        }
         say("--- 前回の写し \(LastScreen.debugList)"); home.debugLean(); await until("インスタのホームが出る", 60) { home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }
         for i in [1, 2, 0] {
             let s = Accounts.sides[i], t = Accounts.titles[s]!
@@ -366,7 +380,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             }
             func login() -> Bool { let p = path(); return open() && (p == "www.instagram.com/accounts/login" || p == "x.com/i/flow/login" || p == "accounts.google.com/ServiceLogin") }
             func pill() -> Bool { i == 1 ? home.debugPill : sites[i]?.debugPill == true }
-            if i != 1 { prepare(i); jump(i) }; await until(t + "が開く", 40) { here() }; await until(t + "の1つ目の名前が分かる", 10) { Accounts.one(s).signed }; await nap(3200)   // 前回の画面を取り終わるのを待つ
+            if i != 1 { prepare(i); jump(i) }; await until(t + "が開く", 40) { here() }; await until(t + "の1つ目の名前が分かる", 10) { Accounts.one(s).signed }; await nap(3200)
+            let gloom = traitCollection.userInterfaceStyle == .dark, waited = clock(); while LastScreen.debugDate(s, dark: gloom) == nil, clock() - waited < 120 { if i == 1 { home.leave() } else { sites[i]?.keep() }; await nap(1000) }   // 絵の文字を読み終わるまで、写しは残らない(試験のMacでは、読む用意に1分かかることがある)
+            check(t + "の写しが残る", LastScreen.debugDate(s, dark: gloom) != nil, "\(Int(clock() - waited))秒待った")
             let first = names(s); _ = await js("localStorage.who='a'"); check(t + "は1つだけ、戻るボタンは出ない", first.count == 1 && !pill(), "\(first)")
             account(i, .add); if i == 1 { home.debugEcho() } else { let late: [String: Any] = i == 0 ? ["signed": true] : ["signed": true, "who": "@me_test"]; sites[i]?.heard(late) }   // 作り直す前の画面から、名前が遅れて届いたことにする
             await until(t + "に追加: ログインの画面が出る", 40) { login() }; await until(t + "の戻るボタンが出る", 5) { pill() }; await clear(t + "のログインの画面", i == 1 ? home.debugHome?.web : sites[i]?.debugWeb); check(t + "の保存場所が分かれている", await js("localStorage.who") == "undefined"); let wide = await js("Math.min(...[...document.querySelectorAll('input')].map(e=>parseFloat(getComputedStyle(e).fontSize)))>=16"); if i == 1 { check(t + "の入力欄は、押しても画面が拡大されない大きさ", wide == "true", wide) }; await nap(i == 1 ? 3000 : 1200); if i == 1 { check("ログインする前に、ほかの画面を裏で開かない", home.debugAlone) }
@@ -376,7 +392,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             if i != 1 { var f = "0"; let c = clock(); while f == "0", clock() - c < 20 { await nap(300); f = await js("document.querySelectorAll('[data-nf-state]').length") }; check(t + "の2つ目でもフィルターが動く", (Int(f) ?? 0) > 0, "判定済み\(f)") } else { check(t + "の2つ目でもフィルターが動く", await js("!!document.documentElement.dataset.nfActive||document.querySelectorAll('[data-nf-state],[class*=nf-]').length>0") == "true") }
             say("--- 写し \(LastScreen.debugList)"); account(i, .to("")); await until(t + "の画面が替わる", 5) { pan.isEnabled }; check(t + "は、前回の画面がすぐ出る", i == 1 ? home.debugHome?.resting == false : sites[i]?.debugGhost == true); await until(t + "を1つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(1つ目)", await js("localStorage.who") == "a" && Accounts.now(s).isEmpty); await nap(800)
             account(i, .to(two)); await until(t + "を2つ目へ切り替える", 40) { here() }; check(t + "はログインしたまま(2つ目)", await js("localStorage.who") == "b" && Accounts.now(s) == two); await nap(800)
-            account(i, .to("")); await until(t + "を1つ目へ戻す", 40) { here() }; Accounts.drop(s, two); await gone(t + "の2つ目を外して、中身が消える"); check(t + "は1つに戻る", names(s) == first && Accounts.face(s, two) == nil, "\(names(s))"); if i == 1 { await gates() }
+            account(i, .to("")); await until(t + "を1つ目へ戻す", 40) { here() }; Accounts.drop(s, two); await gone(t + "の2つ目を外して、中身が消える"); check(t + "は1つに戻る", names(s) == first && Accounts.face(s, two) == nil, "\(names(s))"); if i == 1 { await gates(); await hall() }
         }
         say("END")
     }
@@ -407,11 +423,17 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         /// ページに伝わっている大きさと、画面の中での場所
         func size(_ n: String, _ w: WKWebView?) async {
             guard let w else { say("NG \(n)のページがない"); return }
-            let r = (try? await w.callAsyncJavaScript("const r=e=>{const q=e?.getBoundingClientRect();return q?[q.x,q.y,q.width,q.height].map(Math.round).join(','):'-'},C='ytm-rich-item-renderer, ytm-video-with-context-renderer, article',c=[...document.querySelectorAll(C)].map(e=>e.getBoundingClientRect()).filter(q=>q.height>40);const v=visualViewport,lane=Math.round(v.width*v.scale),all=document.documentElement.scrollWidth,due=\(Pad.on)&&!/youtube/.test(location.hostname)?Math.min(470,lane):innerWidth;return JSON.stringify({bad:innerWidth!==due||all>innerWidth+2,ua:navigator.userAgent.slice(12,60),on:navigator.platform,inner:innerWidth+'x'+innerHeight,wide:all,lane,scale:v.scale,theme:document.querySelector('meta[name=theme-color]')?.content,path:location.pathname,cards:c.length,columns:new Set(c.map(q=>Math.round(q.x))).size,first:r(document.querySelector(C)),player:r(document.querySelector('#movie_player')),video:r(document.querySelector('video'))})", contentWorld: .page)) as? String ?? "失敗"
+            let r = (try? await w.callAsyncJavaScript("const r=e=>{const q=e?.getBoundingClientRect();return q?[q.x,q.y,q.width,q.height].map(Math.round).join(','):'-'},C='ytm-rich-item-renderer, ytm-video-with-context-renderer, article',c=[...document.querySelectorAll(C)].map(e=>e.getBoundingClientRect()).filter(q=>q.height>40);const v=visualViewport,lane=Math.round(v.width*v.scale),all=document.documentElement.scrollWidth,due=\(Pad.on)&&!/youtube/.test(location.hostname)?Math.min(470,lane):innerWidth;return JSON.stringify({bad:Math.abs(innerWidth-due)>2||all>innerWidth+(lane<467?0:2),ua:navigator.userAgent.slice(12,60),on:navigator.platform,inner:innerWidth+'x'+innerHeight,wide:all,lane,scale:v.scale,theme:document.querySelector('meta[name=theme-color]')?.content,path:location.pathname,cards:c.length,columns:new Set(c.map(q=>Math.round(q.x))).size,first:r(document.querySelector(C)),player:r(document.querySelector('#movie_player')),video:r(document.querySelector('video'))})", contentWorld: .page)) as? String ?? "失敗"
             let f = w.convert(w.bounds, to: view); say("--- \(n) \(r) 画面での場所 \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) 大きく\(w.scrollView.zoomScale)"); if r.hasPrefix("{\"bad\":true") { say("NG \(n)の並ぶ幅がおかしい(右がはみ出す)") }
         }
         /// 左右の余白に触れても、真ん中のページが受け取るか
         func edges(_ n: String, _ w: WKWebView) { for x in [CGFloat(12), view.bounds.width - 12] { let v = view.hitTest(CGPoint(x: x, y: view.bounds.height * 0.5), with: nil), ok = v.map { $0 === w.scrollView || $0.isDescendant(of: w) } ?? false; say((ok ? "OK " : "NG ") + "\(n)の余白(\(Int(x)))に触れると、ページが受け取る") } }
+        /// iPadの縦のメニューが、ページに重ならずに左の余白にあり、どのボタンも押せるか
+        func beside() {
+            guard Pad.on else { return }; guard let r = home.debugRail else { say("NG 縦のメニューが出ていない"); return }; let l = home.debugLane
+            say((r.maxX <= min(l.0.minX, l.1.minX) && r.minX > 8 && r.minY > brim && r.maxY < view.bounds.height ? "OK " : "NG ") + "縦のメニューは、左の余白に収まる \(r) ページ\(l.0) リール\(l.1)")
+            let bad = (0..<5).filter { !(view.hitTest(CGPoint(x: r.midX, y: r.minY + 4 + (r.height - 8) / 5 * (CGFloat($0) + 0.5)), with: nil) is UIButton) }; say((bad.isEmpty ? "OK " : "NG ") + "縦のメニューの5つのボタンが押せる \(bad)")
+        }
         /// 引いて止めたところ・離して待っているところ
         func tall(_ w: WKWebView) async -> Double { (try? await w.callAsyncJavaScript("return visualViewport.height*visualViewport.scale", contentWorld: .page)) as? Double ?? -1 }
         /// 読み直した新しいページに、まだ上の段がない(にせのサイトの LATE)
@@ -424,7 +446,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         guard ProcessInfo.processInfo.arguments.contains("-noig") else {
             await until("3つとも開く", 240) { home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true }; await nap(4)
             for land in [false, true] {
-                await turn(land); if at != 1 { await swipe(1) }; guard let ig = home.debugHome?.web else { continue }; await show("ig"); await size("インスタ", ig); edges("インスタ", ig); await pull("ig", home.debugPuller, ig) { home.debugHome?.resting == true }
+                await turn(land); if at != 1 { await swipe(1) }; guard let ig = home.debugHome?.web else { continue }; await show("ig"); await size("インスタ", ig); edges("インスタ", ig); beside(); await pull("ig", home.debugPuller, ig) { home.debugHome?.resting == true }
                 _ = try? await ig.evaluateJavaScript("(document.querySelector('a[href=\"/user1/\"]')?.click(),1)"); await until("アカウントが開く", 25) { home.debugGuest?.url?.path.hasPrefix("/user1") == true }; await nap(3); await show("ig-user"); await size("アカウント", home.debugGuest); home.debugClose(); await nap(2); await show("ig-closed", 2.5)
                 home.settings(); await until("設定の窓が出る", 40) { home.debugSheet != nil }; await nap(1.5); await show("ig-settings", 2.5); say("--- 設定の窓 \(home.debugSheet ?? .zero)"); home.dismiss(animated: false); await until("設定の窓が閉じる", 10) { home.debugSheet == nil }; await nap(1)
                 await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); x.debugSettings(); await until("Xでも設定の窓が出る", 40) { home.debugSheet != nil }; await nap(1); say("--- Xの設定の窓 \(home.debugSheet ?? .zero)"); home.dismiss(animated: false); await until("Xでも設定の窓が閉じる", 10) { home.debugSheet == nil }; await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
@@ -439,6 +461,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
                     await swipe(2); await show("x"); await size("X", sites[2]?.debugWeb); await swipe(1); await swipe(0); await show("yt"); await size("YouTube", sites[0]?.debugWeb); await swipe(1)
                 }
                 window(was); await nap(2); way = "p"; await show("ig-wide-again")
+            }
+            // ログイン前の入口と、ログインの画面。終わったら、もとのログインに戻す
+            if at == 1 {
+                func run(_ s: String) async { _ = try? await home.debugHome?.web.callAsyncJavaScript(s, contentWorld: .page) }
+                await run("document.cookie='out=1;path=/;max-age=9999';location.reload()"); await until("入口が出る", 40) { home.debugHall?.face == .door && home.debugHall?.rising == false }; await show("hall")
+                if Pad.on { await turn(true); await show("hall"); view.window?.overrideUserInterfaceStyle = .dark; await nap(1); await show("hall-dark"); await swipe(2); await swipe(1); if home.debugHall?.face != .door { say("NG 払って戻ると、入口が消えている") }; await show("hall-back"); for (n, w) in [("n", CGFloat(400)), ("m", 600)] { way = n; window(CGSize(width: w, height: 600)); await show("hall") }; await turn(true) }
+                home.debugHall?.debugPress(0); await until("ログインの画面が開く", 40) { home.debugHall?.face == .row }; await show("login"); await size("ログインの画面", home.debugHome?.web); view.window?.overrideUserInterfaceStyle = .unspecified; await turn(false); await show("login")
+                await run("document.cookie='out=;path=/;max-age=0';location.href='/'"); await until("ホームに戻る", 60) { home.debugHall == nil && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false }; await show("hall-after")
             }
             // ページが落ちたとき(メモリが足りないiPhoneで起きる): 開き直すあいだも、ロゴの段と下のメニューが残るか
             if at == 1, let ig = home.debugHome?.web, let p = ig.value(forKey: "_webProcessIdentifier") as? Int32, p > 0 {
@@ -512,7 +542,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             check(n + "は、あきらめたあとも前の一覧がそのまま使える", on && took > least && p?.may?() == true && p?.debugClean == true, "\(Int(took))秒"); await seen(n, w, "article"); _ = await js(w, "fetch('/hang?0')"); await nap(500)
         }
         await giveUp("X", x.debugWeb, 11, x.debugPuller, { x.debugHard() }, { x.debugState.rest })
-        _ = await js(x.debugWeb, "dispatchEvent(new Event('nf-me'))"); await nap(1200); check("Xのメニューが開いたら段が引っ込む", !x.debugState.bar && x.debugState.top == y0); _ = await js(x.debugWeb, "(layers.innerHTML='',1)"); await nap(600); check("閉じたら戻る", x.debugState.bar && x.debugState.top == y0)
+        _ = await js(x.debugWeb, "dispatchEvent(new Event('nf-me'))"); await until("Xのメニューが開いたら段が引っ込む", 8) { !x.debugState.bar && x.debugState.top == y0 }; await nap(300); _ = await js(x.debugWeb, "(layers.innerHTML='',1)"); await until("閉じたら戻る", 8) { x.debugState.bar && x.debugState.top == y0 }
 
         // 絵を読む・自分の絵を取る・メモリが足りなくなる、を続けて起こしても落ちないか(本物のXは絵が多く、iPhoneではここが苦しい)
         check("Xの自分の絵が出る", x.debugFace); x.debugWeb.scrollView.contentOffset.y = 0
@@ -548,7 +578,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         }
         await nap(12000); check("しばらくは、開き直さない", sites[2] == nil && sites[0] == nil && home.debugAlone, home.count); Room.debugRest(); Room.fake = 300; await nap(12000); check("空きが少ないあいだも、開き直さない", sites[2] == nil && sites[0] == nil && home.debugAlone, home.count)
         Room.fake = 500; await until("空きが少し戻ると、最後に使ったXだけ、裏で開き直す", 60) { sites[2]?.arrived == true && sites[2]?.debugWeb.napping == true }; await nap(12000); check("ほかは、まだ開かない", same() && sites[0] == nil && home.debugAlone, home.count)
-        Room.fake = 4000; end(sites[2]?.debugWeb); await until("裏のXが落ちたと分かる", 15) { sites[2]?.dead == true }; check("落ちてすぐは、開き直さない", !Room.spare(must: true)); Room.debugRest(); await until("落ちたXを、裏で開き直しておく", 60) { sites[2]?.dead == false && sites[2]?.arrived == true && sites[2]?.debugWeb.napping == true }; check("そのあいだも、見ているインスタはそのまま", same())
+        Room.fake = 4000; end(sites[2]?.debugWeb); await until("裏のXが落ちたと分かる", 15) { sites[2]?.dead == true }; check("落ちてすぐは、開き直さない", !Room.spare(must: true)); Room.debugPass(26); Room.fake = 700; let early = Room.spare(must: true), rest = Room.spare(); Room.fake = 500; check("25秒たって空きが戻っていれば、最後に使ったものだけは開いてよい", early && !rest && !Room.spare(must: true)); Room.fake = 4000; Room.debugRest(); await until("落ちたXを、裏で開き直しておく", 60) { sites[2]?.dead == false && sites[2]?.arrived == true && sites[2]?.debugWeb.napping == true }; check("そのあいだも、見ているインスタはそのまま", same())
         await until("残りも、裏で開き直しておく", 120) { sites[0]?.arrived == true && !home.debugAlone }; await nap(1500); await swipe(2); await until("めくり終わる", 5) { clean() }; await seen("開き直したX", sites[2]?.debugWeb ?? ig, "article"); await until("離れたインスタが休む", 12) { ig.napping }
         end(ig); await until("裏のインスタが落ちたと分かる", 15) { home.fallen }; Room.debugRest(); await until("落ちたインスタを、裏で開き直して休ませる", 60) { !home.fallen && home.debugHome?.ready == true && ig.napping }; check("そのあいだも、見ているXはそのまま", at == 2 && clean() && sites[2]?.debugWeb.napping == false)
         await swipe(1); await until("めくり終わる", 5) { clean() }; check("戻ると、ロゴの段と下のメニューがある", home.debugHome?.crown == true && home.debugBar && home.debugOver); await seen("開き直したインスタ", ig, "article")
@@ -568,6 +598,12 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         r.lean(); y.debugShorts(); await until("ショートが始まる", 60) { r.current?.can == true }; await nap(1500); var f = await flick(26); check("ショートを26本続けて払っても、行き止まりにならない", f.0 == 26 && f.1 == 0, "払えた\(f.0) 行き止まり\(f.1)回 次が映るまで最大\(Int(f.2 * 1000))ms \(r.debugState)")
         r.open("shortvid500", fromList: true); await until("一覧で選んだショートが始まる", 40) { r.current?.can == true && r.current?.id == "shortvid500" }; await until("続きの番号が届く", 30) { r.debugLeft > 3 }; f = await flick(8); check("一覧で選んだ1本からも、続けて払える", f.0 == 8 && f.1 == 0, "払えた\(f.0) 行き止まり\(f.1)回 \(r.debugState)"); y.debugTop(); await nap(1200); check("ショートを閉じると、元の一覧に戻る", !r.isOpen)
         y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 60) { y.sounding }; await nap(2500)
+        // YouTubeは、始める直前に自分で音を消す(見本も同じ順番で消す)。1本目も、続けて押した2本目も、音が戻って流れ続けるか
+        func voice(_ n: String, _ v: String) async { let t = clock(); var s = ""; repeat { s = await js(y.debugFilm, "(v=>[v.muted,v.paused,v.currentTime>0,location.search].join(' '))(document.querySelector('video'))"); if s == "false false true ?v=" + v { break }; await nap(200) } while clock() - t < 20; check(n, s == "false false true ?v=" + v, s) }
+        await voice("YouTubeが自分で消した音を、すぐ戻す", "aaaaaaaaa11"); y.debugPlay("/watch?v=aaaaaaaaa12"); await voice("続けて押した2本目も、音が出る", "aaaaaaaaa12"); await nap(1500); check("音を戻しても、止まらない", await js(y.debugFilm, "document.querySelector('video').paused") == "false" && y.sounding)
+        // 動画の左上の矢印に、YouTubeの「○秒後に次の動画を再生」が重ならないか
+        let line = await js(y.debugFilm, "(document.getElementById('player-endscreen').hidden=false,(r=>[r.left,r.top,r.width,r.height].join(' '))(document.getElementById('upnext-in-message').getBoundingClientRect()))").split(separator: " ").compactMap { Double($0) }, down = y.debugDown
+        check("「○秒後に次の動画を再生」が、矢印に重ならない", line.count == 4 && down.width > 20 && !down.intersects(CGRect(x: line[0], y: line[1], width: line[2], height: line[3])), "\(line) 矢印\(down)"); await nap(700); _ = await js(y.debugFilm, "document.getElementById('player-endscreen').hidden=true")
         func away(_ n: String, film: Bool = true) async {
             let a = Double(await js(y.debugFilm, "document.querySelector('video').currentTime")) ?? -1, t = clock(); say(n)
             while UIApplication.shared.applicationState != .background { if clock() - t > 100 { say("NG 閉じられない"); return }; await nap(100) }; let left = clock()
@@ -578,6 +614,23 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         // アプリを離れるときの写し。前の作り方(次に描くのを待つ)では、離れているあいだ返事が来ないことを、並べて確かめる
         ig.scrollView.contentOffset.y = 0; await nap(600); home.debugOld = 0; await away("BG3", film: false); say("--- 前の作り方の写しの返事 \(home.debugOld)秒(-1は、離れているあいだに来なかった)")
         check("フィルターのボタンがXに出る", (sites[2] ?? x).debugSift); say("--- 写し \(LastScreen.debugList)")
+        // 前回の画面の写し。「ぼかす」で見ていた画面を残しておくと、「完全に消す」に変えたあとも、開いた直後の数秒だけ見える(2026-12-29の知らせ)。設定の窓から本当に切り替えて、同じ順番で確かめる
+        let gloom = traitCollection.userInterfaceStyle == .dark; func pict() -> Date? { LastScreen.debugDate("yt", dark: gloom) }
+        func choose(_ v: String) async {
+            home.debugPopup = nil; y.debugSettings(); await until("設定の窓が出る(\(v))", 40) { self.home.debugSheet != nil && self.home.debugPopup != nil }; await nap(1500)
+            let r = try? await home.debugPopup?.callAsyncJavaScript("const a=document.getElementById('action');a.value='\(v)';a.dispatchEvent(new Event('change'));return a.value", contentWorld: .page); check("設定の窓で選べる", r as? String == v, "\(r ?? "-")"); await nap(800)
+            home.dismiss(animated: false); await until("設定の窓が閉じる(\(v))", 10) { self.home.debugSheet == nil }
+        }
+        let yellow = "[...document.querySelectorAll('.nf-banner')].filter(e=>{const r=e.getBoundingClientRect();return r.height>0&&r.bottom>0&&r.top<innerHeight}).length"
+        await swipe(0); await until("YouTubeへ戻る", 8) { clean() && self.at == 0 }; y.debugClose(); y.debugWeb.scrollView.contentOffset.y = 0; await nap(3500); let begun = Date(); y.keep(); await until("ふつうの画面は、写しに残る", 15) { pict().map { $0 > begun } ?? false }
+        await choose("blur"); await until("設定を変えると、前の設定の写しを捨てる", 15) { pict() == nil }; _ = await js(y.debugWeb, "gloom()"); var bands = "0"; let asked = clock(); while bands == "0", clock() - asked < 30 { await nap(300); bands = await js(y.debugWeb, yellow) }
+        check("「ぼかす」では、黄色い帯が見えている(この試験の前提)", (Int(bands) ?? 0) > 0, bands); await nap(4000); y.keep(); await nap(2500); check("黄色い帯が見えている画面は、写しに残さない", pict() == nil)
+        await choose("remove"); await until("「完全に消す」に戻すと、落ち着いたところで撮り直す", 60) { pict() != nil }; bands = await js(y.debugWeb, "document.querySelectorAll('.nf-banner').length"); check("撮り直した画面に、黄色い帯はない", bands == "0", bands)
+        // iPhoneの明るさとはちがう色のページ(YouTubeの設定だけを暗くしたとき)でも、上の帯と文字の色が合うか
+        func shade() -> CGFloat { var w: CGFloat = -1, a: CGFloat = 0; y.tone.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a); return w }
+        let flat = shade(); _ = await js(y.debugWeb, "(document.documentElement.style.background='rgb(15, 15, 15)')"); await until("ページが暗くなると、上の帯も暗くなる", 8) { abs(shade() - 15 / 255) < 0.01 && y.style == .dark }
+        _ = await js(y.debugWeb, "(document.documentElement.style.background='')"); await until("ページが戻ると、帯も戻る", 8) { abs(shade() - flat) < 0.01 }
+        await swipe(1); await until("インスタへ移る", 8) { clean() && self.at == 1 }; await nap(600); await swipe(2); await until("Xへ移る", 8) { clean() && self.at == 2 }; let z = sites[2] ?? x; z.debugWeb.scrollView.contentOffset.y = 0; await nap(3000); z.keep(); await until("Xの写しも、撮り直せる", 20) { LastScreen.debugDate("x", dark: gloom) != nil }; say("--- 写し \(LastScreen.debugList)")
         say("END")
     }
     #endif
@@ -686,11 +739,12 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     /// 用意ができるまでの覆い。前回の一番上の画面を、なければロゴを出す
     private var ghost: UIImageView?, kept = false; private(set) var shotAt = -Double.infinity   // shotAt: 最後に写しを取った時刻
     private var side: String { kind == .x ? "x" : "yt" }
+    private var toneKey: String { "tone-" + side + (home.traitCollection.userInterfaceStyle == .dark ? "-dark" : "-light") }   // 写しといっしょに覚えておく、上の段の色。この画面を作っている途中は、自分では明るさがまだ分からないので、インスタの画面に聞く
     private var born = CACurrentMediaTime(), timed = false, laps: [Double] = []
     private func cover() {
         let s = home.view.bounds.size; guard ghost == nil, let i = LastScreen.sides[side], LastScreen.fits(i, kind == .x ? Pad.column(s).wide : s.width) else { if ghost == nil { medal.startAnimating() }; return }
         let v = UIImageView(image: i); v.contentMode = .top; v.clipsToBounds = true; v.isUserInteractionEnabled = true; v.translatesAutoresizingMaskIntoConstraints = false
-        if let c = UserDefaults.standard.array(forKey: "tone-" + side) as? [Double], c.count == 3 { shade(UIColor(red: c[0], green: c[1], blue: c[2], alpha: 1)) }
+        if let c = UserDefaults.standard.array(forKey: toneKey) as? [Double], c.count == 3 { shade(UIColor(red: c[0], green: c[1], blue: c[2], alpha: 1)) }
         v.backgroundColor = view.backgroundColor; view.insertSubview(v, belowSubview: bar); ghost = v; dress()   // 前回の画面といっしょに、自分の絵も出しておく
         NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: bar.bottomAnchor), v.bottomAnchor.constraint(equalTo: web.bottomAnchor), v.leadingAnchor.constraint(equalTo: view.leadingAnchor), v.trailingAnchor.constraint(equalTo: view.trailingAnchor)])
     }
@@ -699,9 +753,21 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     func keep() {
         guard web.alpha == 1, ghost == nil, stale == nil, !turning, !pull.busy, !pull.rising, path == (kind == .x ? "/home" : "/"), !reels.isOpen, cinema?.mode ?? .closed == .closed, state["mode"] as? String == "bar", (state["n"] as? Double ?? 0) > 0 || state["feed"] as? Bool == true, web.scrollView.contentOffset.y < 60, view.window != nil, !view.isHidden else { return }
         let c = WKSnapshotConfiguration(), y = pull.top, dark = traitCollection.userInterfaceStyle == .dark; c.rect = CGRect(x: 0, y: y, width: web.bounds.width, height: web.bounds.height - y); c.afterScreenUpdates = false; kept = true; shotAt = CACurrentMediaTime()
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0; if (bar.backgroundColor ?? Browser.paper).resolvedColor(with: traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a) { UserDefaults.standard.set([Double(r), Double(g), Double(b)], forKey: "tone-" + side) }
-        let end = UIApplication.shared.brief(), n = side, id = whose; web.takeSnapshot(with: c) { i, _ in if let i { LastScreen.save(i, side: n, dark: dark, id: id) }; end() }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0; if (bar.backgroundColor ?? Browser.paper).resolvedColor(with: traitCollection).getRed(&r, green: &g, blue: &b, alpha: &a) { UserDefaults.standard.set([Double(r), Double(g), Double(b)], forKey: toneKey) }
+        LastScreen.take(web, c, side: side, dark: dark, id: whose) { [weak self] in self?.shotAt = -.infinity }   // 残せなかったら、次の機会にすぐ撮り直す
     }
+    /// 画面が落ち着いたら、写しを取っておく。まだ読んでいない絵が見えていたら、3秒おきに見直して、読み終わってから撮る(長くても20秒ほど)
+    private func keepSoon() {
+        guard !kept else { return }; kept = true
+        Task { [weak self] in
+            for k in 0..<6 {
+                try? await Task.sleep(for: .seconds(k == 0 ? 2.5 : 3)); guard await Room.quiet(30), let self, self.shown else { return }
+                if (try? await self.web.evaluateJavaScript(LastScreen.neat)) as? Bool == true { self.keep(); return }
+            }
+        }
+    }
+    /// フィルターの設定が変わった。今の設定で撮り直す
+    func anew() { kept = false; shotAt = -.infinity; if web.alpha == 1, ghost == nil { keepSoon() } }
     /// 画面から届く、上の段の様子(App/sites.js)。bar=こちらの帯でサイトの帯を隠す veil=上に窓が出ているので、位置はそのままで帯だけ引っ込める none=出さない
     func heard(_ d: [String: Any]) {
         if d["done"] as? Bool == true { slide.show(); return }
@@ -719,7 +785,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
             else { missed = false; lost += 1; rough = lost > 1; Trail.shared.note("\(side)の読み直し 中身だけでは届かず"); hard() }   // 続けて2回だめなら、この画面では、はじめからページごと読み直す
             return
         }
-        if fresh { return }; if let l = d["laps"] as? [Double] { laps = l }; if d["ready"] as? Bool == true { reveal() }; state = d; dress(); if d["signed"] as? Bool == true { Accounts.seen(side, whose, name: d["who"] as? String) }; if let u = d["me"] as? String { portrait(u) }; if kind == .x, signing { LastScreen.clear(side: side, id: whose); uncover() }
+        if fresh { return }; if let l = d["laps"] as? [Double] { laps = l }; if d["ready"] as? Bool == true { reveal() }; let was = paper; state = d; if paper != was { tint() }; dress(); if d["signed"] as? Bool == true { Accounts.seen(side, whose, name: d["who"] as? String) }; if let u = d["me"] as? String { portrait(u) }; if kind == .x, signing { LastScreen.clear(side: side, id: whose); uncover() }
     }
     private var path: String { web.url?.path ?? "/" }
     /// Xの、ログインしていないときの画面か
@@ -879,7 +945,12 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     }
     private var light = false { didSet { if light != oldValue { setNeedsStatusBarAppearanceUpdate() } } }
     private func tint() {
-        guard web.url != nil, stale == nil, ghost == nil, let c = web.themeColor ?? web.underPageBackgroundColor else { return }; shade(c)
+        guard web.url != nil, stale == nil, ghost == nil, let c = paper ?? web.themeColor ?? web.underPageBackgroundColor else { return }; shade(c)
+    }
+    /// YouTubeのページの、本当の地の色(App/sites.js が見て知らせる)。ページが名乗る色(themeColor)だけに頼ると、暗いページの上と下に白い帯が付くことがあった(2026-12-29に届いた写真。iPhoneは明るい表示で、YouTubeだけを暗くしていた)
+    private var paper: UIColor? {
+        guard kind == .youtube, ["m.youtube.com", "www.youtube.com"].contains(web.url?.host ?? ""), let p = state["paper"] as? [Double], p.count == 3 else { return nil }
+        return UIColor(red: p[0] / 255, green: p[1] / 255, blue: p[2] / 255, alpha: 1)
     }
     private func shade(_ c: UIColor) {
         view.backgroundColor = c; bar.backgroundColor = c; pull.paper = c; defer { dress() }; defer { for v in [strip, sift, find, face, aback] { v.overrideUserInterfaceStyle = light ? .light : .dark } }; var w: CGFloat = 0, a: CGFloat = 0; light = c.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a) && w > 0.55
@@ -889,7 +960,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     private func reveal() {
         medal.stopAnimating(); medal.plain = true; if ghost != nil { uncover(); tint() }
         if !timed { timed = true; Trail.shared.note(String(format: "%@が出るまで%.1f秒%@ 段%d 空き%dMB", side, CACurrentMediaTime() - born, Trail.laps(laps, since: born), state["n"] as? Int ?? -1, Room.free)); laps = [] }
-        if !kept { kept = true; Task { [weak self] in try? await Task.sleep(for: .seconds(2.5)); if await Room.quiet(30), let self, self.shown { self.keep() } } }
+        keepSoon()
         if whole, !fresh { noted("ページごと"); settled() }; warmUp(); guard web.alpha == 0 else { return }; UIView.animate(withDuration: 0.25) { self.web.alpha = 1; self.setNeedsStatusBarAppearanceUpdate() } }
     /// 一覧が出て落ち着いたら、動画の画面を裏で用意しておく(押してすぐ始まるように)。メモリの少ないiPhoneでは、動画とショートのうち、最後に使ったほうだけにする
     private var warming = false
@@ -995,6 +1066,7 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     var debugPuller: Pull { pull }
     func debugPlay(_ s: String) { play(s, [:]) }
     func debugShrink() { cinema?.shrink() }
+    var debugDown: CGRect { cinema?.debugDown ?? .zero }
     func debugClose() { cinema?.close() }
     private final class Beat { var last = 0.0, gaps: [Double] = []; @objc func tick(_ l: CADisplayLink) { if last > 0 { gaps.append((l.timestamp - last) * 1000) }; last = l.timestamp } }
     /// 本物のYouTube(ログインなし)で、ショートを続けて払えるか。最初に届く番号は10本前後なので、25本進めれば、続きをもらえていることになる。1本ごとに、番号が届くまで待った秒数と、映るまでの秒数を site.txt に残す。
