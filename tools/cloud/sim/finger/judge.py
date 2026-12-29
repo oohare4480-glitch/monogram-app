@@ -36,7 +36,8 @@ def blink(r):
     for k in range(len(a) - 2, 0, -1):
         if a[k][1] < 1 and a[k - 1][1] > 20 and a[k + 1][1] > 20:
             near = [x for x in pics if a[k - 1][0] - .02 < x[0] < a[k + 1][0] + .04]
-            if len(near) > 1 and min(x[1] for x in near) > a[min(k + 3, len(a) - 1)][1] - 8: del a[k]; skip += 1
+            same = [x for x in pics if abs(x[0] - a[k][0]) < .004]   # その同じコマが写っていれば、1枚でも見分けられる(録画が前後のコマを落とすことがある。試験 #232)
+            if (len(near) > 1 and min(x[1] for x in near) > a[min(k + 3, len(a) - 1)][1] - 8) or (same and min(x[1] for x in same) > a[k + 1][1] - 8): del a[k]; skip += 1
     if skip: print('--', r['n'], '録画に写っていない「1コマだけ0」を%d回とばした' % skip); r['go'], r['done'] = find(a)
 def look(r, part):
     """録画に写っている位置が、アプリの申告どおりか。描かれるまでに1〜2コマかかるので、いちばん合う遅れを探してからくらべる"""
