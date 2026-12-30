@@ -132,6 +132,7 @@ class S(http.server.BaseHTTPRequestHandler):
         elif 'instagram' in host and (u.path.startswith(('/auth_platform', '/odd')) or host.startswith('accountscenter')): page = PICK   # /odd は、アプリの知らない住所
         elif page is IG and 'out=1' in self.headers.get('Cookie', '') and not two: page = FRONT.replace('<button type="button">Instagramを開く', '<img alt="me_testのプロフィール写真" width="80" height="80" src="/a.jpg"><br><button type="button">続ける') if 'tap=1' in self.headers.get('Cookie', '') else FRONT
         elif page is IG and u.path in ('/me_test/', '/me_two/'): page = ME
+        elif page is IG and SWEEP and u.path.startswith('/direct/inbox'): page = ME.replace('<main>', '<main style="position:fixed;inset:44px 0 0;overflow:auto"><div role="button">メッセージをさがす(試験)</div>')   # メッセージの一覧。上の名前を押すと、同じ窓が開く
         self.out((page.replace('me_test', 'me_two') if two else page).encode())
     do_POST = do_GET
 class V(http.server.ThreadingHTTPServer):
