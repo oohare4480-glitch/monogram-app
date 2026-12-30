@@ -23,6 +23,7 @@ final class Tab: NSObject, WKWebExtensionTab {
     // doorAt: gated になったときの住所。fresh: そのあと、ページが新しく開いたか(同じページのまま窓が閉じただけなら、ログインは変わっていない)
     var gated = false { didSet { if gated, !oldValue { doorAt = web.url?.path ?? ""; fresh = false } } }
     var doorAt = "", fresh = false
+    var over = false   // ページの上に、窓(コメント欄・アカウントの一覧など)が開いている(最後に届いた知らせ)
     var sign = false, away = false, low: NSLayoutConstraint?
     init(_ web: WKWebView, _ root: String, _ owner: Browser) { self.web = web; self.root = root; self.owner = owner }
     func webView(for c: WKWebExtensionContext) -> WKWebView? { web }
@@ -594,9 +595,11 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
                 Trail.shared.note("インスタの名前が替わった"); LastScreen.clear(side: "ig", id: whose); for i in 1..<5 where i != index { shut(i) }; if host == nil { shutGuest() }
             }
         }
-        let has = d[bar.tall ? "side" : "bar"] as? Bool == true, still = d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
+        // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする。窓を開いた(over)のなら、もう触れているので、組み立ては済んでいる
+        let over = d["over"] as? Bool == true, left = t.over && !over; t.over = over
+        let has = d[bar.tall ? "side" : "bar"] as? Bool == true, still = d["ready"] as? Bool != true && (!t.ready || t.stale != nil) && !over
         if has || !still { t.menu = d["bar"] as? Bool == true; t.beside = d["side"] as? Bool == true }
-        if t === current { if nav { known = true }; let on = known && has, hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
+        if t === current { if nav { known = true }; let on = known && has, hide = still ? bar.isHidden && !(on && (t.stale != nil || left)) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
         if t === tabs[0], let l = d["laps"] as? [Double] { laps = l }
         // door: ログインや本人確認の画面。out: そのうち、ログイン前の最初のページ。
         // pop: ログインしたまま、今の画面の上に開いた、別のアカウントのログインの窓。済めば、ページが新しく開くか、自分の名前が替わる(上)ので、ここでは何もしない。前は、窓の中の「表示」を押したり、確認コードの段へ進んだりしただけで「済んだ」とまちがえ、ログインの途中のページごと開き直していた(2026-12-30の「パスワード入力して表示したら、再起動が起こる」)

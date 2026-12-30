@@ -189,12 +189,31 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     clearTimeout(bareLook); if (!some) { bareAt = 0; return false; }
     bareAt ||= performance.now(); const left = (long ? 3000 : 900) + bareAt - performance.now(); if (left > 0) { bareLook = setTimeout(dock, left + 10); return false; } sure = !long; return true;
   };
-  // コメント欄など、下から出た画面がメニューの場所を使っているか
+  // コメント欄やアカウントの一覧など、上に開いた窓が、メニューの場所まで来ているか。
+  // 役割(dialog)や固定(fixed)が付いていない窓もあるかもしれないので、「画面の上の端とメニューの場所が、どちらも本文(main)の外の、同じ1つの箱の中にある」ときも、窓とみなす
   function covered() {
-    for (let e = D.elementFromPoint(innerWidth / 2, innerHeight - 24); e && e !== D.body; e = e.parentElement)
+    const low = D.elementFromPoint(innerWidth / 2, innerHeight - 24);
+    for (let e = low; e && e !== D.body; e = e.parentElement)
       if (!e.classList.contains("nf-snap") && (e.getAttribute("role") === "dialog" || getComputedStyle(e).position === "fixed")) return true;
-    return false;
+    const main = D.querySelector("main"); let e = D.elementFromPoint(innerWidth / 2, 3);
+    if (!low || !e || !main || main.offsetHeight < 200 || location.pathname.startsWith("/reel") || low.closest(".nf-snap")) return false;
+    while (e && !e.contains(low)) e = e.parentElement;
+    return !!e && e !== D.body && e !== D.documentElement && !e.contains(main) && !main.contains(e);
   }
+  // 窓は、押したあとに下からせり上がる。その動きは、ページの部品の増え減りでは気づけないので、押したあとに何度か見直す。窓が開いているあいだは、指を離したときも見直す(引き下ろして閉じる窓)
+  let pressed = false, peeks = [];
+  const peek = () => { peeks.forEach(clearTimeout); peeks = [350, 900, 1800].map((t) => setTimeout(() => dock(), t)); };
+  addEventListener("click", (e) => { if (e.isTrusted) { pressed = true; peek(); } }, { passive: true, capture: true });
+  addEventListener("touchend", () => { if (told && JSON.parse(told).over) peek(); }, { passive: true, capture: true });
+  // 投稿が1つもない画面(投稿0件の自分のプロフィールなど)か。投稿が並ぶのを待っていると、いつまでも「組み立て中」のままになる。アプリは、組み立て中の知らせでは下のメニューを引っこめないので、
+  // 「アカウントを切り替える」の一番下の「既存のアカウントにログイン」が、メニューに隠れて押せなかった(2026-12-30の「他のアカウントにログインが隠れている」)。
+  // 下のメニューがあり、読み込みが済んで、本文の中に押せる物が見えて0.9秒(読み込み中の輪が回っていれば4秒、ホームは8秒)たったら、これで全部とみなす。ショートは、動画が来るまで待つ
+  let plainAt = 0, plainLook = 0;
+  const plain = () => {
+    const p = location.pathname, some = !!nav?.isConnected && D.readyState === "complete" && !p.startsWith("/reel") && [...D.querySelectorAll("main a[href], main button, main [role='button'], main input")].some((e) => e.getClientRects().length);
+    clearTimeout(plainLook); if (!some) { plainAt = 0; return false; } const wheel = [...D.querySelectorAll('main [role="progressbar"], main [data-visualcompletion="loading-state"], main svg[aria-label^="読み込み"], main svg[aria-label^="Loading"]')].some((e) => e.getClientRects().length);
+    plainAt ||= performance.now(); const left = (p === "/" ? 8000 : wheel ? 4000 : 900) + plainAt - performance.now(); if (left > 0) { plainLook = setTimeout(() => dock(), left + 10); return false; } return true;
+  };
   // ホームの上の段は、ロゴも「+」もアプリ側で描き、いつも出しておく(App/Logo.swift の Crown)。
   // Web側の段は、送ると引っ込んだり、作り直されて目印が外れたりする。その様子は見ない(前は見ていて、ロゴだけ消えることがあった)。
   // 引っ込めるのは、ホームを離れたときと、上に窓(dialog)がかぶったときだけ
@@ -293,8 +312,9 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     }
     if (nav && !nav.classList.contains("nf-nav")) nav.classList.add("nf-nav");
     const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]'), p = location.pathname, key = secret(), shut = GATE.test(p); alone = !shut && !inbox() && bare();
-    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: key, out: alone && p === "/" && !key && sure, known: alone && p === "/" && !key && saved(), gate: DOOR.test(p) || (key && !shut) || (alone && p === "/"), pop: key && !shut && !!nav, reels: /^\/reels?(\/|$)/.test(p), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !alone && !covered()) && !key && !shut && !/^\/(stories|create)(\/|$)|^\/direct\/(?!inbox\/?$)/.test(p), side: !alone && !key && !shut && !/^\/(stories|create)(\/|$)/.test(p), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
-      ready: !D.getElementById("splash-screen") && !!nav && !!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || shut || alone || (/^\/direct/.test(p) && !D.getElementById("splash-screen") && !!D.querySelector('[role="button"], [role="textbox"], input')) || key };
+    const over = !alone && !shut && covered(), splash = !!D.getElementById("splash-screen");
+    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: key, out: alone && p === "/" && !key && sure, known: alone && p === "/" && !key && saved(), gate: DOOR.test(p) || (key && !shut) || (alone && p === "/"), pop: key && !shut && !!nav, over: over && pressed && !!nav && !splash, reels: /^\/reels?(\/|$)/.test(p), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !alone && !over) && !key && !shut && !/^\/(stories|create)(\/|$)|^\/direct\/(?!inbox\/?$)/.test(p), side: !alone && !key && !shut && !/^\/(stories|create)(\/|$)/.test(p), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
+      ready: !splash && !!nav && (!!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || plain()) || shut || alone || (/^\/direct/.test(p) && !splash && !!D.querySelector('[role="button"], [role="textbox"], input')) || key };
     if (key || shut) gate(); if (v.ready && !lapped) { lapped = true; v.laps = laps(); }
     const s = JSON.stringify(v); if (s !== told) { told = s; tell("nfnav", v); setTimeout(() => D.documentElement.classList.toggle("nf-own", !!window.webkit?.messageHandlers?.nfsite && JSON.parse(told).head), v.head ? 60 : 0); }
   }

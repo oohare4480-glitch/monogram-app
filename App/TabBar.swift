@@ -7,8 +7,9 @@ final class TabBar: UIView {
     static let icon: CGFloat = Pad.on ? 23 : 21   // 印の大きさ
     var onTap: ((Int) -> Void)?, onHold: (() -> Void)?
     var people: UIMenu? { didSet { items[4].menu = people } }   // プロフィールの絵を長押ししたときのメニュー(アカウントの切り替え)
-    /// プロフィールの絵の長押しは、アカウントのメニューにゆずる
-    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !(g is UILongPressGestureRecognizer) || people == nil || !items[4].frame.contains(g.location(in: items[4].superview)) }
+    /// プロフィールの絵の長押しは、アカウントのメニューにゆずる。断るのは、ここで付けた長押し(hold)だけ。iPhoneがボタンのメニューのために使う長押しまで断ると、メニューが出なくなる
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { g !== hold || people == nil || !items[4].frame.contains(g.location(in: items[4].superview)) }
+    private let hold = UILongPressGestureRecognizer()
     private let mark = UIView(), icons = [("house", "ホーム"), ("play.square", "リール"), ("paperplane", "メッセージ"), ("magnifyingglass", "検索"), ("person.crop.circle", "プロフィール")]
     private var items: [UIButton] = [], dot = UIView()
     private(set) var selected = 0
@@ -28,7 +29,7 @@ final class TabBar: UIView {
             glass.contentView.addSubview(b); items.append(b)
         }
         dot.backgroundColor = .systemRed; dot.layer.cornerRadius = 4; dot.isHidden = true; dot.isUserInteractionEnabled = false; glass.contentView.addSubview(dot)
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held)); addGestureRecognizer(hold)
+        hold.addTarget(self, action: #selector(held)); addGestureRecognizer(hold)
         paint()
     }
     required init?(coder: NSCoder) { fatalError() }

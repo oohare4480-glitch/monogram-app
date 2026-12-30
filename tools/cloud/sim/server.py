@@ -97,6 +97,7 @@ setInterval(()=>fetch('/tick?t='+v.currentTime.toFixed(1)+'&paused='+v.paused+'&
 # 動画の画面は、住所の最後が #nfplayer(サーバーからは見えない)なので、ページの中で選ぶ。目印は、アプリ(App/sites.js)が先に読んで消し、sessionStorage に控えている
 TUBE = HEAD + '<body style="margin:0;background:#fff"><script>window.ytcfg={get:(k)=>k==="LOGGED_IN"};const P=%s;document.write(P[+(location.pathname==="/watch"||sessionStorage.nfplayer==="1")])</script></body></html>' % json.dumps([YT, FILM]).replace('</', '<\\/')
 PICK = own('pick.html')   # 本人確認の画面
+ME = own('me.html')   # 自分のプロフィール(投稿0件。名前を押すと、アカウントの一覧の窓が開く)
 # ログインの画面。押すと2つ目のアカウント(me_two)になる。住所に ?pick が付いていれば、本人確認の画面を通る。本物と同じく、ページの一番下にもボタンがある
 LOGIN = HEAD + '''<body style="margin:0;font:15px system-ui;background:#fff;position:relative;min-height:100dvh"><form style="padding:90px 30px"><h2>ログイン(試験)</h2><input name="username" placeholder="ユーザーネーム" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><input %s name="pw" placeholder="パスワード" style="font-size:14px;display:block;width:100%%;height:40px;margin:12px 0"><button type="button" id="in">ログイン</button><p>これは試験のためのにせの画面です。本物のサイトではありません。</p></form><button type="button" id="new" style="position:absolute;bottom:16px;left:30px;right:30px;height:44px">新しいアカウントを作成</button><script>document.getElementById('in').onclick=()=>{if(/pick/.test(location.search)){location.href='/auth_platform/challengepicker/?apc=x';return}document.cookie='acc=two;path=/;max-age=99999';location.href='%s'}</script></html>'''
 # ログイン前の最初のページ(cookie に out=1 があるとき)。本物は、iPadの幅では、左に寄った小さな箱になる(2026-12-29に、本人のiPadの写真で確かめた並び)
@@ -130,6 +131,7 @@ class S(http.server.BaseHTTPRequestHandler):
         if 'google' in host or u.path.startswith(('/accounts/login', '/accounts/emailsignup', '/i/flow/login')): page = LOGIN % ('type="password"', to)
         elif 'instagram' in host and (u.path.startswith(('/auth_platform', '/odd')) or host.startswith('accountscenter')): page = PICK   # /odd は、アプリの知らない住所
         elif page is IG and 'out=1' in self.headers.get('Cookie', '') and not two: page = FRONT.replace('<button type="button">Instagramを開く', '<img alt="me_testのプロフィール写真" width="80" height="80" src="/a.jpg"><br><button type="button">続ける') if 'tap=1' in self.headers.get('Cookie', '') else FRONT
+        elif page is IG and u.path in ('/me_test/', '/me_two/'): page = ME
         self.out((page.replace('me_test', 'me_two') if two else page).encode())
     do_POST = do_GET
 class V(http.server.ThreadingHTTPServer):

@@ -188,10 +188,38 @@ final class Sweep: XCTestCase {
         let s = word(k), t = now(); check(n, (to.map { $0 == s } ?? (s != was)) && t == i, s + " 今は\(t)")
     }
 
-    func testSweep() {
+    /// 3つのSNSが開いて落ち着くまで待ってから始める
+    private func begin() {
         continueAfterFailure = true; app.launchArguments = ["-ready"]; let ready = env["READY"] ?? "", ok = { FileManager.default.fileExists(atPath: ready) }; dir = (ready as NSString).deletingLastPathComponent
         if ok() { app.activate(); nap(3) } else { app.launch(); note("始まり"); for _ in 0..<480 where !ok() { nap(0.5) } }; note(ok() ? "用意ができた" : "NG 用意を待ちきれなかった")
-        let f = app.frame; if f.width > 0 { w = f.width; h = f.height }; note("大きさ \(w)x\(h)"); let pad = UIDevice.current.userInterfaceIdiom == .pad, edge: CGFloat = pad ? max(2, (w - 470 * 1.3) / 2 - 30) : 2; shot("start")
+        let f = app.frame; if f.width > 0 { w = f.width; h = f.height }; note("大きさ \(w)x\(h)"); shot("start")
+    }
+    /// 下からせり上がる窓の一番下の行と、長押しで出るメニューを、指で押せるか。インスタの「アカウントを切り替える」の一番下にある「既存のアカウントにログイン」が、アプリの下のメニューに隠れて押せなかった(2026-12-30の
+    /// 「他のアカウントにログインが隠れている」「そもそも押せない」)。にせの画面(tools/cloud/sim/me.html)は、投稿が0件の自分のプロフィール。iPhoneだけ(iPadのメニューは左の余白にある)
+    func testSheet() {
+        begin(); let pro = app.buttons["プロフィール"].firstMatch, add = app.buttons["アカウントを追加"].firstMatch, row = app.buttons["既存のアカウントにログイン"].firstMatch, top: CGFloat = 84, low = h - 51
+        func seen() -> Bool { pro.exists && pro.isHittable }; func wait(_ s: Double, _ ok: () -> Bool) -> Bool { for _ in 0..<Int(s * 4) { if ok() { return true }; nap(0.25) }; return ok() }
+        at(w - 52, low).tap(); check("投稿が0件のプロフィールが開く", has("フォロー中", 30)); nap(3); shot("me"); check("下のメニューは出たまま", seen())
+        at(w / 2, top).tap(); check("名前を押すと、アカウントの一覧が開く", row.waitForExistence(timeout: 8)); check("下のメニューが引っこむ", wait(3) { !seen() }); nap(1); shot("sheet"); note("一番下の行 \(row.exists ? row.frame : .zero)")
+        at(w / 2, 160).tap(); check("外を押すと閉じて、下のメニューが戻る", wait(5) { seen() && !row.exists }); nap(1); shot("closed")
+        at(w / 2, top).tap(); if row.waitForExistence(timeout: 8) { nap(1); let f = row.frame; at(f.midX, f.midY).tap() }; check("一番下の「既存のアカウントにログイン」を押すと、ログインの窓が開く", has("別のアカウントにログイン", 8)); nap(1.5); shot("login"); check("下のメニューは引っこんだまま", !seen())
+        let eye = app.buttons["表示"].firstMatch; if eye.exists { eye.tap() }; nap(3); check("パスワードの「表示」を押しても、開き直さない", app.buttons["非表示"].firstMatch.exists); shot("eye")
+        let go = app.buttons["ログイン"].firstMatch; if go.exists { go.tap() }; check("ログインすると、ホームが開く", wait(40) { seen() && !has("別のアカウントにログイン", 0.2) }); nap(4); shot("signed")
+        // 長押し
+        at(w - 52, low).press(forDuration: 0.9); check("プロフィールの絵を長押しすると、アカウントのメニューが出る", add.waitForExistence(timeout: 5)); nap(0.6); shot("hold")
+        if add.exists {
+            add.tap(); check("「アカウントを追加」を押すと、ログインの画面が開く", has("ログイン(試験)", 30)); nap(1.5); shot("add"); let back = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", "に戻る")).firstMatch
+            check("前のアカウントに戻るボタンが出る", back.waitForExistence(timeout: 10)); if back.exists { back.tap() }; check("押すと、前のアカウントのホームに戻る", wait(40) { seen() }); nap(4); shot("back")
+        }
+        let l = w * 0.24, r = w * 0.76, m = h * 0.6
+        drag((r, m), (l, m)); goes(2, "Xへ"); nap(2); let face = app.buttons["プロフィールのメニュー"].firstMatch; if face.waitForExistence(timeout: 8) { let f = face.frame; at(f.midX, f.midY).press(forDuration: 0.9) }; check("Xの自分の絵を長押しすると、アカウントのメニューが出る", add.waitForExistence(timeout: 5)); nap(0.6); shot("x-hold"); at(w / 2, h * 0.8).tap(); nap(1.5)
+        for i in [1, 0] { drag((l, m), (r, m)); goes(i, i == 1 ? "インスタへ" : "YouTubeへ"); nap(1) }
+        let mine = app.buttons["マイページ"].firstMatch; if mine.waitForExistence(timeout: 8) { let f = mine.frame; at(f.midX, f.midY).press(forDuration: 0.9) }; check("YouTubeのマイページを長押しすると、アカウントのメニューが出る", add.waitForExistence(timeout: 5) && app.buttons["シークレットモードにする"].firstMatch.exists); nap(0.6); shot("yt-hold"); at(w / 2, h * 0.3).tap(); nap(1.5)
+        drag((r, m), (l, m)); goes(1, "またインスタへ"); at(52, low).press(forDuration: 0.9); check("ホームを長押しすると、フィルターの設定が開く", wait(6) { !seen() }); nap(2); shot("settings"); note("END")
+    }
+
+    func testSweep() {
+        begin(); let pad = UIDevice.current.userInterfaceIdiom == .pad, edge: CGFloat = pad ? max(2, (w - 470 * 1.3) / 2 - 30) : 2
         let l = w * 0.24, r = w * 0.76, m = h * 0.6
         // インスタのホーム。横に動く部品の上では、そちらが先
         var b = box("物語3"); row("ストーリーの列は、列が動く", "列 ", "列 0", 1) { drag((r, b.midY), (l, b.midY), 900) }
