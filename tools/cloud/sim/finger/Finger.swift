@@ -202,11 +202,11 @@ final class Sweep: XCTestCase {
         // 下のメニューを、何度も押す。どれも1回で効くか(試験 #401 で、プロフィールの最初の1回だけが、押した0.1秒あとに取り消された)
         let names = ["ホーム", "リール", "メッセージ", "検索", "プロフィール"]; func press(_ i: Int) -> Int { let b = app.buttons[names[i]].firstMatch, f = b.frame; for k in 1...4 { at(f.midX, f.midY).tap(); if wait(2, { b.isSelected }) { return k } }; return 9 }
         var late: [String] = []; for (k, i) in [4, 0, 4, 2, 4, 3, 4, 0, 4, 0, 4].enumerated() { let n = press(i); if n > 1 { late.append("\(k + 1)番目の\(names[i])は\(n)回目") }; nap(k == 0 ? 3 : 0.7) }; check("下のメニューは、どれも1回で効く", late.isEmpty, late.joined(separator: " "))
-        check("投稿が0件のプロフィールが開く", has("フォロー中", 30)); nap(3); shot("me"); check("下のメニューは出たまま", seen())
+        check("投稿が0件のプロフィールが開く", has("写真をシェア", 30)); nap(3); shot("me"); check("下のメニューは出たまま", seen())
         at(w / 2, top).tap(); check("名前を押すと、アカウントの一覧が開く", row.waitForExistence(timeout: 8)); check("下のメニューが引っこむ", wait(3) { !seen() }); nap(1); shot("sheet"); note("一番下の行 \(row.exists ? row.frame : .zero)")
         at(w / 2, 160).tap(); check("外を押すと閉じて、下のメニューが戻る", wait(5) { seen() && !row.exists }); nap(1); shot("closed")
         // メッセージの一覧でも、名前を押すと同じ窓が開く
-        _ = press(2); check("メッセージの一覧が開く", has("メッセージをさがす", 30)); nap(3); check("メッセージの一覧でも、下のメニューは出たまま", seen())
+        _ = press(2); check("メッセージの一覧が開く", app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "メッセージをさがす")).firstMatch.waitForExistence(timeout: 30)); nap(3); check("メッセージの一覧でも、下のメニューは出たまま", seen())
         at(w / 2, top).tap(); check("メッセージの一覧でも、窓が開くと下のメニューが引っこむ", row.waitForExistence(timeout: 8) && wait(3) { !seen() }); nap(1); shot("inbox"); at(w / 2, 160).tap(); check("閉じると戻る", wait(5) { seen() && !row.exists }); nap(1); _ = press(4); nap(3)
         at(w / 2, top).tap(); if row.waitForExistence(timeout: 8) { nap(1); let f = row.frame; at(f.midX, f.midY).tap() }; check("一番下の「既存のアカウントにログイン」を押すと、ログインの窓が開く", has("別のアカウントにログイン", 8)); nap(1.5); shot("login"); check("下のメニューは引っこんだまま", !seen())
         let eye = app.buttons["表示"].firstMatch; if eye.exists { eye.tap() }; nap(3); check("パスワードの「表示」を押しても、開き直さない", app.buttons["非表示"].firstMatch.exists); shot("eye")
