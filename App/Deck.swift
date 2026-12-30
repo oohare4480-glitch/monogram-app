@@ -361,7 +361,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             await run("document.querySelector('#in').click()"); await until("本人確認の画面が開く", 20) { at("/auth_platform/challengepicker") && !home.debugBar && !home.debugPill }; await nap(1500); check("本人確認の画面では、下のメニューが出ないまま", !home.debugBar); await clear("本人確認の画面", tab())
             await run("document.querySelector('#next').click()"); await until("コードを入れる画面が開く", 20) { at("/auth_platform/codeentry") && !home.debugBar }; await clear("コードを入れる画面", tab()); let kind = (try? await tab()?.callAsyncJavaScript("return document.querySelector('input').autocomplete", contentWorld: .page)) as? String ?? "-"; check("届いたコードを、キーボードの上に出せる", kind == "one-time-code", kind)
             await run("document.querySelector('#next').click()"); await until("終わると、新しいログインでホームが開く", 60) { home.debugIndex == 0 && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && home.debugBar && Accounts.one("ig").name == "@me_two" }; await nap(2500); check("前のログインの画面は残っていない", home.debugAlone)
-            home.debugShow(4); await until("もう一度プロフィールが開く", 60) { home.debugTab(4)?.ready == true && home.debugBar }; await nap(500); await run("document.cookie='acc=;path=/;max-age=0';location.href='/'"); await until("ログインが変わると、ホームも開き直す", 60) { home.debugIndex == 0 && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && Accounts.one("ig").name == "@me_test" }
+            home.debugShow(4); await until("もう一度プロフィールが開く", 60) { home.debugTab(4)?.ready == true && home.debugBar }; await nap(500)
+            // 同じ画面の上に開く、別のアカウントのログインの窓。「表示」を押しても、確認コードの段へ進んでも、閉じても、開き直さない(2026-12-30の「パスワード入力して表示したら、再起動が起こる」)
+            let page = tab(); func left() async -> Bool { let k = (try? await page?.callAsyncJavaScript("return !!document.getElementById('win')", contentWorld: .page)) as? Bool ?? false; return k && page != nil && tab() === page && home.debugIndex == 4 }
+            await run("const d=document.createElement('div');d.id='win';d.setAttribute('role','dialog');d.style.cssText='position:fixed;inset:0;z-index:99;background:#0008';d.innerHTML='<form style=\"background:#fff;margin:120px 20px;padding:20px\"><input name=\"username\"><br><input type=\"password\"><button type=\"button\" id=\"eye\">表示</button></form>';document.body.append(d);const i=d.querySelectorAll('input')[1];d.querySelector('#eye').onclick=()=>{i.type='text'}")
+            await until("別のアカウントのログインの窓が開くと、下のメニューがひっこむ", 20) { !home.debugBar }; await nap(700); await run("document.querySelector('#eye').click()"); await nap(2500); check("パスワードの「表示」を押しても、開き直さない", await left() && !home.debugBar)
+            await run("document.querySelector('#win form').innerHTML='<input name=\"security_code\">'"); await nap(2500); check("窓の中で確認コードの段へ進んでも、開き直さない", await left())
+            await run("document.getElementById('win').remove()"); await until("窓を閉じると、下のメニューが戻る", 20) { home.debugBar }; await nap(1500); check("窓を閉じただけでは、開き直さない", page != nil && tab() === page && home.debugIndex == 4)
+            await run("document.cookie='acc=;path=/;max-age=0';location.reload()"); await until("別のアカウントに替わると、ホームも開き直す", 60) { home.debugIndex == 0 && home.debugHome.map { $0.ready && $0.crown && $0.resting } ?? false && Accounts.one("ig").name == "@me_test" }
         }
         /// ログアウトして、ホームを開き直したとき: アプリの入口が出て、「ログイン」で、上の段の下にログインの画面が開き、終わるとホームに戻る
         func hall() async {
@@ -520,6 +527,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         }
         /// Xで、消した投稿の跡が空いたまま残っていないか。送って止めて、見えている投稿のすきまを測る(にせのX xnew.html の __hole)
         func holes(_ w: WKWebView, _ shots: Bool = false) async {
+            let deep = (try? await w.callAsyncJavaScript("return window.__old?__old():0", contentWorld: .page)) as? Double ?? 0; w.scrollView.contentOffset.y = CGFloat(deep); await nap(1.5)   // 新しく届いた投稿には、消えるものが無いので飛ばす
             var all: [Int] = []; for k in 0..<8 { w.scrollView.contentOffset.y += 430; await nap(1); all.append(Int((try? await w.callAsyncJavaScript("return window.__hole?__hole():9999", contentWorld: .page)) as? Double ?? 9999)); if shots, k % 2 == 1 { await show("x-list\(k)", 0.2) } }
             let cut = (try? await w.callAsyncJavaScript("return document.querySelectorAll('li.nf-thin').length", contentWorld: .page)) as? Int ?? 0, found = (try? await w.callAsyncJavaScript("return document.documentElement.dataset.nfHole||''", contentWorld: .page)) as? String ?? ""
             say(((all.max() ?? 9999) < 24 && cut > 0 ? "OK " : "NG ") + "Xの、消した投稿の跡が詰まっている すきま\(all)px 消した行\(cut) あとから見つけた分「\(found)」"); w.scrollView.contentOffset.y = 0; await nap(0.5)

@@ -178,7 +178,10 @@ actor TextReader {
     static var works: Bool { ImageAnalyzer.isSupported }
     // 最初の用意に、数秒から数分かかることがある(模擬機では約3分)。用意のあいだは、起動から15秒までなら待ち、そのあとは待たずにふつうの読み方だけで返す
     private static var patience = Date.distantPast, warming = false
-    static var late: Bool { warming }   // まだ用意ができていない
+    /// 本体がとても熱い(4段階のいちばん上)か。iPhoneが自分で動きを遅くしているので、重い読み方は、冷めるまで頼まない。
+    /// 2026-12-30に届いた記録では、この熱さのとき1枚を読むのに30秒かかり、iPhone全体が「あり得ないほど重い」状態だった。読み残した絵は、冷めてから読み直す(tools/build_ext.py の readLater)
+    nonisolated static var hot: Bool { ProcessInfo.processInfo.thermalState == .critical }
+    static var late: Bool { warming || hot }   // まだ読めない(用意ができていない・熱すぎる)
     static func begin() { guard works else { return }; warming = true; patience = Date().addingTimeInterval(15) }
     /// 用意は途中でやめない(時間切れで取り消すと、いつまでも用意が終わらないため)
     static func warm(_ img: CGImage) async {
@@ -193,6 +196,7 @@ actor TextReader {
         #if DEBUG
         if debugMiss { let h = data.hashValue; if missed.insert(h).inserted { return Got(lines: nil, tried: true) } }
         #endif
+        if hot { return Got(lines: nil, tried: false) }
         while warming { if Date() > patience { return Got(lines: nil, tried: false) }; try? await Task.sleep(for: .milliseconds(100)) }
         if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
         defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }

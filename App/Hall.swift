@@ -84,8 +84,8 @@ private final class Glow: UIView {
         CATransaction.begin(); CATransaction.setDisableActions(true); for (l, k) in [(warm, CGFloat(-0.15)), (cool, 0.15)] { l.bounds = CGRect(x: 0, y: 0, width: s, height: s); l.position = CGPoint(x: bounds.midX + s * k, y: y) }; CATransaction.commit()
     }
     func breathe(_ yes: Bool) { on = yes; again() }
-    @objc private func again() {   // 裏に回ると動きが止まるので、戻ったら付け直す
-        for l in [warm, cool] { l.removeAllAnimations() }; guard on, !UIAccessibility.isReduceMotionEnabled else { return }
+    @objc private func again() {   // 裏に回ると動きが止まるので、戻ったら付け直す。本体が熱いときは、動かさない
+        for l in [warm, cool] { l.removeAllAnimations() }; guard on, !UIAccessibility.isReduceMotionEnabled, !Room.tired else { return }
         for (l, d) in [(warm, 0.0), (cool, 2.6)] { let b = CABasicAnimation(keyPath: "opacity"); b.fromValue = 1; b.toValue = 0.62; b.duration = 5.2; b.autoreverses = true; b.repeatCount = .infinity; b.timeOffset = d; b.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); l.add(b, forKey: "b") }
     }
 }

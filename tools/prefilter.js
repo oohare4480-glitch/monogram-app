@@ -280,6 +280,10 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
     const parts = Math.max(0, ...R.filter((e) => /\.js\b/.test(e.name) && (!q || e.startTime < q.startTime)).map((e) => e.responseEnd)); let s = 0; for (let i = 0; i < 1e6; i++) s = (s + i * 7) % 1013;
     return [performance.timeOrigin, n?.responseStart, n?.domInteractive, parts, q?.startTime, q?.responseEnd, laid, homedAt, t, performance.now() - t + s * 0, 0].map((x) => Math.round(x || 0));
   };
+  // ログインの画面にある、パスワードの欄。「表示」を押すと、欄の種類が password から text に替わる。前は種類だけを見ていたので、押した瞬間に「ログインの画面が閉じた」とまちがえ、アプリが「ログインが済んだ」と思って全部を開き直していた(2026-12-30の「パスワード入力して表示したら、再起動が起こる」)。
+  // 一度パスワードの欄だったもの(data-nf-key)と、名前や説明がパスワードのものは、見えるようにしたあとも、同じ欄とみなす。中身は読まない
+  const SECRET = ['type="password"', "data-nf-key", 'name="password"', 'name="pass"', 'name="enc_password"', 'autocomplete*="password"', 'aria-label*="パスワード"', 'aria-label*="password" i', 'placeholder*="パスワード"', 'placeholder*="password" i'].map((a) => `input[${a}]`).join(",");
+  const secret = () => { for (const i of D.querySelectorAll('input[type="password"]:not([data-nf-key])')) i.dataset.nfKey = ""; return [...D.querySelectorAll(SECRET)].some((i) => /^(password|text)$/.test(i.type)); };
   function dock() {
     if (!laid && !lapped && D.querySelector("article")) laid = performance.now();
     if (!nav?.isConnected) {
@@ -288,8 +292,8 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
       if (e && e !== D.body) nav = e;
     }
     if (nav && !nav.classList.contains("nf-nav")) nav.classList.add("nf-nav");
-    const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]'), p = location.pathname, key = !!D.querySelector('input[type="password"]'), shut = GATE.test(p); alone = !shut && !inbox() && bare();
-    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: key, out: alone && p === "/" && !key && sure, known: alone && p === "/" && !key && saved(), gate: DOOR.test(p) || (key && !shut) || (alone && p === "/"), reels: /^\/reels?(\/|$)/.test(p), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !alone && !covered()) && !key && !shut && !/^\/(stories|create)(\/|$)|^\/direct\/(?!inbox\/?$)/.test(p), side: !alone && !key && !shut && !/^\/(stories|create)(\/|$)/.test(p), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
+    const img = nav?.querySelector("a img"), dm = nav?.querySelector('a[href^="/direct/inbox"]'), p = location.pathname, key = secret(), shut = GATE.test(p); alone = !shut && !inbox() && bare();
+    const v = { nav: !!nav, head: crown(), heart: !!D.querySelector(".nf-heart"), news: bell(), login: key, out: alone && p === "/" && !key && sure, known: alone && p === "/" && !key && saved(), gate: DOOR.test(p) || (key && !shut) || (alone && p === "/"), pop: key && !shut && !!nav, reels: /^\/reels?(\/|$)/.test(p), bar: (inbox() ? !D.querySelector('[role="dialog"]') : !alone && !covered()) && !key && !shut && !/^\/(stories|create)(\/|$)|^\/direct\/(?!inbox\/?$)/.test(p), side: !alone && !key && !shut && !/^\/(stories|create)(\/|$)/.test(p), me: img?.closest("a").getAttribute("href") || "", img: img?.src || "", unread: !!dm && /\d/.test(dm.textContent + (dm.getAttribute("aria-label") || "")),
       ready: !D.getElementById("splash-screen") && !!nav && !!(D.querySelector("article, video, main a[href*='/p/'], main a[href*='/reel/'], main [role='list']")) && settled() || shut || alone || (/^\/direct/.test(p) && !D.getElementById("splash-screen") && !!D.querySelector('[role="button"], [role="textbox"], input')) || key };
     if (key || shut) gate(); if (v.ready && !lapped) { lapped = true; v.laps = laps(); }
     const s = JSON.stringify(v); if (s !== told) { told = s; tell("nfnav", v); setTimeout(() => D.documentElement.classList.toggle("nf-own", !!window.webkit?.messageHandlers?.nfsite && JSON.parse(told).head), v.head ? 60 : 0); }

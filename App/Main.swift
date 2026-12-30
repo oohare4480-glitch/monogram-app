@@ -20,7 +20,9 @@ final class Tab: NSObject, WKWebExtensionTab {
     private func swipe() { let on = free && past.isEmpty; if web.allowsBackForwardNavigationGestures != on { web.allowsBackForwardNavigationGestures = on } }
     var menu: Bool?, beside: Bool?   // メニューを出す画面か(最後に届いた知らせ)。menu: 下に浮かせるとき、beside: 左の余白に縦に置くとき(iPad。ページに重ならないので、メッセージの中などでも出しておける)
     // gated: ログインや本人確認の画面が出ている(ホームのほかの画面で)。sign: そのうち、名前やパスワードを入れる画面。away: インスタの本体ではないページ(アカウントセンターなど)。low: ページの下の端
-    var gated = false, sign = false, away = false, low: NSLayoutConstraint?
+    // doorAt: gated になったときの住所。fresh: そのあと、ページが新しく開いたか(同じページのまま窓が閉じただけなら、ログインは変わっていない)
+    var gated = false { didSet { if gated, !oldValue { doorAt = web.url?.path ?? ""; fresh = false } } }, doorAt = "", fresh = false
+    var sign = false, away = false, low: NSLayoutConstraint?
     init(_ web: WKWebView, _ root: String, _ owner: Browser) { self.web = web; self.root = root; self.owner = owner }
     func webView(for c: WKWebExtensionContext) -> WKWebView? { web }
     func window(for c: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { owner }
@@ -373,7 +375,9 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
         if load { go(t) }
     }
     /// ログインが変わった。前回の画面の写しは前のログインのものなので捨て、画面をぜんぶ作り直す
-    private var entering = false
+    private var entering = false, swaps: [Double] = []
+    /// 名前が替わったときに開き直してよいか。画面どうしの名前が食い違ったままでも、開き直し続けないように、3分に3回まで
+    private func swapped() -> Bool { let n = CACurrentMediaTime(); swaps = swaps.filter { n - $0 < 180 }; guard swaps.count < 3 else { return false }; swaps.append(n); return true }
     private func entered() {
         guard !entering else { return }; entering = true; Trail.shared.note("インスタのログインが変わった"); LastScreen.clear(side: "ig", id: whose); if let f = onLogin { f() } else { renew() }
     }
@@ -581,20 +585,29 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     /// 画面から届く、メニューの有無・プロフィールの場所・未読の印
     private func heard(_ d: [String: Any], _ t: Tab) {
         let nav = d["nav"] as? Bool == true; defer { crest(t) }
-        if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil { roots[4] = me; if nav { Accounts.seen("ig", whose, name: "@" + me.trimmingCharacters(in: ["/"])) } }
+        if let me = d["me"] as? String, me.range(of: #"^/[\w.]+/$"#, options: .regularExpression) != nil {
+            let was = roots[4]; roots[4] = me; if nav { Accounts.seen("ig", whose, name: "@" + me.trimmingCharacters(in: ["/"])) }
+            // 自分の名前が替わった: インスタの中の「アカウントを切り替え」で、別のアカウントになった。前のアカウントで開いた画面を残さない
+            if nav, !was.isEmpty, was != me, swapped() {
+                if t !== tabs[0] { entered(); return }
+                Trail.shared.note("インスタの名前が替わった"); LastScreen.clear(side: "ig", id: whose); for i in 1..<5 where i != index { shut(i) }; if host == nil { shutGuest() }
+            }
+        }
         let has = d[bar.tall ? "side" : "bar"] as? Bool == true, still = d["ready"] as? Bool != true && (!t.ready || t.stale != nil)   // still: ページを組み立てている途中。下のメニューは、今出ているなら出したままにする
         if has || !still { t.menu = d["bar"] as? Bool == true; t.beside = d["side"] as? Bool == true }
         if t === current { if nav { known = true }; let on = known && has, hide = still ? bar.isHidden && !(on && t.stale != nil) : !on; if bar.isHidden != hide { UIView.transition(with: bar, duration: 0.18, options: .transitionCrossDissolve) { self.bar.isHidden = hide } } }
         if t === tabs[0], let l = d["laps"] as? [Double] { laps = l }
-        let door = d["gate"] as? Bool == true, out = door && d["out"] as? Bool == true, path = t.web.url?.path ?? ""   // door: ログインや本人確認の画面。out: そのうち、ログイン前の最初のページ
+        // door: ログインや本人確認の画面。out: そのうち、ログイン前の最初のページ。
+        // pop: ログインしたまま、今の画面の上に開いた、別のアカウントのログインの窓。済めば、ページが新しく開くか、自分の名前が替わる(上)ので、ここでは何もしない。前は、窓の中の「表示」を押したり、確認コードの段へ進んだりしただけで「済んだ」とまちがえ、ログインの途中のページごと開き直していた(2026-12-30の「パスワード入力して表示したら、再起動が起こる」)
+        let pop = d["pop"] as? Bool == true, door = d["gate"] as? Bool == true && !pop, out = door && d["out"] as? Bool == true, path = t.web.url?.path ?? ""
         if t === tabs[0] {
             if door { LastScreen.clear(side: "ig", id: whose); known = false; gate = true; if t === current { bar.isHidden = true }; greet(out && d["known"] as? Bool != true ? .door : .row); uncover(t) }
-            else if nav, gate {   // ログインできたら、前のログインで開いた画面を閉じて、用意を始める
+            else if nav, gate, !pop {   // ログインできたら、前のログインで開いた画面を閉じて、用意を始める
                 gate = false; for i in 1..<5 where i != index { shut(i) }; if host == nil { shutGuest() }
                 if t.ready { onReady?(); onReady = nil; prepare() }
             }
         } else if door { t.gated = true }
-        else if t.gated, nav { t.gated = false; if t.web.backForwardList.forwardList.isEmpty { entered(); return } }   // 先へ進んで終わったときだけ。左端から引いて戻ってきただけなら、何も変わっていない
+        else if t.gated, nav, !pop { t.gated = false; if t.web.backForwardList.forwardList.isEmpty, t.fresh || t.doorAt != path { entered(); return } }   // 先へ進んで終わったときだけ。左端から引いて戻ってきただけのときと、同じページの上の窓が閉じただけのときは、何も変わっていない
         if t === tabs[0], !door, d["ready"] as? Bool == true || d["head"] as? Bool == true { greet(.off) }
         t.sign = door && !nav && (out || d["login"] as? Bool == true || path.hasPrefix("/accounts/login") || path.hasPrefix("/accounts/emailsignup")); if t === current { ground() }
         if t === tabs[0] { topped = d["head"] as? Bool == true; if topped { crown.hasHeart = d["heart"] as? Bool == true; crown.news = d["news"] as? Bool == true } }
@@ -686,7 +699,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
     // 最初に開くときは、ページが届くのを待つあいだに伝える(キーボードの用意は、起動して1回目がいちばん長い。届いてからだと、見え始めた画面が止まる)
     func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { if let t = current, t.web === w, !t.ready, !t.turning { tell(soon: true) } }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
-        guard let t = all.first(where: { $0.web === w }) else { return }; t.turning = false; let out = w.url?.host.map { $0 != Self.home.host } ?? false
+        guard let t = all.first(where: { $0.web === w }) else { return }; t.turning = false; t.fresh = true; let out = w.url?.host.map { $0 != Self.home.host } ?? false
         if t === tabs[0], gate, !out, w.url?.path == "/", hall?.face == .row { t.ready = false; t.spin.plain = true; t.spin.startAnimating(); w.bringSubviewToFront(crown) }   // ログインが済んで、ホームを開き始めた。組み立ての途中を見せない
         guard out || t.away else { return }
         // アカウントセンターなど、インスタの本体ではないページからは、メニューの知らせが届かない。下のボタンがメニューに隠れないように、ページのほうを短くする
