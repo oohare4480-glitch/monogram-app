@@ -46,6 +46,14 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       const f = typeof n === "string" && n.startsWith("touch") && this.firstElementChild; if (f && f.getAttribute("role") === "status" && f.hasAttribute("aria-busy")) { if (!pulls.has(this)) pulls.set(this, {}); pulls.get(this)[n] = arguments[1]; this.dataset.nfPull = "1"; return; }
       return add.apply(this, arguments);
     };
+    // 前からある作りの一覧(ul > li[data-index])は、行を作るとすぐ offsetHeight で高さを測る。フィルターが消した投稿を、上へ戻って作り直したとき、元の高さで測られてから つぶれるので、
+    // 一覧がその高さ(数百px)だけ1コマ下へ飛び、見ている投稿がちらっと消えた(2026-12-30の「Xがスクロール中に途中で消えたりする」。まねは test/xgone.py)。消した投稿の番号を拡張機能から受け取り、測られる前につぶす
+    const thin = new Set(), high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    addEventListener("nf-thin", (e) => { const v = String(e.detail); if (v[0] === "+") thin.add(v.slice(1)); else thin.delete(v.slice(1)); }); addEventListener("nf-rule", () => thin.clear());
+    if (high?.get) Object.defineProperty(HTMLLIElement.prototype, "offsetHeight", { configurable: true, enumerable: true, get() {
+      if (thin.size && this.dataset.index && !this.dataset.nfRow) { const a = this.querySelector("article"), l = a && (a.closest("[data-href]")?.dataset.href || a.querySelector('a[href*="/status/"]')?.getAttribute("href")); if (l) { this.dataset.nfRow = "1"; const id = /\/status\/(\d+)/.exec(l)?.[1]; if (id && thin.has(id)) this.classList.add("nf-thin"); } }
+      return high.get.call(this);
+    } });
     // Xの新しい一覧は、送っているあいだ、見えている投稿の「1つ先」までしか用意しない。勢いよく送ると、投稿が画面に入ってから作られて、下が空いて見える(2026-12-29の「Xスクロールするとカクカクする」。まねは test/xlist.py)。
     // 一覧に画面の大きさを教える係(resize を聞いていて、幅と高さを読むだけの短い関数)にだけ、高さを6割増しで答え、いつも半画面あまり先まで用意させる。ほかの部品が読む高さは、本当のまま。
     // 投稿が並ぶまでは本当の高さで答える(出るのを遅くしないため)。窓を開け閉めすると本当の高さに戻るので、指が触れるたびに伝え直す(同じなら、一覧は何もしない)

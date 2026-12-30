@@ -7,7 +7,7 @@ import WebKit
 enum Accounts {
     /// id が空のものは、最初からある保存場所。signed は、ログインできたのを一度でも見たか
     struct One: Codable, Equatable { var id = "", name = "", signed = false }
-    enum Pick { case to(String), add, back, drop(String), secret }
+    enum Pick { case to(String), add, back, drop(String), secret, words }
     static let sides = ["yt", "ig", "x"], titles = ["yt": "YouTube", "ig": "インスタ", "x": "X"]
     private static let hosts = ["yt": ["youtube.com", "google.com", "google.co.jp", "googlevideo.com", "ytimg.com"], "ig": ["instagram.com", "facebook.com", "cdninstagram.com", "fbcdn.net"], "x": ["x.com", "twitter.com", "twimg.com"]]
     private static var box: UserDefaults { .standard }
@@ -91,6 +91,7 @@ enum Accounts {
             var a: [UIMenuElement] = l.map { x in UIAction(title: title(x, s), image: face(s, x.id) ?? blank, state: x.id == n ? .on : .off) { _ in on(.to(x.id)) } }
             a.append(UIMenu(options: .displayInline, children: [UIAction(title: "アカウントを追加", image: UIImage(systemName: "plus")) { _ in on(.add) }]))
             if s == "yt" { let hid = secret != nil; a.append(UIMenu(options: .displayInline, children: [UIAction(title: hid ? "シークレットモードを終わる" : "シークレットモードにする", image: Veil.icon(22, on: hid)) { _ in on(.secret) }])) }
+            if s == "yt" { a.append(UIMenu(options: .displayInline, children: [UIAction(title: "日本語に訳す", image: UIImage(systemName: "character.bubble"), state: Words.on ? .on : .off) { _ in on(.words) }])) }
             let rest = l.filter { $0.id != n }
             if !rest.isEmpty, s != "yt" || secret == nil { a.append(UIMenu(title: "アカウントを外す", image: UIImage(systemName: "minus.circle"), children: rest.map { x in UIAction(title: title(x, s), image: face(s, x.id) ?? blank, attributes: .destructive) { _ in on(.drop(x.id)) } })) }
             done(a)

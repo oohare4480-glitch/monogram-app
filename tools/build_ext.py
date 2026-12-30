@@ -140,12 +140,56 @@ xx = base + H + 'article:not(article *)' + P + ',' + H + 'article[data-testid="t
 #      1pxだと、消した投稿が続く所で用意が足りなくなり、次の投稿が画面に入ってから作られて下が空く(2026-12-29の「Xスクロールするとカクカクする」)。だから0にする
 #   b. 前からあるほう: 中身があるのに高さ0の行は、測っても無かったことにする。0にすると、もとの高さのまま場所が空く(2026-12-30の「この空白はなんなん」。a だけを確かめて、どちらも0にしたため)。だから見えない1pxの線のままにする
 # data-nf-line は、それでも場所が詰まらなかったときに、測り直してもらうための高さ(下の fillGaps)
+xx += '.nf-park{object-position:200vw 0!important;background:rgba(128,128,128,.16)!important}.nf-park>*,video.nf-park{opacity:0!important}\n'
 xx += 'ul[data-virtualized]>li.nf-thin{height:0!important;max-height:0!important}\n' + ''.join(f'ul>li.nf-thin[data-nf-line="{n}"]{{height:{n}px!important;max-height:{n}px!important}}\n' for n in (1, 2, 3))
 # 判定が済んだ投稿は、ぱっと出さずに、すっと浮かび上がらせる(作り直されただけの投稿は、動かずにそのまま出る)。
 # 送っている最中に出す投稿(data-nf-now)は、そのまま出す。すっと出すあいだ、1件ごとに別の絵として重ねることになり、送るのと重なるとコマが落ちる
 FADE = ':not([data-nf-now]){transition:opacity .18s ease-out}'
 yt += '\n' + H + K + '[data-nf-state="ok"]' + FADE + '\n'; ig += H + 'article[data-nf-state="ok"]' + FADE + '\n'; xx += H + 'article[data-nf-state="ok"]' + FADE + '\n'
 c = sub(c, '    el.dataset.nfScore = String(result.score);\n    el.dataset.nfReason = result.reason || "";\n    stats.checked++;\n', '    el.dataset.nfScore = String(result.score);\n    el.dataset.nfReason = result.reason || "";\n    if (performance.now() - lastScrollAt < 300) el.dataset.nfNow = "1"; else delete el.dataset.nfNow;\n    stats.checked++;\n')
+# YouTubeの和訳(App/words.js): 画面の字が訳に替わっていても、元の文で判定する。訳で判定し直すと、出ていた動画やコメントが、訳したとたんに消えることがある
+c = sub(c, '  // 要素の文字（この拡張が入れた警告バナーの文字は除く）\n', """  const nfRaw = (n, t) => { const e = n && (n.matches("[data-nf-out]") ? n : n.querySelector("[data-nf-out]")); return e && normalize(e.textContent) === e.dataset.nfOut ? e.dataset.nfRaw : t; };
+  // 要素の文字（この拡張が入れた警告バナーの文字は除く）
+""")
+c = sub(c, 'const title = normalize((t && (t.getAttribute("title") || t.textContent)) || "");', 'const title = nfRaw(t, normalize((t && (t.getAttribute("title") || t.textContent)) || ""));')
+c = sub(c, '        const text = textOf(el);\n        if (text.length < 2) {', '        const text = nfRaw(el, textOf(el));\n        if (text.length < 2) {')
+c = sub(c, 'return normalize(h ? h.textContent : document.title', 'return h ? nfRaw(h, normalize(h.textContent)) : normalize(document.title')
+# X: 絵の文字を読んだ返事は、送っている最中にも届く。そのまま消すと、見えていた投稿が目の前で消え、画面より上の投稿なら、一覧がその高さだけ飛ぶ(2026-12-30の「Xがスクロール中に途中で消えたりする」。まねは test/xgone.py)。
+# だから、いちど元の高さで並んだ投稿(wide)は、次のどちらかになるまで消さずに、絵だけを隠しておく(park)。
+#   ・画面より下へ出た(消しても、見えている所は動かない) ・指も一覧も止まっていて、投稿の頭が画面の中にある(今までどおり、その場で詰める)
+# 画面より上にあるあいだは、止まっていても消さない。前からある作り(b)は、上へ送ったあとだと、上の高さが変わっても位置を直してくれず、一覧が飛ぶ
+c = sub(c, '    if (result.score >= thresholdOf(settings.level)) flag(el, result.score, result.reason);\n    else el.dataset.nfState = "ok";\n  }\n', '''    if (result.score >= thresholdOf(settings.level)) { if (!park(el)) flag(el, result.score, result.reason); }
+    else { el.dataset.nfState = "ok"; if (thinIds.size) keepRow(el); }
+  }
+
+  // 消した投稿の番号を、ページの側(App/sites.js)にも教えておく。行が作り直されたとき、Xが高さを測る前に、つぶした高さにするため
+  const thinIds = new Set(), tellThin = (id, on) => { if (on) { thinIds.delete(id); thinIds.add(id); if (thinIds.size > 800) tellThin(thinIds.values().next().value, false); } else thinIds.delete(id); window.dispatchEvent(new CustomEvent("nf-thin", { detail: (on ? "+" : "-") + id })); };
+  const rowId = (el) => idIn(el.closest("[data-href]")?.dataset.href) || idIn(el.querySelector('a[href*="/status/"]')?.getAttribute("href"));   // App/sites.js の thinRow と、同じ見つけ方にする
+  function keepRow(el) { const id = rowId(el); if (id && thinIds.has(id)) tellThin(id, false); const r = el.closest("li.nf-thin"); if (r && !cardOwners(r).length) r.classList.remove("nf-thin"); }
+  window.addEventListener("nf-rule", () => thinIds.clear());
+  const wide = new Set(), parked = new Set(); let fingers = 0, parkTimer = 0;
+  if (adapter === XAdapter) for (const n of ["touchstart", "touchend", "touchcancel"]) window.addEventListener(n, (e) => { fingers = e.touches.length; }, { passive: true, capture: true });
+  const mayGo = (el) => { const r = el.getBoundingClientRect(); return r.top >= (window.innerHeight || 800) || (r.top >= 0 && !fingers && performance.now() - lastScrollAt > 600); };
+  const cover = (el) => { for (const m of holdTargets(el, el._nfEntry || {})) m.classList.add("nf-park"); };
+  function unpark(el) { if (!parked.delete(el)) return; for (const m of el.querySelectorAll(".nf-park")) m.classList.remove("nf-park"); }
+  function park(el) {
+    if (adapter !== XAdapter || settings.action !== "remove" || !wide.has(el._nfSig)) return false;
+    if (mayGo(el)) { wide.delete(el._nfSig); unpark(el); return false; }
+    el.dataset.nfState = "ok"; cover(el); parked.add(el); parkTimer ||= setTimeout(parkCheck, 200); return true;
+  }
+  function parkCheck() {
+    parkTimer = 0;
+    for (const el of [...parked]) {
+      if (!el.isConnected || el.dataset.nfState !== "ok" || !settings.enabled) { unpark(el); continue; }   // 行が作り直されたときは、覚えた点(cache)から、また同じ所を通る
+      if (mayGo(el)) { wide.delete(el._nfSig); unpark(el); flag(el, Number(el.dataset.nfScore), el.dataset.nfReason); } else cover(el);
+    }
+    if (parked.size) parkTimer ||= setTimeout(parkCheck, 200);
+  }
+''')
+c = sub(c, '    cache.set(key, result);\n    for (const el of alive) {\n', '    cache.set(key, result);\n    if (adapter === XAdapter && result.score >= thresholdOf(settings.level)) for (const el of alive) if (el._nfSig && !el._nfCard) { wide.add(el._nfSig); if (wide.size > 500) wide.delete(wide.values().next().value); }   // 行が外れていても覚える。上へ戻って作り直されたときに、高さが急に変わらないように\n    for (const el of alive) {\n')
+c = sub(c, '    el._nfCard = card;\n', '    el._nfCard = card; if (adapter === XAdapter && card.localName === "li") { const id = rowId(el); if (id) tellThin(id, true); }\n')
+c = sub(c, '      if (!entry.ad && wasOpened(el, entry)) { if (el._nfCard) unflag(el);', '      if (!entry.ad && wasOpened(el, entry)) { if (el._nfCard) unflag(el); if (thinIds.size) keepRow(el);')
+c = sub(c, '    unflag(el);\n    releaseOcrMedia(el);\n', '    unflag(el); unpark(el);\n    releaseOcrMedia(el);\n')
 c = sub(c, '    for (const m of el.querySelectorAll("." + HOLD_CLASS)) m.classList.remove(HOLD_CLASS);\n  }\n\n  // 使い回された', '    const slow = performance.now() - lastScrollAt >= 300; for (const m of el.querySelectorAll("." + HOLD_CLASS)) { m.classList.remove(HOLD_CLASS); if (slow) m.classList.add("nf-ocr-in"); }\n  }\n\n  // 使い回された')
 # 新しいXの1行は li。中の投稿が1件なら、その行ごと消す(1つずつ外側へたどると、行がまだ1つしか無いときに、一覧ごと消してしまう)
 c = sub(c, "      const legacy = el.closest('[data-testid=\"cellInnerDiv\"]');\n      if (legacy) return legacy;\n", "      const legacy = el.closest('[data-testid=\"cellInnerDiv\"]');\n      if (legacy) return legacy;\n      const row = el.closest('ul > li');\n      if (row && [...row.querySelectorAll('article')].filter((a) => !a.parentElement.closest('article')).length === 1) return row;\n")

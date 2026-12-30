@@ -15,7 +15,7 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         home.strip.onPick = { [weak self] in self?.go($0) }; pan.delegate = self; pan.maximumNumberOfTouches = 1; view.addGestureRecognizer(pan)
         sweep.delegate = self; sweep.maximumNumberOfTouches = 1; sweep.may = { [weak self] in self?.free($0) }; Sweep.now = sweep; view.addGestureRecognizer(sweep)
         for (n, y) in [(UIResponder.keyboardWillShowNotification, true), (UIResponder.keyboardWillHideNotification, false)] { NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.typing = y } } }
-        home.onAccount = { [weak self] in self?.account(1, $0) }; home.onLogin = { [weak self] in self?.renew(1) }; home.onRule = { [weak self] in self?.anew() }
+        home.onAccount = { [weak self] in self?.account(1, $0) }; home.onLogin = { [weak self] in self?.renew(1) }; home.onRule = { [weak self] in self?.anew() }; Words.shared.ready = { [weak self] in self?.home.words("more") }
         home.onReady = { [weak self] in
             if !UserDefaults.standard.bool(forKey: "stripHint") { UserDefaults.standard.set(true, forKey: "stripHint"); self?.home.strip.nudge() }
             self?.stock(); self?.tend(); if let me = self, !ProcessInfo.processInfo.arguments.contains(where: { ["-demo", "-accounts", "-finger", "-ready", "-tour", "-pip"].contains($0) }) { Trail.shared.ask(on: me) }
@@ -66,12 +66,14 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
 
     // MARK: アカウントの切り替え
     private func account(_ i: Int, _ p: Accounts.Pick) {
+        if case .words = p { Words.on.toggle(); home.words(Words.on ? "on" : "off"); Word.show(Words.on ? "題名とコメントを、日本語に訳します" : "題名とコメントを、元の言葉で出します", in: view, foot: Dock.height); return }
         guard !moving, pan.isEnabled, at == i else { return }; let side = Accounts.sides[i], old = Accounts.one(side); if case .drop = p {} else if i == 1 { home.leave() } else { sites[i]?.keep() }   // 戻ったときにすぐ出せるように、今の画面を取っておく
         switch p {
         case .to(let id): guard id != old.id else { return }; Accounts.pick(side, id); renew(i)
         case .add: Accounts.add(side); if Accounts.now(side) != old.id { renew(i) }
         case .back: guard let a = Accounts.other(side) else { return }; Accounts.pick(side, a.id); renew(i); if !old.id.isEmpty, !old.signed { Accounts.drop(side, old.id) }   // ログインしないで戻ったら、作りかけの場所は消す
         case .secret: guard i == 0 else { return }; let on = Accounts.secret == nil; Accounts.hide(on); renew(i); Word.show(on ? "シークレットモードにしました。\n見た動画や検索は、履歴に残りません" : "シークレットモードを終わりました。\nそのあいだの記録は消えます", in: view, foot: Dock.height)
+        case .words: return
         case .drop(let id):
             guard let a = Accounts.list(side).first(where: { $0.id == id }) else { return }
             let q = UIAlertController(title: "\(Accounts.title(a, side))を外しますか?", message: "このアプリから、このアカウントのログインを消します。\(Accounts.titles[side]!)のアカウントそのものは消えません。", preferredStyle: .alert)
@@ -734,6 +736,12 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await choose("blur"); await until("設定を変えると、前の設定の写しを捨てる", 15) { pict() == nil }; _ = await js(y.debugWeb, "gloom()"); var bands = "0"; let asked = clock(); while bands == "0", clock() - asked < 30 { await nap(300); bands = await js(y.debugWeb, yellow) }
         check("「ぼかす」では、黄色い帯が見えている(この試験の前提)", (Int(bands) ?? 0) > 0, bands); await nap(4000); y.keep(); await nap(2500); check("黄色い帯が見えている画面は、写しに残さない", pict() == nil)
         await choose("remove"); await until("「完全に消す」に戻すと、落ち着いたところで撮り直す", 60) { pict() != nil }; bands = await js(y.debugWeb, "document.querySelectorAll('.nf-banner').length"); check("撮り直した画面に、黄色い帯はない", bands == "0", bands)
+        // 題名とコメントの和訳(App/words.js・App/Words.swift)。本物の翻訳はシミュレータでは動かないので、「訳:」を付けるだけのまね
+        _ = await js(y.debugWeb, "(()=>{const a=document.createElement('h3');a.id='tongue';a.className='media-item-headline';a.innerHTML='<span>Hello bread</span>';document.querySelector('.page-container').prepend(a);return 1})()")
+        func line() async -> String { await js(y.debugWeb, "document.getElementById('tongue').textContent") }
+        func turns(_ s: String, _ to: String) async { var g = ""; let t0 = clock(); while g != to, clock() - t0 < 12 { await nap(200); g = await line() }; check(s, g == to, g) }
+        await turns("英語の題名が、日本語になる", "訳:Hello bread"); account(0, .words); await turns("切ると、元の言葉に戻る", "Hello bread"); account(0, .words); await turns("入れると、また日本語になる", "訳:Hello bread")
+        _ = await js(y.debugWeb, "(document.getElementById('tongue').remove(),1)")
         // iPhoneの明るさとはちがう色のページ(YouTubeの設定だけを暗くしたとき)でも、上の帯と文字の色が合うか
         func shade() -> CGFloat { var w: CGFloat = -1, a: CGFloat = 0; y.tone.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a); return w }
         let flat = shade(); _ = await js(y.debugWeb, "(document.documentElement.style.background='rgb(15, 15, 15)')"); await until("ページが暗くなると、上の帯も暗くなる", 8) { abs(shade() - 15 / 255) < 0.01 && y.style == .dark }
