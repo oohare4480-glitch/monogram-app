@@ -60,11 +60,16 @@ actor TextReader {
     func soon(_ url: URL) async -> Bool { guard half(url) else { return false }; return await Live.late }
     /// 記録に残すひとこと(用意にかかった秒数)
     static var log: ((String) -> Void)?
-    private static var told: [String: Int] = [:], tell = NSLock()
+    private static var told: [String: Int] = [:], sums: [String: (n: Int, all: Double)] = [:], tell = NSLock()
     /// 1枚にかかった秒数。最初の3枚と、3秒より長くかかったときだけ残す(記録があふれないように、12回まで)
     static func took(_ n: String, _ t: Date, _ more: String = "") {
-        let s = Date().timeIntervalSince(t); tell.lock(); let k = told[n, default: 0], yes = k < 3 || (s > 3 && k < 12); if yes { told[n] = k + 1 }; tell.unlock()
+        let s = Date().timeIntervalSince(t); tell.lock(); let k = told[n, default: 0], yes = k < 3 || (s > 3 && k < 12); if yes { told[n] = k + 1 }; let was = sums[n] ?? (n: 0, all: 0.0); sums[n] = (was.n + 1, was.all + s); tell.unlock()
         if yes { log?(String(format: "%@ %.1f秒%@", n, s, more)) }
+    }
+    /// 前に出してから、何回読んで、あわせて何秒かかったか(重さのうち、文字を読む分がどのくらいかを見るため。App/Trail.swift の「様子」の行に出る)
+    static func tally() -> String {
+        tell.lock(); let all = sums; sums = [:]; tell.unlock(); var o = ""
+        for n in all.keys.sorted() { if let v = all[n] { o += String(format: " %@%d回%.1f秒", n, v.n, v.all) } }; return o
     }
 
     // MARK: 動いているあいだは読まない

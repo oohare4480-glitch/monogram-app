@@ -35,7 +35,7 @@ import os
     var site: (() -> String)?
     /// iPhone全体の様子を、はじめの2分は15秒ごと、そのあとは2分ごとに残す(重さの原因を、推測ではなく数字で見るため)
     private func pulse() {
-        _ = Room.busy(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(); if UIApplication.shared.applicationState == .active { note("様子 忙しさ\(b)% 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB\(stops.n > 0 ? String(format: " 止まり%d回%.1f秒", stops.n, stops.all) : "")\(Flow.shared.tell()) ページ\(pages?() ?? "-")"); stops = (0, 0) } } }
+        _ = Room.busy(); _ = Room.own(); Task { for k in 0..<60 { try? await Task.sleep(for: .seconds(k < 8 ? 15 : 120)); let b = Room.busy(), me = Room.own(); if UIApplication.shared.applicationState == .active { let read = TextReader.tally(); note("様子 忙しさ\(b)%(アプリ\(me)%) 発熱\(ProcessInfo.processInfo.thermalState.rawValue) 空き\(Room.free)MB\(stops.n > 0 ? String(format: " 止まり%d回%.1f秒", stops.n, stops.all) : "")\(Flow.shared.tell())\(read) ページ\(pages?() ?? "-")"); stops = (0, 0) } } }
         NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Trail.shared.note("発熱\(ProcessInfo.processInfo.thermalState.rawValue)に変わった") } }
     }
     /// 書き込みは別の係がする。前は画面を描く係が、ディスクに書き終わるまで待っていて、SNSを切り替えた瞬間や読み直しが済んだ瞬間に、毎回少し止まっていた(試験 #171 で最大0.37秒)

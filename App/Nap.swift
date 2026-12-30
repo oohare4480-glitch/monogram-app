@@ -88,6 +88,13 @@ import WebKit
         guard r == KERN_SUCCESS else { return -1 }; let t = s.cpu_ticks, idle = Double(t.2), all = Double(t.0) + Double(t.1) + Double(t.2) + Double(t.3), was = last; last = (all - idle, all)
         return all > was.all ? Int((all - idle - was.use) / (all - was.all) * 100) : 0
     }
+    private static var mine: (use: Double, at: Double) = (0, 0)
+    /// そのうち、このアプリ自身の分(%)。ページの中身は、iPhoneの別の係が動かすので入らない。忙しさのもとが、アプリなのかページなのかを分けるため(2026-12-30の「iPhoneがあり得ないほど重くて」)
+    static func own() -> Int {
+        var r = rusage(); getrusage(RUSAGE_SELF, &r); let user = Double(r.ru_utime.tv_sec) + Double(r.ru_utime.tv_usec) / 1_000_000, sys = Double(r.ru_stime.tv_sec) + Double(r.ru_stime.tv_usec) / 1_000_000
+        let use = user + sys, now = CACurrentMediaTime(), was = mine; mine = (use, now)
+        let span = (now - was.at) * Double(ProcessInfo.processInfo.activeProcessorCount); return span > 0 ? Int((use - was.use) / span * 100) : 0
+    }
 }
 
 /// 指が画面に触れているかだけを見る係。自分からは何も始めず、ほかの動きのじゃまもしない
