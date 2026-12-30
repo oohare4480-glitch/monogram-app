@@ -527,7 +527,12 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         func swipe(_ to: Int) async { lift(); let a = pos; for k in 1...12 { place(a + (CGFloat(to) - a) * 0.45 * CGFloat(k) / 12); await nap(0.016) }; if abs(CGFloat(to) - a) > 0.5 { await show("swipe\(to)", 0.4) }; settle(to, 2); await until("めくり終わる", 20) { !moving }; await nap(1.5) }
         guard ProcessInfo.processInfo.arguments.contains("-noig") else {
             await until("3つとも開く", 240) { home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true }; await nap(4)
-            if ProcessInfo.processInfo.arguments.contains("-xlist") { await swipe(2); await show("x"); if let x = sites[2] { await holes(x.debugWeb, true) } else { say("NG Xがない") }; say("END"); return }
+            if ProcessInfo.processInfo.arguments.contains("-xlist") {   // 早く済む分だけ: Xの一覧と、インスタのログイン前の入口
+                await swipe(2); await show("x"); if let x = sites[2] { await holes(x.debugWeb, true) } else { say("NG Xがない") }; await swipe(1); let ig = home.debugHome?.web
+                _ = try? await ig?.callAsyncJavaScript("document.cookie='out=1;path=/;max-age=9999';location.reload()", contentWorld: .page); await until("入口が出る", 60) { home.debugHall?.face == .door && home.debugHall?.rising == false }; await show("hall"); view.window?.overrideUserInterfaceStyle = .dark; await nap(1); await show("hall-dark"); view.window?.overrideUserInterfaceStyle = .unspecified
+                home.debugHall?.debugPress(0); await until("ログインの画面が開く", 60) { home.debugHall?.face == .row }; await show("login"); _ = try? await home.debugHome?.web.callAsyncJavaScript("document.cookie='out=;path=/;max-age=0';location.href='/'", contentWorld: .page)
+                await until("ホームに戻る", 90) { home.debugHall == nil && home.debugHome?.ready == true && home.debugHome?.crown == true }; await show("hall-after"); say("END"); return
+            }
             for land in [false, true] {
                 await turn(land); if at != 1 { await swipe(1) }; guard let ig = home.debugHome?.web else { continue }; await show("ig"); await size("インスタ", ig); edges("インスタ", ig); beside(); await pull("ig", home.debugPuller, ig) { home.debugHome?.resting == true }
                 _ = try? await ig.evaluateJavaScript("(document.querySelector('a[href=\"/user1/\"]')?.click(),1)"); await until("アカウントが開く", 25) { home.debugGuest?.url?.path.hasPrefix("/user1") == true }; await nap(3); await show("ig-user"); await size("アカウント", home.debugGuest); home.debugClose(); await nap(2); await show("ig-closed", 2.5)

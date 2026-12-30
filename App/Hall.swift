@@ -14,13 +14,13 @@ final class Hall: UIView {
         super.init(frame: frame); isHidden = true; autoresizingMask = [.flexibleWidth, .flexibleHeight]
         for v in [door, glow] { v.frame = bounds; v.autoresizingMask = autoresizingMask }
         door.backgroundColor = Browser.paper; door.isHidden = true; door.alpha = 0; addSubview(door); door.addSubview(glow); addSubview(row); row.addSubview(strip)
-        let title = Self.line("Instagramにログイン", Pad.on ? 32 : 28, .bold, .label), lead = Self.line("見たくない投稿を消しながら、\nいつものInstagramを見られます。", 16, .regular, .secondaryLabel)
+        let title = Self.line("Instagramにログイン", Pad.on ? 32 : 28, .bold, .label)   // 説明の文は置かない(2026-12-30に本人が「いらない」)
         title.adjustsFontSizeToFitWidth = true; title.minimumScaleFactor = 0.7; title.numberOfLines = 1; title.accessibilityTraits = .header
         let note = Self.line("次に開くのは、Instagramの公式のページです。\nこのアプリが、パスワードを読むことはありません。", 13, .regular, .tertiaryLabel)
         dress(enter, "ログイン", .filled(), UIColor(red: 74/255, green: 93/255, blue: 249/255, alpha: 1), .white); dress(new, "新しいアカウントを作る", .gray(), nil, .label)
         enter.addAction(UIAction { [weak self] _ in self?.go(self?.enter, "/accounts/login/") }, for: .touchUpInside); new.addAction(UIAction { [weak self] _ in self?.go(self?.new, "/accounts/emailsignup/") }, for: .touchUpInside)
         mark.contentMode = .center; mark.isAccessibilityElement = false; box.axis = .vertical; box.alignment = .fill; box.translatesAutoresizingMaskIntoConstraints = false; door.addSubview(box)
-        for (v, gap) in [(mark, 24), (title, 10), (lead, 34), (enter, 12), (new, 28), (note, 0)] as [(UIView, CGFloat)] { box.addArrangedSubview(v); box.setCustomSpacing(gap, after: v) }
+        for (v, gap) in [(mark, 24), (title, 34), (enter, 12), (new, 28), (note, 0)] as [(UIView, CGFloat)] { box.addArrangedSubview(v); box.setCustomSpacing(gap, after: v) }
         let wide = box.widthAnchor.constraint(equalToConstant: 350); wide.priority = .defaultHigh
         let y = box.centerYAnchor.constraint(equalTo: door.safeAreaLayoutGuide.centerYAnchor, constant: 14); y.priority = .defaultHigh
         NSLayoutConstraint.activate([wide, y, box.centerXAnchor.constraint(equalTo: door.centerXAnchor), box.leadingAnchor.constraint(greaterThanOrEqualTo: door.leadingAnchor, constant: 26),

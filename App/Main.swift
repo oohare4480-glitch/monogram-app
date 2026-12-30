@@ -402,7 +402,7 @@ final class Browser: UIViewController, UIGestureRecognizerDelegate, WKNavigation
             hall = h; h.strip.onPick = { [weak self] in self?.crown.strip.onPick?($0) }
             h.onGo = { [weak self] p in if let w = self?.tabs[0]?.web, let u = URL(string: p, relativeTo: Self.home) { w.load(URLRequest(url: u)) } }
         }
-        if f != .off { view.insertSubview(h, belowSubview: bar) }
+        if f != .off { view.insertSubview(h, belowSubview: bar) }; Trail.shared.note("インスタのログイン前の画面 \(f == .door ? "入口" : f == .row ? "ページのまま" : "終わり")")   // ログインが勝手に外れたと言われたときに、いつからかが分かる
         h.turn(f) { [weak self, weak t] in if let self, let t, t === self.tabs[0], t.ready { self.uncover(t) } }; t.web.accessibilityElementsHidden = f == .door
     }
     private func place(_ s: UIView, _ v: UIView) { s.frame = CGRect(x: 0, y: 0, width: v.bounds.width, height: Strip.height); s.autoresizingMask = .flexibleWidth; v.addSubview(s) }

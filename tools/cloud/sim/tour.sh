@@ -1,7 +1,7 @@
 #!/bin/bash
 # iPadの模擬機で、縦と横の画面を順に開いて写真に撮る。指は使わず、アプリの中から動かす(App/Deck.swift の tour)ので、Intel の Mac でも動く。
 # tour.sh fake = にせのサイト / tour.sh real = 本物のYouTube(ログインなし。インスタへの道は、ふさいだまま)。別々のMacで同時に動かせる
-# tour.sh xlist = iPhoneの模擬機で、Xの一覧だけ(消した投稿の跡が空いて残らないか。早く済む)
+# tour.sh xlist = iPhoneの模擬機で、Xの一覧(消した投稿の跡が空いて残らないか)と、インスタのログイン前の入口だけ。早く済む
 # Xは新しい作りの(xnew.html)。前の作りのXは、pad.sh と run.sh で見る
 [ "${1:-}" = xlist ] && PAD=""; PAD="${PAD-1}"; SPA=1; XNEW=1; LATE=4500; source "$(dirname "$0")/setup.sh"; mkdir -p "$O/pad"
 walk() {   # 名前 長くても何秒か アプリへの頼み…
