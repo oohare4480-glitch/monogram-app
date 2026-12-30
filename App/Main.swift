@@ -21,7 +21,8 @@ final class Tab: NSObject, WKWebExtensionTab {
     var menu: Bool?, beside: Bool?   // メニューを出す画面か(最後に届いた知らせ)。menu: 下に浮かせるとき、beside: 左の余白に縦に置くとき(iPad。ページに重ならないので、メッセージの中などでも出しておける)
     // gated: ログインや本人確認の画面が出ている(ホームのほかの画面で)。sign: そのうち、名前やパスワードを入れる画面。away: インスタの本体ではないページ(アカウントセンターなど)。low: ページの下の端
     // doorAt: gated になったときの住所。fresh: そのあと、ページが新しく開いたか(同じページのまま窓が閉じただけなら、ログインは変わっていない)
-    var gated = false { didSet { if gated, !oldValue { doorAt = web.url?.path ?? ""; fresh = false } } }, doorAt = "", fresh = false
+    var gated = false { didSet { if gated, !oldValue { doorAt = web.url?.path ?? ""; fresh = false } } }
+    var doorAt = "", fresh = false
     var sign = false, away = false, low: NSLayoutConstraint?
     init(_ web: WKWebView, _ root: String, _ owner: Browser) { self.web = web; self.root = root; self.owner = owner }
     func webView(for c: WKWebExtensionContext) -> WKWebView? { web }
