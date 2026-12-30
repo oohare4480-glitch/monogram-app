@@ -192,15 +192,14 @@ actor TextReader {
     struct Got { let lines: [[String: Any]]?, tried: Bool }
     /// 1枚ずつ順に読む。まとめて頼むと、中で順番待ちになった分まで「返事が無い」と数えてしまい、縦書きを読みのがした
     static func read(_ data: Data) async -> Got {
-        guard works, let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return Got(lines: nil, tried: true) }
+        guard works, !hot else { return Got(lines: nil, tried: !works) }; guard let img = try? await TextReader.inLane({ try TextReader.open(data, 1280) }) else { return Got(lines: nil, tried: true) }
         #if DEBUG
         if debugMiss { let h = data.hashValue; if missed.insert(h).inserted { return Got(lines: nil, tried: true) } }
         #endif
-        if hot { return Got(lines: nil, tried: false) }
         while warming { if Date() > patience { return Got(lines: nil, tried: false) }; try? await Task.sleep(for: .milliseconds(100)) }
         if busy { await withCheckedContinuation { line.append($0) } } else { busy = true }
         defer { if line.isEmpty { busy = false } else { line.removeFirst().resume() } }
-        guard Date() >= quiet else { return Got(lines: nil, tried: false) }; await TextReader.calm()
+        guard Date() >= quiet, !hot else { return Got(lines: nil, tried: false) }; await TextReader.calm()
         let t = Date(), r = await once(img, 12); TextReader.took("縦書きも読む", t, r == nil ? " 時間切れ" : "")
         #if DEBUG
         debugTimes.append(String(format: "%.1f", Date().timeIntervalSince(t)) + (r == nil ? "x" : ""))
