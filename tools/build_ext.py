@@ -135,9 +135,12 @@ yt = base + H + K + ':is(:not([data-nf-state]),[data-nf-state="pending"])' + hid
 P = ':is(:not([data-nf-state]),[data-nf-state="pending"])'
 ig = base + H + 'article:not(article *)' + P + ',' + H + ':is(a[href*="/p/"],a[href*="/reel/"]):not(article *)' + P + hide + '\n'
 xx = base + H + 'article:not(article *)' + P + ',' + H + 'article[data-testid="tweet"]' + P + hide + '\n'
-# 新しいXの一覧は、送っているあいだ、見えている投稿の1つ先までしか用意しない。高さ0の行は数えずに飛ばしてくれるが、1pxでもあると1つと数えるので、消した投稿の所で用意が止まり、
-# 次の投稿が画面に入ってから作られて、送るたびに下が空いて見えた(2026-12-29の「Xスクロールするとカクカクする」。決まりは公開ページで確かめ、test/xlist.py でまねている)。行(li)のときだけ、高さを0にする
-xx += 'li.nf-thin{height:0!important;max-height:0!important}\n'
+# 消した行(li)の高さ。Xの一覧には作り方が2つあり、どちらになるかはXが人ごとに決める(2026-12-30に公開ページのプログラムで確かめた。まねは test/xlist.py):
+#   a. ul に data-virtualized が付くほう: 高さ0も受け付ける。送っているあいだは数件先までしか用意せず、高さ0の行は数えずに飛ばすが、1pxでもあると1件と数える。
+#      1pxだと、消した投稿が続く所で用意が足りなくなり、次の投稿が画面に入ってから作られて下が空く(2026-12-29の「Xスクロールするとカクカクする」)。だから0にする
+#   b. 前からあるほう: 中身があるのに高さ0の行は、測っても無かったことにする。0にすると、もとの高さのまま場所が空く(2026-12-30の「この空白はなんなん」。a だけを確かめて、どちらも0にしたため)。だから見えない1pxの線のままにする
+# data-nf-line は、それでも場所が詰まらなかったときに、測り直してもらうための高さ(下の fillGaps)
+xx += 'ul[data-virtualized]>li.nf-thin{height:0!important;max-height:0!important}\n' + ''.join(f'ul>li.nf-thin[data-nf-line="{n}"]{{height:{n}px!important;max-height:{n}px!important}}\n' for n in (1, 2, 3))
 # 判定が済んだ投稿は、ぱっと出さずに、すっと浮かび上がらせる(作り直されただけの投稿は、動かずにそのまま出る)。
 # 送っている最中に出す投稿(data-nf-now)は、そのまま出す。すっと出すあいだ、1件ごとに別の絵として重ねることになり、送るのと重なるとコマが落ちる
 FADE = ':not([data-nf-now]){transition:opacity .18s ease-out}'
@@ -146,6 +149,33 @@ c = sub(c, '    el.dataset.nfScore = String(result.score);\n    el.dataset.nfRea
 c = sub(c, '    for (const m of el.querySelectorAll("." + HOLD_CLASS)) m.classList.remove(HOLD_CLASS);\n  }\n\n  // 使い回された', '    const slow = performance.now() - lastScrollAt >= 300; for (const m of el.querySelectorAll("." + HOLD_CLASS)) { m.classList.remove(HOLD_CLASS); if (slow) m.classList.add("nf-ocr-in"); }\n  }\n\n  // 使い回された')
 # 新しいXの1行は li。中の投稿が1件なら、その行ごと消す(1つずつ外側へたどると、行がまだ1つしか無いときに、一覧ごと消してしまう)
 c = sub(c, "      const legacy = el.closest('[data-testid=\"cellInnerDiv\"]');\n      if (legacy) return legacy;\n", "      const legacy = el.closest('[data-testid=\"cellInnerDiv\"]');\n      if (legacy) return legacy;\n      const row = el.closest('ul > li');\n      if (row && [...row.querySelectorAll('article')].filter((a) => !a.parentElement.closest('article')).length === 1) return row;\n")
+# 消した行の場所が詰まったかを、少しあとに確かめる(X)。次の行が上がってきていなければ、行の高さを1pxだけ変えて、測り直してもらう(3回まで)。
+# Xの一覧の作りがまた変わったときや、動画を大きく見ているあいだに消えたときに、投稿1件ぶんの空白を残さないため(大きく見ているあいだ、Xは高さの変化を受け取らず、戻ったときに測り直す。
+# そのとき高さ0の行は飛ばすので、先に1pxにしておく)。見つけた数と、詰まらなかった数は、アプリの速さの記録に残す(App/sites.js)
+c = sub(c, '  // 投稿をカードごと消す（バナーも出さない）。', '''  let filling = false, holes = 0, stuck = 0;
+  // 画面が描かれていないあいだ(裏にいるとき・開いている途中)は、Xにも高さの変化が届かない。描かれ始めてから0.4秒待って見る
+  const fillSoon = () => { if (!filling) { filling = true; requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(fillGaps), 400)); } };
+  function fillGaps() {
+    filling = false; let more = false; const now = performance.now(), big = document.fullscreenElement || [...document.querySelectorAll("video")].some((v) => v.webkitDisplayingFullscreen);
+    for (const ul of new Set([...document.querySelectorAll("ul > li.nf-thin")].map((e) => e.parentElement))) {
+      let rows = [...ul.children].map((e) => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width > 0);
+      if (rows.some(([e]) => e.dataset.index)) rows = rows.filter(([e]) => e.dataset.index).sort(([a], [b]) => a.dataset.index - b.dataset.index); else rows.sort(([, a], [, b]) => a.top - b.top || a.bottom - b.bottom);
+      for (let i = 0; i + 1 < rows.length; i++) {
+        const [e, r] = rows[i], [n, q] = rows[i + 1]; if (!e.classList.contains("nf-thin") || q.top - r.bottom < 24 || n.dataset.index - e.dataset.index > 1 || e._nfFill > 3) continue;
+        if (now - e._nfThinAt < 250) { more = true; continue; }   // 消したばかり。Xが並べ直すのを待つ
+        const line = String(Math.min(3, Math.round(r.height) + 1)); if (big) { e.dataset.nfLine ||= line; continue; }
+        if ((e._nfFill = (e._nfFill || 0) + 1) > 3) { stuck++; continue; }
+        if (e._nfFill === 1) holes++;
+        e.dataset.nfLine = line; more = true;
+      }
+    }
+    if (holes) document.documentElement.dataset.nfHole = holes + "/" + stuck;
+    if (more) fillSoon();
+  }
+  if (adapter === XAdapter) for (const n of ["fullscreenchange", "webkitendfullscreen"]) document.addEventListener(n, fillSoon, true);
+
+  // 投稿をカードごと消す（バナーも出さない）。''')
+c = sub(c, '      igShrinkKeepingView(card, () => card.classList.add(mode));\n', '      if (card.localName === "li" && !card.classList.contains(mode)) { delete card.dataset.nfLine; card._nfFill = 0; card._nfThinAt = performance.now(); fillSoon(); }\n      igShrinkKeepingView(card, () => card.classList.add(mode));\n')
 (O / 'content.css').unlink()
 for n, t in [('youtube', yt), ('instagram', ig), ('x', xx)]: (O / f'content-{n}.css').write_text(t, 'utf8')
 m['content_scripts'][0].pop('css'); m['content_scripts'] += [{'matches': [u for u in SITE if n in u.split('/')[2].split('.')], 'css': [f'content-{n}.css'], 'run_at': 'document_start'} for n in ['youtube', 'instagram', 'x']]

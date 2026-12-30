@@ -11,7 +11,7 @@ on:
       mode:
         description: "build=作れるか試すだけ(Apple の鍵は使わない) / test=にせのサイトとiPhoneの模擬機で動かして確かめる(demo と people は、その前半と後半。遅いMacで分けて動かすとき) / finger=指と同じ触り方で試して、動きをコマ送りの写真にする / upload=署名して TestFlight に上げる"
         type: choice
-        options: [build, test, demo, people, finger, sweep, pad, first, tour, tour-real, real, shorts, read, tate, pip, lock, sound, upload]
+        options: [build, test, demo, people, finger, sweep, pad, first, tour, tour-real, xlist, real, shorts, read, tate, pip, lock, sound, upload]
         default: build
       mac:
         description: "使う Mac。macos-26(Apple のチップ)が混んでいるときは、macos-15(Apple のチップ)か、Intel の macos-26-intel(模擬機の動きは、とても遅い)。xcode-27 は、iOS 27 の模擬機が入った Mac"
@@ -71,6 +71,10 @@ jobs:
       - name: iPadの模擬機で、縦と横の画面を順に開いて写真に撮る。指は使わない(鍵は使わない)
         if: inputs.mode == 'tour' || inputs.mode == 'tour-real'
         run: bash tools/cloud/sim/tour.sh ${{ inputs.mode == 'tour' && 'fake' || 'real' }}
+
+      - name: Xの一覧で、消した投稿の跡が空いて残らないかを、iPhoneの模擬機で見る(鍵は使わない)
+        if: inputs.mode == 'xlist'
+        run: bash tools/cloud/sim/tour.sh xlist
 
       - name: iPadの模擬機で、縦と横の画面を、指と同じ触り方で開いて写真に撮る(鍵は使わない)
         if: inputs.mode == 'pad' || inputs.mode == 'first'

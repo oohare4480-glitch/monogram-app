@@ -518,14 +518,21 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
             guard let p else { say("NG \(n)の引く動きがない"); return }; w.scrollView.contentOffset.y = 0; await nap(0.6); Pull.debugStay = true; let eye: Blink? = n == "ig" ? Blink({ self.home.debugHome?.crown == true && self.home.debugBar }) : nil; p.debugPull(64); await show(n + "-pull", 0.6); p.debugLet(); await show(n + "-wait", 0.9); let a = await tall(w); p.debugTell(); await nap(0.4); let b = await tall(w); if n == "ig" { let t = CACurrentMediaTime(); var hit = false; while !hit, CACurrentMediaTime() - t < 8 { hit = await bald(w); if !hit { await nap(0.1) } }; say("--- 組み立て中のページを見られた=\(hit)"); if hit { await show("ig-bald", 0.1) } }; Pull.debugStay = false; await until(n + "の読み直しが終わる", 40, rest); await show(n + "-after"); if let k = eye?.stop() { say((k == 0 ? "OK " : "NG ") + "読み直すあいだも、ロゴの段と下のメニューが消えない 消えた\(k)回") }; let c = await tall(w), all = Double(w.bounds.height)
             say((abs(c - all) < 4 ? "OK " : "NG ") + "\(n)の見えている高さが、読み直したあと元に戻る 待つあいだ\(Int(a)) 測り直すと\(Int(b)) 戻ったあと\(Int(c)) 本当は\(Int(all))"); if !p.debugClean { say("NG \(n)の動きの後片付けが残っている") }
         }
+        /// Xで、消した投稿の跡が空いたまま残っていないか。送って止めて、見えている投稿のすきまを測る(にせのX xnew.html の __hole)
+        func holes(_ w: WKWebView, _ shots: Bool = false) async {
+            var all: [Int] = []; for k in 0..<8 { w.scrollView.contentOffset.y += 430; await nap(1); all.append(Int((try? await w.callAsyncJavaScript("return window.__hole?__hole():9999", contentWorld: .page)) as? Double ?? 9999)); if shots, k % 2 == 1 { await show("x-list\(k)", 0.2) } }
+            let cut = (try? await w.callAsyncJavaScript("return document.querySelectorAll('li.nf-thin').length", contentWorld: .page)) as? Int ?? 0, found = (try? await w.callAsyncJavaScript("return document.documentElement.dataset.nfHole||''", contentWorld: .page)) as? String ?? ""
+            say(((all.max() ?? 9999) < 24 && cut > 0 ? "OK " : "NG ") + "Xの、消した投稿の跡が詰まっている すきま\(all)px 消した行\(cut) あとから見つけた分「\(found)」"); w.scrollView.contentOffset.y = 0; await nap(0.5)
+        }
         func swipe(_ to: Int) async { lift(); let a = pos; for k in 1...12 { place(a + (CGFloat(to) - a) * 0.45 * CGFloat(k) / 12); await nap(0.016) }; if abs(CGFloat(to) - a) > 0.5 { await show("swipe\(to)", 0.4) }; settle(to, 2); await until("めくり終わる", 20) { !moving }; await nap(1.5) }
         guard ProcessInfo.processInfo.arguments.contains("-noig") else {
             await until("3つとも開く", 240) { home.debugHome?.ready == true && sites[0]?.arrived == true && sites[2]?.arrived == true }; await nap(4)
+            if ProcessInfo.processInfo.arguments.contains("-xlist") { await swipe(2); await show("x"); if let x = sites[2] { await holes(x.debugWeb, true) } else { say("NG Xがない") }; say("END"); return }
             for land in [false, true] {
                 await turn(land); if at != 1 { await swipe(1) }; guard let ig = home.debugHome?.web else { continue }; await show("ig"); await size("インスタ", ig); edges("インスタ", ig); beside(); await pull("ig", home.debugPuller, ig) { home.debugHome?.resting == true }
                 _ = try? await ig.evaluateJavaScript("(document.querySelector('a[href=\"/user1/\"]')?.click(),1)"); await until("アカウントが開く", 25) { home.debugGuest?.url?.path.hasPrefix("/user1") == true }; await nap(3); await show("ig-user"); await size("アカウント", home.debugGuest); home.debugClose(); await nap(2); await show("ig-closed", 2.5)
                 home.settings(); await until("設定の窓が出る", 40) { home.debugSheet != nil }; await nap(1.5); await show("ig-settings", 2.5); say("--- 設定の窓 \(home.debugSheet ?? .zero)"); home.dismiss(animated: false); await until("設定の窓が閉じる", 10) { home.debugSheet == nil }; await nap(1)
-                await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); x.debugSettings(); await until("Xでも設定の窓が出る", 40) { home.debugSheet != nil }; await nap(1); say("--- Xの設定の窓 \(home.debugSheet ?? .zero)"); home.dismiss(animated: false); await until("Xでも設定の窓が閉じる", 10) { home.debugSheet == nil }; await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
+                await swipe(2); guard let x = sites[2] else { continue }; await show("x"); await size("X", x.debugWeb); edges("X", x.debugWeb); await holes(x.debugWeb); x.debugSettings(); await until("Xでも設定の窓が出る", 40) { home.debugSheet != nil }; await nap(1); say("--- Xの設定の窓 \(home.debugSheet ?? .zero)"); home.dismiss(animated: false); await until("Xでも設定の窓が閉じる", 10) { home.debugSheet == nil }; await pull("x", x.debugPuller, x.debugWeb) { x.debugState.rest }
                 await swipe(1); await swipe(0); guard let y = sites[0] else { continue }; await show("yt"); await size("YouTube", y.debugWeb); await pull("yt", y.debugPuller, y.debugWeb) { y.debugState.rest }
                 y.debugPlay("/watch?v=aaaaaaaaa11"); await until("動画が始まる", 90) { y.sounding }; await nap(2); await show("film"); await size("動画", y.debugFilm); await turn(!land); await show("film-turned"); await turn(land); y.debugShrink(); await nap(1.5); await show("mini"); y.debugClose(); await nap(1)
                 y.debugSecret(); await until("シークレットモードになる", 60) { sites[0] !== y && sites[0]?.arrived == true && pan.isEnabled }; await show("yt-secret-word", 0.6); await show("yt-secret", 4.5); let edge = sites[0]?.debugGap ?? -1; say((edge > 3 ? "OK " : "NG ") + "シークレットモードのボタンが、隣のロゴと重ならない すきま\(edge)")
@@ -881,12 +888,14 @@ final class Site: UIViewController, UIGestureRecognizerDelegate, WKNavigationDel
     }
     /// フィルターの設定が変わった。今の設定で撮り直す
     func anew() { kept = false; shotAt = -.infinity; if web.alpha == 1, ghost == nil { keepSoon() } }
+    private var listed = ""   // Xの一覧の作りと、消した投稿の跡が詰まらなかった数(前に記録へ残した分)
     /// 画面から届く、上の段の様子(App/sites.js)。bar=こちらの帯でサイトの帯を隠す veil=上に窓が出ているので、位置はそのままで帯だけ引っ込める none=出さない
     func heard(_ d: [String: Any]) {
         if d["done"] as? Bool == true { slide.show(); return }
         if let k = d["slide"] as? String { slid(k, d); return }
         if kind == .x, let y = d["top"] as? Double, y > 0 { foot = max(0, web.bounds.height - web.scrollView.adjustedContentInset.top - y * zoom); pull.foot = foot; lid.frame = foot > 20 && foot < 160 ? CGRect(x: web.frame.minX, y: web.frame.maxY - foot, width: web.frame.width, height: foot) : .zero }
         if kind == .x, let k = d["knob"] as? [Double] { let t = web.scrollView.adjustedContentInset.top; pull.knob = k.count == 4 ? CGRect(x: k[0] * zoom, y: t + k[1] * zoom, width: k[2] * zoom, height: k[3] * zoom) : .zero }
+        if kind == .x, let l = d["list"] as? String, !l.isEmpty, l != listed { listed = l; Trail.shared.note("Xの一覧の作り \(l)") }
         if d["home"] as? Bool == true { climb(); return }
         if let o = d["open"] as? String { play(o, d); return }
         if let id = d["short"] as? String { showReels(id); return }

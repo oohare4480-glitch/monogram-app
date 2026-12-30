@@ -228,6 +228,9 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
     if (!kin && /^\/feed\/(you|library)/.test(location.pathname)) kin = /(?:^|\s)(@[^\s•·]{3,40})/.exec((D.querySelector(".page-container")?.innerText || "").slice(0, 300))?.[1] || "";
     return { signed: true, who: kin, me: D.querySelector('ytm-pivot-bar-renderer img[src^="https://yt3"], ytm-mobile-topbar-renderer img[src^="https://yt3"]')?.src || "" };
   };
+  // Xの一覧の作り(a=新しいほう b=前からあるほう c=もっと古い作り。違いは test/xlist.py)と、消した投稿の跡で「詰まっていないと見つけた数/詰められなかった数」(App/ext/content.js)。アプリの速さの記録に残し、Xの作りが変わって空白が出たときに気づけるようにする
+  let make = ""; const few = (n) => (n > 99 ? "100+" : n > 19 ? "20+" : n > 4 ? "5+" : n);
+  const listing = () => { make ||= D.querySelector("ul[data-virtualized]") ? "a" : D.querySelector("ul > li[data-index]") ? "b" : D.querySelector('[data-testid="cellInnerDiv"]') ? "c" : ""; const n = D.documentElement.dataset.nfHole; return make + (n ? " " + n.split("/").map(few).join("/") : ""); };
   const state = () => {
     if (D.documentElement.dataset.nfPath !== location.pathname) D.documentElement.dataset.nfPath = location.pathname;
     if (film) return movie(); if (reel) return reelState();
@@ -242,7 +245,7 @@ if (/(^|\.)(youtube|x)\.com$/.test(location.hostname)) {
       return { mode: "bar", n: tall, find: !!b?.querySelector(".topbar-button-search-button"), ready, ...own() };
     }
     // Xの上の段は、送ると引っ込む。それに合わせて画面の大きさを変えると、ページ全体が組み直されて引っかかるので、アプリの帯をずっと出しておく
-    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", top: low(), knob: post(), hat: hem(), ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
+    if (p === "/home") return crest() ? { mode: lid() ? "veil" : "bar", n: tall, me: (me?.localName === "img" ? me : me?.querySelector("img"))?.src || "", top: low(), knob: post(), hat: hem(), list: listing(), ready, ...own() } : { mode: "bar", n: 0, ready, ...(D.querySelector("article") ? { feed: true, signed: true } : {}) };   // 自分の絵が見つからない画面(確認の画面など)でも、ロゴの段は出しておく。消すと、ほかのSNSへ戻れなくなる
     return { mode: p === "/" || /^\/(login|i\/(flow|jf))/.test(p) ? "bar" : "none", n: 0, ready };
   };
   // ページの地の色。アプリは、上の段と下のメニューをこの色に合わせる(ページが名乗る theme-color は、地の色と違うことがある)
