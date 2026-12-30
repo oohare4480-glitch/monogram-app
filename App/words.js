@@ -9,7 +9,7 @@ if (/(^|\.)youtube\.com$/.test(location.hostname) && window.webkit?.messageHandl
   // 訳す部分だけを取り出す。前後の空白と、終わりに並ぶ #札 は、そのまま残す
   const cut = (s) => { const m = /^(\s*)([^]*?)((?:\s*#[^\s#]+)*\s*)$/.exec(s); return m[2] && WORD.test(m[2]) ? m.slice(1) : null; };
   // リンク(#札・@名前・時間・住所)の中の字は、訳さない。全体がリンクの題名は訳す
-  const nodes = (el) => { const l = [], w = D.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, a = n.parentElement.closest("a"); if (!(a && a !== el && el.contains(a))) l.push(n); } return l; };
+  const nodes = (el) => { const l = [], w = D.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode, a = n.parentElement.closest("a"); if (!(a && a !== el && el.contains(a) && (a.closest(".YtmCommentRendererText,.ytCommentsEntryPointTeaserViewModelTeaser") || a.textContent.trim() !== el.textContent.trim()))) l.push(n); } return l; };
   const plain = (n) => { const m = made.get(n); return m && m.out === n.nodeValue ? m.raw : n.nodeValue; };
   const put = (el, list) => {
     const raw = [...function* (w) { while (w.nextNode()) yield plain(w.currentNode); }(D.createTreeWalker(el, NodeFilter.SHOW_TEXT))].join(""); let any = false;
