@@ -207,12 +207,13 @@ if (/(^|\.)instagram\.com$/.test(location.hostname)) {
   addEventListener("touchend", () => { if (told && JSON.parse(told).over) peek(); }, { passive: true, capture: true });
   // 投稿が1つもない画面(投稿0件の自分のプロフィールなど)か。投稿が並ぶのを待っていると、いつまでも「組み立て中」のままになる。アプリは、組み立て中の知らせでは下のメニューを引っこめないので、
   // 「アカウントを切り替える」の一番下の「既存のアカウントにログイン」が、メニューに隠れて押せなかった(2026-12-30の「他のアカウントにログインが隠れている」)。
-  // 下のメニューがあり、読み込みが済んで、本文の中に押せる物が見えて0.9秒(読み込み中の輪が回っていれば4秒、ホームは8秒)たったら、これで全部とみなす。ショートは、動画が来るまで待つ
-  let plainAt = 0, plainLook = 0;
+  // 下のメニューがあり、読み込みが済んで、本文の中に押せる物が見えて0.9秒たったら、これで全部とみなす。まだ来そうなとき(読み込み中の輪が回っている・投稿が1件以上あると書いてある・検索の画面)は4秒、ホームは8秒待つ。ショートは、動画が来るまで待つ
+  let plainAt = 0, plainLook = 0, plainIn = "";
   const plain = () => {
     const p = location.pathname, some = !!nav?.isConnected && D.readyState === "complete" && !p.startsWith("/reel") && [...D.querySelectorAll("main a[href], main button, main [role='button'], main input")].some((e) => e.getClientRects().length);
-    clearTimeout(plainLook); if (!some) { plainAt = 0; return false; } const wheel = [...D.querySelectorAll('main [role="progressbar"], main [data-visualcompletion="loading-state"], main svg[aria-label^="読み込み"], main svg[aria-label^="Loading"]')].some((e) => e.getClientRects().length);
-    plainAt ||= performance.now(); const left = (p === "/" ? 8000 : wheel ? 4000 : 900) + plainAt - performance.now(); if (left > 0) { plainLook = setTimeout(() => dock(), left + 10); return false; } return true;
+    clearTimeout(plainLook); if (!some || p !== plainIn) { plainIn = p; plainAt = 0; } if (!some) return false; plainAt ||= performance.now();
+    const more = p.startsWith("/explore") || /投稿\s*[1-9][\d,.]*\s*[万億]?\s*件|(^|[^\d.,])[1-9][\d,.]*\s*[KM]?\s*posts?\b/i.test((D.querySelector("main header") || D.querySelector("main"))?.textContent.slice(0, 400)) || [...D.querySelectorAll('main [role="progressbar"], main [data-visualcompletion="loading-state"], main svg[aria-label^="読み込み"], main svg[aria-label^="Loading"]')].some((e) => e.getClientRects().length);
+    const left = (p === "/" ? 8000 : more ? 4000 : 900) + plainAt - performance.now(); if (left > 0) { plainLook = setTimeout(() => dock(), left + 10); return false; } return true;
   };
   // ホームの上の段は、ロゴも「+」もアプリ側で描き、いつも出しておく(App/Logo.swift の Crown)。
   // Web側の段は、送ると引っ込んだり、作り直されて目印が外れたりする。その様子は見ない(前は見ていて、ロゴだけ消えることがあった)。
