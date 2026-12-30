@@ -738,9 +738,9 @@ final class Deck: UIViewController, UIGestureRecognizerDelegate {
         await choose("remove"); await until("「完全に消す」に戻すと、落ち着いたところで撮り直す", 60) { pict() != nil }; bands = await js(y.debugWeb, "document.querySelectorAll('.nf-banner').length"); check("撮り直した画面に、黄色い帯はない", bands == "0", bands)
         // 題名とコメントの和訳(App/words.js・App/Words.swift)。本物の翻訳はシミュレータでは動かないので、「訳:」を付けるだけのまね
         _ = await js(y.debugWeb, "(()=>{const a=document.createElement('h3');a.id='tongue';a.className='media-item-headline';a.innerHTML='<span>Hello bread</span>';document.querySelector('.page-container').prepend(a);return 1})()")
-        func line() async -> String { await js(y.debugWeb, "document.getElementById('tongue').textContent") }
-        func turns(_ s: String, _ to: String) async { var g = ""; let t0 = clock(); while g != to, clock() - t0 < 12 { await nap(200); g = await line() }; check(s, g == to, g) }
-        await turns("英語の題名が、日本語になる", "訳:Hello bread"); account(0, .words); await turns("切ると、元の言葉に戻る", "Hello bread"); account(0, .words); await turns("入れると、また日本語になる", "訳:Hello bread")
+        func tongueText() async -> String { await js(y.debugWeb, "document.getElementById('tongue').textContent") }
+        func tongueIs(_ s: String, _ to: String) async { var g = ""; let t0 = clock(); while g != to, clock() - t0 < 12 { await nap(200); g = await tongueText() }; check(s, g == to, g) }
+        await tongueIs("英語の題名が、日本語になる", "訳:Hello bread"); account(0, .words); await tongueIs("切ると、元の言葉に戻る", "Hello bread"); account(0, .words); await tongueIs("入れると、また日本語になる", "訳:Hello bread")
         _ = await js(y.debugWeb, "(document.getElementById('tongue').remove(),1)")
         // iPhoneの明るさとはちがう色のページ(YouTubeの設定だけを暗くしたとき)でも、上の帯と文字の色が合うか
         func shade() -> CGFloat { var w: CGFloat = -1, a: CGFloat = 0; y.tone.resolvedColor(with: traitCollection).getWhite(&w, alpha: &a); return w }
